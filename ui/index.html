@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#6d4aff" />
+    <meta name="description" content="Pingolin Note - E2EE Notes" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <title>Pingolin Note</title>
+    <!--
+      Boot skeleton: drawn before the bundle runs. Inline styles only: the page's
+      CSP is `script-src 'self'`, so an inline script would not run. That is why
+      the theme follows prefers-color-scheme and not the saved setting.
+
+      It shows before the page knows whether anyone is signed in, so it is grey
+      shapes only: never put text that looks like a note here.
+
+      Sizes follow `.keep-header`, `.keep-main` and `.notes-grid` in index.css. The
+      base values are the phone's; the `min-width: 601px` block has the desktop's.
+      `.composer` is hidden by `@media (hover: none)`, not by width.
+
+      `#root:not(:empty)` hides this as soon as Solid renders, and App.tsx draws the
+      same shapes (<BootSkeleton/>) while it loads, so one loading state is seen.
+
+      Colours are literals because the token sheet isn't loaded yet. Keep them in
+      step with theme/generated/note.css: --bg-primary, --card-bg, --border-color.
+    -->
+    <style>
+      /* Styled by CLASS, not id: components/BootSkeleton.tsx renders the same
+         markup for App.tsx's fallbacks and two live id="boot-skeleton" nodes
+         would be invalid. The id exists only for the handoff rule below. */
+      .bs-root {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        background: #fafafa;
+        pointer-events: none;
+      }
+      /* Hidden once Solid has rendered. */
+      #root:not(:empty) ~ #boot-skeleton { display: none; }
+      .bs-header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 8px 16px;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+        flex-shrink: 0;
+        /* `.keep-header` is 61px at 384px width. */
+        height: 61px;
+        box-sizing: border-box;
+      }
+      .bs-block { background: rgba(0, 0, 0, 0.07); border-radius: 8px; }
+      .bs-icon { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; }
+      .bs-search { flex: 1; max-width: 600px; height: 40px; }
+      .bs-spacer { margin-left: auto; display: flex; gap: 4px; flex-shrink: 0; }
+      .bs-main {
+        flex: 1;
+        width: 100%;
+        /* The same width as `.keep-main` in index.css, column snap included, or
+           the cards jump when the app takes over. The snap keeps the container a
+           whole number of 296px columns, so the board is centred.
+           bootSkeletonWidth.test.ts checks it. */
+        max-width: 2088px;
+        max-width: min(2088px, calc(round(down, 100% - 16px, 296px) + 16px));
+        margin: 0 auto;
+        padding: 16px;
+        box-sizing: border-box;
+        overflow: hidden;
+      }
+      /* Hidden by default: a touch screen doesn't draw it (the `hover: none` rule
+         at the end). */
+      .bs-composer {
+        display: none;
+        max-width: 600px;
+        margin: 0 auto 24px;
+        height: 70px;
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        border-radius: 8px;
+        background: #ffffff;
+        box-sizing: border-box;
+      }
+
+      /* The rows between the header and the grid, sized as the app draws them at
+         384px, so the cards start where the real ones do. The "PINNED" label is
+         left out: only an account with pinned notes has it. */
+      .bs-notebook { height: 56px; margin-bottom: 4px; display: flex; align-items: center; }
+      .bs-notebook .bs-block { width: 150px; height: 28px; }
+      .bs-tabs {
+        height: 46px;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+        box-sizing: border-box;
+      }
+      .bs-tabs .bs-block { width: 56px; height: 16px; }
+      .bs-chips { height: 48px; margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+      .bs-chips .bs-block { width: 52px; height: 34px; border-radius: 999px; }
+      .bs-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, 280px);
+        justify-content: start;
+        column-gap: 16px;
+        row-gap: 16px;
+      }
+      .bs-card {
+        height: 240px;
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        border-radius: 8px;
+        background: #ffffff;
+      }
+      /* Two columns on a phone, as index.css. */
+      @media (max-width: 600px) {
+        .bs-grid { grid-template-columns: repeat(2, 1fr); column-gap: 12px; row-gap: 12px; }
+        /* Fluid columns below the breakpoint, so the snap must not apply. */
+        .bs-main { max-width: none; }
+      }
+      /* The desktop sizes. */
+      @media (min-width: 601px) {
+        .bs-header { height: 57px; }
+        .bs-composer { display: block; }
+        .bs-notebook { height: 49px; }
+        .bs-chips { height: 34px; }
+      }
+      /* The app hides the composer on touch, whatever the width. This comes after
+         the width query so it wins on a touch screen wider than 600px. */
+      @media (hover: none) {
+        .bs-composer { display: none; }
+      }
+      @media (prefers-color-scheme: dark) {
+        .bs-root { background: #1a1a2e; }
+        .bs-header,
+        .bs-tabs { border-bottom-color: rgba(255, 255, 255, 0.1); }
+        .bs-block { background: rgba(255, 255, 255, 0.07); }
+        .bs-card,
+        .bs-composer { border-color: rgba(255, 255, 255, 0.1); background: #1e1e32; }
+      }
+    </style>
+  </head>
+  <body>
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div id="root"></div>
+    <!-- Must stay AFTER #root: the handoff rule above is a sibling combinator. -->
+    <div id="boot-skeleton" class="bs-root" aria-hidden="true">
+      <div class="bs-header">
+        <span class="bs-block bs-icon"></span>
+        <span class="bs-block bs-search"></span>
+        <span class="bs-spacer">
+          <span class="bs-block bs-icon"></span>
+          <span class="bs-block bs-icon"></span>
+        </span>
+      </div>
+      <div class="bs-main">
+        <div class="bs-composer"></div>
+        <div class="bs-notebook"><span class="bs-block"></span></div>
+        <div class="bs-tabs">
+          <span class="bs-block"></span>
+          <span class="bs-block"></span>
+          <span class="bs-block"></span>
+        </div>
+        <div class="bs-chips">
+          <span class="bs-block"></span>
+          <span class="bs-block"></span>
+          <span class="bs-block"></span>
+          <span class="bs-block"></span>
+        </div>
+        <div class="bs-grid">
+          <div class="bs-card"></div>
+          <div class="bs-card"></div>
+          <div class="bs-card"></div>
+          <div class="bs-card"></div>
+          <div class="bs-card"></div>
+          <div class="bs-card"></div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/index.tsx"></script>
+  </body>
+</html>
