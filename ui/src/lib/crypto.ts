@@ -47,8 +47,8 @@ import { fromB64Fast as fromB64, toB64Fast as toB64 } from './fastBase64';
 import { bridgeMarker } from './keyBridge';
 import { accountFetch, canonicalAccountId, clearAllAccountStores, isStopped, tryCanonicalAccountId } from './account';
 import { conflictPin, foldPins, isCanonicalPinBlob, type StoredPin } from './pinMerge';
-import { scheduleKeep } from './keptTrust';
-import { isAndroidShell } from './offlineShell';
+import { scheduleKeep, setSealFolder } from './keptTrust';
+import { isAndroidShell, isIosShell } from './offlineShell';
 
 export interface EncryptedData {
   nonce: string;      // base64
@@ -1302,6 +1302,38 @@ export function hasSigningKey(): boolean {
   return signingSecretKey !== null && signingPublicKeyBytes !== null;
 }
 
+export const SIGNING_KEY_MISMATCH_MESSAGE =
+  "This browser isn't set up to share for your account, so anyone you share with " +
+  "would reject the note. Sign in again at the account portal, then share again.";
+
+export const SIGNING_UNAVAILABLE_MESSAGE =
+  "This browser can't prove the share comes from you, so the recipient's app " +
+  'would hide it. Sign in again at the account portal, then share again.';
+
+// The same two inside the iOS and Android apps. There is no browser there, and
+// the app signs itself in, so a sign-in at the account portal changes nothing
+// the app holds: its own sign-in is what opens the missing piece (on Android,
+// a session older than 1.0.130 was never given it).
+export const SIGNING_KEY_MISMATCH_MESSAGE_APP =
+  "Note on this device isn't set up to share for your account, so anyone you share with " +
+  'would reject the note. Sign out of Note on this device and sign in again, then share again.';
+
+export const SIGNING_UNAVAILABLE_MESSAGE_APP =
+  "Note on this device can't prove the share comes from you, so the recipient's app " +
+  'would hide it. Sign out of Note on this device and sign in again, then share again.';
+
+const inApp = (): boolean => isAndroidShell() || isIosShell();
+
+/** SIGNING_KEY_MISMATCH_MESSAGE in the words for where this page runs. */
+export function signingKeyMismatchMessage(app: boolean = inApp()): string {
+  return app ? SIGNING_KEY_MISMATCH_MESSAGE_APP : SIGNING_KEY_MISMATCH_MESSAGE;
+}
+
+/** SIGNING_UNAVAILABLE_MESSAGE in the words for where this page runs. */
+export function signingUnavailableMessage(app: boolean = inApp()): string {
+  return app ? SIGNING_UNAVAILABLE_MESSAGE_APP : SIGNING_UNAVAILABLE_MESSAGE;
+}
+
 /**
  * Ensure a signing keypair is loaded, installing the X25519-seeded shortcut as
  * a last resort, and report whether one is now available.
@@ -1315,14 +1347,6 @@ export function hasSigningKey(): boolean {
  * share would silently never arrive. Recover if we can; the caller refuses
  * to share if we can't.
  */
-export const SIGNING_KEY_MISMATCH_MESSAGE =
-  "This browser isn't set up to share for your account, so anyone you share with " +
-  "would reject the note. Sign in again at the account portal, then share again.";
-
-export const SIGNING_UNAVAILABLE_MESSAGE =
-  "This browser can't prove the share comes from you, so the recipient's app " +
-  'would hide it. Sign in again at the account portal, then share again.';
-
 export function ensureSigningKey(): boolean {
   if (hasSigningKey()) return true;
   // Nothing to recover from in the bridge shell, and never the shortcut.
@@ -1586,7 +1610,9 @@ function pinStorageKey(): string {
   return pinStorageUserId ? `${PIN_STORAGE_KEY}.${pinStorageUserId}` : PIN_STORAGE_KEY;
 }
 
-function persistPinnedKeys(): void {
+/** Save the pins; true when they were saved (callers that must not go on
+ *  from an unsaved fold, foldShellSeals, read it). */
+function persistPinnedKeys(): boolean {
   try {
     const obj: Record<string, PinRecord> = {};
     for (const [k, v] of pinnedKeys.entries()) obj[k] = v;
@@ -1595,10 +1621,67 @@ function persistPinnedKeys(): void {
     localStorage.setItem(pinStorageKey(), JSON.stringify(obj));
     // In a shell, whose sign-out wipe deletes them, the app keeps a copy.
     scheduleKeep();
+    return true;
   } catch (e) {
     console.warn('[note/crypto] failed to persist pinned keys:', e);
+    return false;
   }
 }
+
+/** One key a phone sealed a finished invitation to while this page was not
+ *  running (Note's apps, `takeSeals`): the person, the keys, when (ms). */
+export interface ShellSeal {
+  user_id: string;
+  sharing_public_key: string;
+  signing_public_key: string;
+  sealed_at: number;
+}
+
+/**
+ * Fold the keys the app sealed finished invitations to
+ * (the phones finish them in the background) into this account's pins, as a
+ * pin this page made would be: a new contact is pinned; a contact pinned with
+ * other keys becomes a conflict, never the app's key (foldPins), so the Share
+ * panel asks to confirm it's them. Only for the account whose pins are loaded.
+ * True when the pins changed (and were saved, and kept in the app); false when
+ * nothing in them changed; NULL when it could not fold at all (this account's
+ * pins are not loaded, or saving the folded pins failed: then they are put
+ * back as they were): the caller must then not let the seals go.
+ */
+export function foldShellSeals(account: string, seals: readonly ShellSeal[]): boolean | null {
+  const id = tryCanonicalAccountId(account);
+  if (!id || id !== pinStorageUserId || !pinsLoaded) return null;
+  const hex64 = /^[0-9a-f]{64}$/i;
+  const source: Record<string, PinRecord> = {};
+  for (const s of seals) {
+    const key = tryCanonicalAccountId(s?.user_id);
+    if (!key || typeof s.sharing_public_key !== 'string' || typeof s.signing_public_key !== 'string') continue;
+    if (!hex64.test(s.sharing_public_key) || !hex64.test(s.signing_public_key)) continue;
+    const at = Math.max(1, Math.floor((Number(s.sealed_at) || 0) / 1000));
+    source[key] = {
+      sharingPubkeyHex: s.sharing_public_key.toLowerCase(),
+      signingPubkeyHex: s.signing_public_key.toLowerCase(),
+      firstPinnedAt: at,
+      lastVerifiedAt: at,
+    };
+  }
+  if (Object.keys(source).length === 0) return false;
+  const current: Record<string, PinRecord> = Object.fromEntries(pinnedKeys.entries());
+  const { pins } = foldPins([current, source]);
+  if (JSON.stringify(pins) === JSON.stringify(current)) return false;
+  pinnedKeys.clear();
+  for (const [k, r] of Object.entries(pins)) pinnedKeys.set(k, r);
+  if (!persistPinnedKeys()) {
+    // Not saved, so not kept in the app either: put the pins back and let the
+    // seals stay where they are, to be folded at the next take.
+    //
+    pinnedKeys.clear();
+    for (const [k, r] of Object.entries(current)) pinnedKeys.set(k, r);
+    return null;
+  }
+  return true;
+}
+setSealFolder(foldShellSeals);
 
 /** Save one source blob verbatim beside `target` before anything is discarded:
  *  `<target>.premerge.<n>`, unless an identical copy is already there. */

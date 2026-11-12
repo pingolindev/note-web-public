@@ -71,7 +71,9 @@ export function plainReason(trust: WrapTrust): string {
     case 'invalid':
       return "They couldn't be confirmed as coming from this sender, so they weren't opened.";
     case 'no-key':
-      return 'They were shared before your account could receive them, so there is nothing to open.';
+      // Shared before this account existed: the sender's Note
+      // finishes it by itself (lib/finishSingleInvitations, finishInvitations).
+      return "They were shared before you had an account, and open here once the sender's Note has finished sharing them.";
     default:
       return "They can't be opened on this device.";
   }
@@ -89,8 +91,10 @@ export function plainAdvice(trust: WrapTrust): string {
       // A mismatched signature is the one case where "just re-share" is the
       // wrong advice: it is also what an impersonation attempt looks like.
       return 'Check with the sender through another channel before trusting a new copy.';
-    case 'unsigned-stripped':
     case 'no-key':
+      // Nothing to ask of anybody: the sender's own Note does it.
+      return '';
+    case 'unsigned-stripped':
       return 'Ask the sender to share them again.';
     default:
       return 'Ask the sender to share them again.';
@@ -172,6 +176,13 @@ export function groupHeadline(group: BlockedShareGroup): string {
 export function bannerTitle(groups: readonly BlockedShareGroup[]): string {
   const all = groups.flatMap(g => g.shares);
   const { one, many } = noun(all);
+  // Every one of them only waits for the sender's Note to finish sharing it:
+  // nothing failed.
+  if (all.length > 0 && all.every(s => s.wrapTrust === 'no-key')) {
+    return all.length === 1
+      ? `A ${one} shared with you is on its way`
+      : `${all.length} ${many} shared with you are on their way`;
+  }
   return all.length === 1
     ? `A shared ${one} couldn't be opened`
     : `${all.length} shared ${many} couldn't be opened`;

@@ -38,6 +38,10 @@ import {
   shareNoteWithRecipientResult, shareNotebookWithRecipientResult, unshareNoteWithRecipient, rotateContentKey,
 } from '../lib/shareUtils';
 import { finishWaitingIn, anyWaiting, isUnfinished, FINISH_RETRY_MS, type FinishSteps, type Tried } from '../lib/finishInvitations';
+import {
+  finishSingleInvitations, type SingleFinishSteps, type SingleTried, type UnfinishedShare,
+} from '../lib/finishSingleInvitations';
+import { takeShellSeals } from '../lib/keptTrust';
 import { ownerSharesSettled } from '../lib/ownerShareInFlight';
 import { forgetUnsent, rememberUnsent, RETRYABLE, unsentShares } from '../lib/unsentShares';
 import { forgetTakeBack, notesToTakeBack, rememberTakeBack } from '../lib/notesToTakeBack';
@@ -1744,6 +1748,84 @@ async function finishInvitationsIn(notebookId: string): Promise<void> {
   }
 }
 
+/** When each single-note invitation was last tried on this page (lib/finishSingleInvitations). */
+const singleInvitationsTried: SingleTried = new Map();
+/** When this page last asked the server for unfinished shares. */
+let singleInvitationsLookedAt = 0;
+/** At most this often: a claim wakes this page's sync, and the share should
+ *  then be finished in seconds, not in ten minutes. */
+const SINGLE_INVITATIONS_LOOK_MS = 60_000;
+
+/** How a note shared on its own is finished here: see lib/finishSingleInvitations. */
+const singleFinishSteps: SingleFinishSteps = {
+  unfinished: async () => {
+    const r = await apiRequest<UnfinishedShare[]>('/api/v1/shares/unfinished');
+    return r.success ? (r.data as UnfinishedShare[]) : null;
+  },
+  inStanding: (notebookId, email) => {
+    const wanted = email.toLowerCase();
+    return notebooksStore.getNotebookShares(notebookId).some(e => e.email.toLowerCase() === wanted);
+  },
+  localNotebookOf: (itemId) => notes().find(n => n.id === itemId)?.notebookId ?? null,
+  lookup: (emails) => lookupDirectoryKeys(emails),
+  finish: async (share, keys) => {
+    // Only a note this page holds can be sealed here; another of the owner's
+    // devices that holds it finishes it, or this one after its next sync.
+    const note = notes().find(n => n.id === share.item_id);
+    if (!note?.wrappedContentKey || !note.wrappedContentKeyNonce) return 'not-here';
+    const contentKey = unwrapContentKeyWithVault(note.wrappedContentKey, note.wrappedContentKeyNonce);
+    if (!contentKey) return 'not-here';
+    try {
+      const outcome = await shareNoteWithRecipientResult(note.id, contentKey, {
+        email: share.recipient_email,
+        permission: share.permission === 'edit' ? 'edit' : 'view',
+        publicKey: keys.sharingPub,
+        userId: keys.userId,
+        signingPublicKey: keys.signingPub,
+      }, { finish: true });
+      return outcome.ok ? 'done' : outcome.reason;
+    } finally {
+      contentKey.fill(0);
+    }
+  },
+  now: () => Date.now(),
+};
+
+/**
+ * After a sync: finish the notes shared on their own before their reader had
+ * an account, now that the reader has one (lib/finishSingleInvitations). Not
+ * waited for. Only an account that shares anything asks.
+ */
+function finishSingleInvitationsSoon(): void {
+  try {
+    if (!ownsSharedCache() || !isCryptoReady()) return;
+    if (Date.now() - singleInvitationsLookedAt < SINGLE_INVITATIONS_LOOK_MS) return;
+    if (!notes().some(n => n.isShared)) return;
+    singleInvitationsLookedAt = Date.now();
+    void finishSingleInvitations(singleFinishSteps, singleInvitationsTried)
+      .then((done) => {
+        if (done.length > 0) console.info(`[note] finished ${done.length} share(s) made before the reader had an account`);
+      })
+      .catch((e) => console.warn('[note] could not finish a share made before its reader had an account', e));
+  } catch (e) {
+    console.warn('[note] could not look for shares to finish', e);
+  }
+}
+
+/** When this page last asked the app for the keys it sealed invitations to. */
+let shellSealsAskedAt = 0;
+
+/**
+ * After a sync, in an app: take the keys the app sealed finished invitations
+ * to while this page was not running, into this account's pins
+ * (lib/keptTrust `takeShellSeals`). At most once a minute; not waited for.
+ */
+function takeShellSealsSoon(): void {
+  if (Date.now() - shellSealsAskedAt < 60_000) return;
+  shellSealsAskedAt = Date.now();
+  void takeShellSeals();
+}
+
 /**
  * After a sync: finish whatever invitation has been waiting for its reader to
  * sign up. Not waited for, and asked of the directory at most once in ten
@@ -2385,7 +2467,7 @@ export const notesStore = {
       // The sync is done. Someone invited before they had an account may have
       // one now (lib/finishInvitations), and a note that did not reach someone
       // is sent again (lib/unsentShares); neither is waited for.
-      if (inCharge()) { finishInvitationsSoon(); resendUnsentSoon(); takeBackSoon(); }
+      if (inCharge()) { takeShellSealsSoon(); finishInvitationsSoon(); finishSingleInvitationsSoon(); resendUnsentSoon(); takeBackSoon(); }
     } finally {
       // Not by a run that was given up on: the run in charge is still syncing,
       // and its spinner is not this one's to take down.

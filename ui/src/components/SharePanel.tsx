@@ -26,8 +26,8 @@ import {
   wrapContentKeyForRecipient,
   getSharingPublicKeyHex,
   getSigningPublicKeyHex,
-  SIGNING_UNAVAILABLE_MESSAGE,
-  SIGNING_KEY_MISMATCH_MESSAGE,
+  signingUnavailableMessage,
+  signingKeyMismatchMessage,
   allowSealToRecipient,
   approveUserKeyChange,
   getPinnedUserKeys,
@@ -46,6 +46,7 @@ import { notebookGrantFrom, type NotebookPermission } from '../lib/notebookItem'
 import { cancelNotebookRemoval, removeNotebookMember } from '../lib/removeNotebookMember';
 import { repairNotebookNow } from '../lib/notebookRepairRun';
 import { authStore } from '../stores/auth';
+import { invitationNote, noAccountAction } from '../lib/invitationLabels';
 import UpgradePrompt from './UpgradePrompt';
 
 interface ShareInfo {
@@ -56,6 +57,13 @@ interface ShareInfo {
   /** Whether the row carries a sealed key. False for a share made before the
    *  recipient had an account. Absent on a server predating the field. */
   has_wrap?: boolean;
+  /** An account has the row (it had one, or has signed up and read its inbox). */
+  claimed?: boolean;
+  /** When the invitation to an address with no account runs out; null for a
+   *  share made before invitations were e-mailed (none was sent for it). */
+  invite_expires_at?: string | null;
+  /** It ran out with nobody signing up: sharing again invites them again. */
+  invite_expired?: boolean;
 }
 
 /** A person's key as the directory publishes it now, and how it compares with
@@ -181,6 +189,10 @@ const SharePanel: Component<Props> = (props) => {
     recipientUserId: string | null,
     recipientSigningKey: string | null,
     perm: 'edit' | 'view',
+    /** Made in this single note's panel, not as part of a notebook's share: an
+     *  invitation made so is finished by the owner's page on its own
+     *  (lib/finishSingleInvitations); a notebook's is the notebook's. */
+    single = false,
   ): Promise<{ success: true } | { success: false; status?: number; error: string; keyChanged?: boolean }> => {
     if (!note.wrappedContentKey || !note.wrappedContentKeyNonce) {
       // Legacy note: can't be shared until it's re-saved under a content key.
@@ -201,9 +213,13 @@ const SharePanel: Component<Props> = (props) => {
         return { success: false, keyChanged: true, error: keyChangedMessage(recipientEmail) };
       }
       const contentKey = unwrapContentKeyWithVault(note.wrappedContentKey, note.wrappedContentKeyNonce);
-      if (contentKey) {
-        wrappedForRecipient = wrapContentKeyForRecipient(contentKey, recipientPubKey);
+      // Not sent without what it was to carry: a share written with nothing in
+      // it replaces the one they hold (the server's upsert takes the new row's
+      // key), and they could no longer open the note.
+      if (!contentKey) {
+        return { success: false, error: "This note can't be shared from here right now. Try again once it has finished syncing." };
       }
+      wrappedForRecipient = wrapContentKeyForRecipient(contentKey, recipientPubKey);
     }
     // Fail closed on the send side. An unsigned wrap is a dead letter: every
     // recipient that already holds a TOFU pin for us drops it (web, android
@@ -221,7 +237,7 @@ const SharePanel: Component<Props> = (props) => {
     if (wrappedForRecipient) {
       const me = authStore.user();
       if (!recipientUserId || !me?.id || !canSign()) {
-        return { success: false, error: SIGNING_UNAVAILABLE_MESSAGE };
+        return { success: false, error: signingUnavailableMessage() };
       }
       try {
         // lib/keyOps: local key in a browser, the native bridge in the iOS
@@ -241,7 +257,7 @@ const SharePanel: Component<Props> = (props) => {
         });
       } catch (e) {
         console.warn('[note] signNoteShareWrap failed; refusing to send unsigned:', e);
-        return { success: false, error: SIGNING_UNAVAILABLE_MESSAGE };
+        return { success: false, error: signingUnavailableMessage() };
       }
     }
     const result = await apiRequest(`/api/v1/items/${note.id}/share`, {
@@ -252,11 +268,41 @@ const SharePanel: Component<Props> = (props) => {
         wrapped_key: wrappedForRecipient,
         wrap_signature: wrapSignature,
         sharer_public_key: getSharingPublicKeyHex(),
+        // Nothing sealed: the address has no account, and the server e-mails it
+        // an invitation, which says who it is from. Auth gives Note nobody's
+        // display name, so the sharer's own goes with it.
+        ...(wrappedForRecipient ? {} : { sharer_name: myDisplayName() }),
+        ...(single ? { single: true } : {}),
       },
     });
     if (result.success) return { success: true };
     const err = result as any;
     return { success: false, status: err.status, error: err.error || 'Failed to share' };
+  };
+
+  /** The signed-in person's own display name, for an invitation e-mail. */
+  const myDisplayName = (): string | undefined => authStore.user()?.display_name || undefined;
+
+  /** Invite somebody with no account again: the invitation ran out, or was
+   *  made before invitations were e-mailed. The share is written again with
+   *  nothing sealed, which renews it and sends the e-mail. A single note's
+   *  panel only: a notebook's invitation is the notebook's own. */
+  const inviteAgain = async (share: ShareInfo) => {
+    const note = notesStore.notes().find(n => n.id === props.noteId);
+    if (!note) return;
+    setStatus('sharing');
+    setErrorMsg('');
+    const r = await shareOneNote(note, share.recipient_email, null, null, null, share.permission === 'edit' ? 'edit' : 'view', true);
+    if (r.success) {
+      await reloadList();
+      setStatus('success');
+      setTimeout(() => setStatus('idle'), 2000);
+    } else if (r.status === 402) {
+      setStatus('upgrade');
+    } else {
+      setStatus('error');
+      setErrorMsg(r.error);
+    }
   };
 
   /** Re-read who has access, through the one loader for a notebook (see
@@ -368,7 +414,7 @@ const SharePanel: Component<Props> = (props) => {
 
     const note = notesStore.notes().find(n => n.id === props.noteId);
     if (!note) return { ok: false, error: 'Note not found.' };
-    const r = await shareOneNote(note, addr, entry.sharing_public_key, entry.user_id, entry.signing_public_key, notePerm);
+    const r = await shareOneNote(note, addr, entry.sharing_public_key, entry.user_id, entry.signing_public_key, notePerm, true);
     if (r.success) return { ok: true };
     // A plan that no longer includes sharing is shown the upgrade prompt here
     // too, as a notebook's change is, and not told to check its connection.
@@ -581,7 +627,7 @@ const SharePanel: Component<Props> = (props) => {
       myLocalSigning.toLowerCase() !== myPublishedSigning.toLowerCase()
     ) {
       setStatus('error');
-      setErrorMsg(SIGNING_KEY_MISMATCH_MESSAGE);
+      setErrorMsg(signingKeyMismatchMessage());
       return;
     }
 
@@ -729,7 +775,7 @@ const SharePanel: Component<Props> = (props) => {
       setErrorMsg('Note not found.');
       return;
     }
-    const r = await shareOneNote(note, addr, recipientPubKey, recipientUserId, recipientSigningKey, notePermission());
+    const r = await shareOneNote(note, addr, recipientPubKey, recipientUserId, recipientSigningKey, notePermission(), true);
     if (r.success) {
       setStatus('success');
       setEmail('');
@@ -916,8 +962,8 @@ const SharePanel: Component<Props> = (props) => {
             </button>
           </div>
           <p class="hint-text">
-            <Show when={isNotebook()} fallback={<>They'll need a Pingolin account. If they don't have one yet, share again once they've signed up.</>}>
-              Sharing this notebook grants access to {notebookChildren().length} note{notebookChildren().length === 1 ? '' : 's'}, and to notes you add to it later.
+            <Show when={isNotebook()} fallback={<>If they don't have a Pingolin account yet, we'll email them an invitation, and the note reaches them when they sign up.</>}>
+              Sharing this notebook grants access to {notebookChildren().length} note{notebookChildren().length === 1 ? '' : 's'}, and to notes you add to it later. If they don't have a Pingolin account yet, we'll email them an invitation.
             </Show>
           </p>
         </div>
@@ -1013,6 +1059,19 @@ const SharePanel: Component<Props> = (props) => {
                         </Show>
                         <Show when={key()?.status === 'no-account'}>
                           <span class="share-key-note">Not signed up yet</span>
+                          <Show when={invitationNote(share)}>
+                            <span class="share-key-note">{invitationNote(share)}</span>
+                          </Show>
+                          <Show when={!isNotebook() && noAccountAction(share)}>
+                            <button
+                              type="button"
+                              class="share-key-flag"
+                              disabled={status() === 'sharing'}
+                              onClick={() => void inviteAgain(share)}
+                            >
+                              {noAccountAction(share)}
+                            </button>
+                          </Show>
                         </Show>
                         {/* Their new key is approved, but this notebook's
                             shares were sealed to the old one (approving

@@ -291,6 +291,14 @@ const [serverOffered, setServerOffered] = createSignal<ReadonlySet<string> | nul
  * with another id.
  */
 const dismissedHere = new Set<string>();
+/**
+ * The ones of `dismissedHere` that had NO key when they were dismissed: shared
+ * before this account existed, the banner's "Dismiss". That dismissal IS undone,
+ * by the server, when the sender's Note finishes the share (a first key lifts
+ * it: the server's `dismissal_on_write`), and the share is then new to the
+ * reader. So such a row is let back in when it comes with a key.
+ */
+const dismissedKeylessHere = new Set<string>();
 /** The most share ids one decline names; the server refuses more, whole. */
 export const DECLINE_MAX_SHARE_IDS = 10_000;
 
@@ -451,6 +459,7 @@ onTabAccountChange(() => {
   setServerDeclined(loadServerDeclined());
   setServerOffered(null);
   dismissedHere.clear();
+  dismissedKeylessHere.clear();
   // Nor whether it was ever answered.
   answeredHere = false;
   setAnswered(false);
@@ -693,6 +702,18 @@ export const sharesInboxStore = {
         else discarded = true;
         return false;
       }
+      // A row dismissed here while it had no key, served now with one: the
+      // sender's Note finished it, and the server lifted the dismissal
+      // (`dismissedKeylessHere`).
+      //
+      // Accepted: a page that still showed the
+      // keyless notice after the share was finished, and was dismissed then,
+      // dismissed a keyed row, which nothing lifts; a lagging replica's answer
+      // from between the finish and the dismissal can show it once more, until
+      // the next refresh. The server's row is right throughout.
+      for (const row of served.rows) {
+        if (row.wrapped_key && dismissedKeylessHere.delete(row.share_id)) dismissedHere.delete(row.share_id);
+      }
       // A row this page dismissed is an older answer's (see `dismissedHere`).
       const result = { data: served.rows.filter(s => !dismissedHere.has(s.share_id)) };
 
@@ -848,7 +869,7 @@ export const sharesInboxStore = {
 
         if (!s.wrapped_key) {
           wrapTrust = 'no-key';
-          error = "This share arrived incomplete, so it can't be opened. Ask the sender to share it again.";
+          error = "Shared before your account existed. It opens once the sender's Note has finished sharing it.";
         } else if (!s.wrap_signature && pinned) {
           // Graduated fail-closed. We hold this sender's pin, so a
           // legitimate wrap from them would carry a signature that verifies
@@ -1304,6 +1325,7 @@ export const sharesInboxStore = {
     const gone = r.success || r.status === 404;
     if (gone) {
       dismissedHere.add(shareId);
+      if (blockedShares().some((s) => s.shareId === shareId && s.wrapTrust === 'no-key')) dismissedKeylessHere.add(shareId);
       setShares((prev) => prev.filter((s) => s.shareId !== shareId));
       // Blocked shares are dismissible too, and MUST be: a share we refuse to
       // open is exactly the one the recipient can do nothing else about, so

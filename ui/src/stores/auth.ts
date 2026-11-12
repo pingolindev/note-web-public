@@ -54,6 +54,7 @@ import { notebooksStore } from './notebooks';
 import type { KeysUnavailableReason } from '../lib/lockedCopy';
 import { inBridgeMode } from '../lib/keyBridge';
 import { adoptKeptTrust } from '../lib/keptTrust';
+import { isAndroidShell, isIosShell } from '../lib/offlineShell';
 import { resetPreviousIdentities } from '../lib/previousIdentities';
 import {
   accountFetch,
@@ -66,6 +67,42 @@ import {
   setTabAccount,
   tryCanonicalAccountId,
 } from '../lib/account';
+
+/**
+ * Inside a native shell (the Note apps) the APP refreshes the session and
+ * re-seeds this page's cookie; the page never refreshes one itself. After a
+ * resume, or a long read past the token's life, the page's own /auth/me can go
+ * out a moment before the app's re-seed lands and get a JSON 401 that is not a
+ * sign-out. So there a 401/403 is believed only after these waits and a retry
+ * after each (about 3 s in all); a real sign-out is still one, 3 s later. In a
+ * browser nothing changes. Users are never asked for their
+ * password when they need not be.
+ */
+const SHELL_DENIAL_RETRY_MS: readonly number[] = [300, 1000, 2000];
+const inNativeShell = (): boolean => isAndroidShell() || isIosShell();
+
+/**
+ * Whether the page is in view. A hidden page inside an app may be running while
+ * the app itself is suspended and cannot refresh (the iOS simulator keeps the
+ * page's timers going; an Android WebView is never paused): a 401 seen then is
+ * not believed until the page is in view and the app has had its chance. No
+ * document, or one with no visibility state, counts as in view.
+ */
+const pageVisible = (): boolean =>
+  typeof document === 'undefined' || !document.visibilityState || document.visibilityState === 'visible';
+
+/** Resolves once the page is in view. */
+function whenVisible(): Promise<void> {
+  if (pageVisible()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const on = () => {
+      if (!pageVisible()) return;
+      document.removeEventListener('visibilitychange', on);
+      resolve();
+    };
+    document.addEventListener('visibilitychange', on);
+  });
+}
 
 interface User {
   id: string;
@@ -80,6 +117,11 @@ interface User {
    *  readable: location sharing is announced by the phone's own OS, a read is
    *  not, and there is no new-sign-in email. */
   guardian_managed?: boolean;
+  /** The account's display name (`display_name` of /auth/me), or null when it
+   *  has none. An invitation e-mail to an address with no account names its
+   *  sharer by it (auth hands Note's server nobody's name), and a note's edit
+   *  lock shows it to the others editing. */
+  display_name?: string | null;
 }
 
 const [user, setUser] = createSignal<User | null>(null);
@@ -539,6 +581,7 @@ function writeCachedSession(
       email: u.email,
       registration_status: u.registration_status,
       guardian_managed: u.guardian_managed,
+      display_name: u.display_name ?? null,
       entitled_products: u.entitled_products,
       sharing_public_key: keys.sharing_public_key,
       signing_public_key: keys.signing_public_key,
@@ -586,6 +629,7 @@ async function resumeFromCache(): Promise<boolean> {
     entitled_products: s.entitled_products ?? entitledInOldCache(s.subscriptions),
     registration_status: s.registration_status,
     guardian_managed: s.guardian_managed,
+    display_name: s.display_name ?? null,
   });
   setIsLoggedIn(true);
   setIsOffline(true);
@@ -709,10 +753,30 @@ export const authStore = {
     } catch {
       return;
     }
-    if (classifyFailure({
-      status: response.status,
-      contentType: response.headers.get('content-type'),
-    }) === 'denied' && !response.ok) {
+    const deniedNow = (r: Response) => classifyFailure({
+      status: r.status,
+      contentType: r.headers.get('content-type'),
+    }) === 'denied' && !r.ok;
+    if (deniedNow(response) && inNativeShell()) {
+      // The app refreshes the session and re-seeds this page's cookie; on a
+      // resume or a long read that can land a moment after this check. Give it
+      // the time before believing the sign-out (see SHELL_DENIAL_RETRY_MS).
+      // Hidden, the app may be suspended: decide nothing now; the re-check
+      // that runs when the page comes into view decides (accountRecheck.ts).
+      if (!pageVisible()) return;
+      for (const ms of SHELL_DENIAL_RETRY_MS) {
+        await new Promise((r) => setTimeout(r, ms));
+        if (asked !== recheckAsked) return; // a newer re-check decides
+        if (!pageVisible()) return; // hidden meanwhile: the next visible re-check decides
+        try {
+          response = await accountFetch(`${API_URL}/auth/me`, { credentials: 'include' });
+        } catch {
+          return;
+        }
+        if (!deniedNow(response)) break;
+      }
+    }
+    if (deniedNow(response)) {
       await wipeLocalUserData();
       window.location.reload();
       return;
@@ -765,11 +829,22 @@ export const authStore = {
       // /me call leaves the browser. Without this, the user gets bounced
       // back to the login page on what they see as a successful first-time
       // login.
+      //
+      // Inside a native shell the app, not this page, refreshes the session and
+      // seeds the page's cookie, and a cold open or a resume can let the page
+      // ask a moment before that lands: there it retries for about 3 s
+      // (SHELL_DENIAL_RETRY_MS) before it believes the sign-out.
       if (!response.ok && (response.status === 401 || response.status === 403)) {
-        await new Promise((r) => setTimeout(r, 200));
-        response = await accountFetch(`${API_URL}/auth/me`, {
-          credentials: 'include',
-        });
+        // A hidden page inside an app waits until it is in view: the app may be
+        // suspended and unable to refresh until then.
+        if (inNativeShell()) await whenVisible();
+        for (const ms of inNativeShell() ? SHELL_DENIAL_RETRY_MS : [200]) {
+          await new Promise((r) => setTimeout(r, ms));
+          response = await accountFetch(`${API_URL}/auth/me`, {
+            credentials: 'include',
+          });
+          if (response.ok || (response.status !== 401 && response.status !== 403)) break;
+        }
       }
 
       if (!response.ok) {
@@ -848,7 +923,14 @@ export const authStore = {
         accountId, userData.data.sharing_public_key, userData.data.signing_public_key,
       ));
 
-      const confirmed: User = { id: accountId, email: userData.data.email, entitled_products: entitledProductsOf(userData.data) ?? undefined, registration_status: userData.data.registration_status, guardian_managed: userData.data.guardian_managed };
+      const confirmed: User = {
+        id: accountId,
+        email: userData.data.email,
+        entitled_products: entitledProductsOf(userData.data) ?? undefined,
+        registration_status: userData.data.registration_status,
+        guardian_managed: userData.data.guardian_managed,
+        display_name: typeof userData.data.display_name === 'string' ? userData.data.display_name : null,
+      };
       setUser(confirmed);
       setIsLoggedIn(true);
       // Re-arm push for this account. Sign-out unsubscribes (above), and the

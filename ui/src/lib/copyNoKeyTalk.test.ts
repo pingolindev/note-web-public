@@ -112,6 +112,38 @@ describe('what Note says uses plain words', () => {
     it('says what to do, not which key is missing', () => {
       expectPlain(crypto.SIGNING_KEY_MISMATCH_MESSAGE);
       expectPlain(crypto.SIGNING_UNAVAILABLE_MESSAGE);
+      expectPlain(crypto.SIGNING_KEY_MISMATCH_MESSAGE_APP);
+      expectPlain(crypto.SIGNING_UNAVAILABLE_MESSAGE_APP);
+    });
+
+    it('in the apps, sends nobody to a browser or the account portal', () => {
+      for (const words of [crypto.signingKeyMismatchMessage(true), crypto.signingUnavailableMessage(true)]) {
+        expect(words).not.toMatch(/browser|account portal/i);
+        expect(words).toContain('Sign out of Note on this device and sign in again');
+      }
+      expect(crypto.signingKeyMismatchMessage(false)).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE);
+      expect(crypto.signingUnavailableMessage(false)).toBe(crypto.SIGNING_UNAVAILABLE_MESSAGE);
+    });
+
+    it("tells the apps from a browser by the shells' own markers", () => {
+      const nav = globalThis.navigator;
+      const win = (globalThis as { window?: unknown }).window;
+      // A plain browser (here: no window, Node's own user agent).
+      expect(crypto.signingKeyMismatchMessage()).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE);
+      try {
+        // The Android shell: its user agent token (WebAppActivity.kt SHELL_UA_TOKEN).
+        vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 16) PingolinNativeShell' });
+        expect(crypto.signingKeyMismatchMessage()).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE_APP);
+        expect(crypto.signingUnavailableMessage()).toBe(crypto.SIGNING_UNAVAILABLE_MESSAGE_APP);
+        // The iOS shell: the marker its WebShellView writes before any page script.
+        vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_1 like Mac OS X)' });
+        vi.stubGlobal('window', { __pingolinNativeShell: {} });
+        expect(crypto.signingKeyMismatchMessage()).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE_APP);
+      } finally {
+        // Only these two: the storage stubs above are this block's.
+        vi.stubGlobal('navigator', nav);
+        vi.stubGlobal('window', win);
+      }
     });
   });
 

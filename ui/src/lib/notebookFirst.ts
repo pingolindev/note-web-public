@@ -40,7 +40,7 @@
 
 import type { NotebookItemState } from '../stores/notebooks';
 import type { NotebookShareOutcome, ShareFailure } from './shareUtils';
-import { SIGNING_UNAVAILABLE_MESSAGE } from './crypto';
+import { signingUnavailableMessage } from './crypto';
 import { keyChangedMessage } from './recipientKeys';
 
 /** The words for a request that did not get through: the ones the invitation
@@ -80,7 +80,7 @@ export type NotebookFirst = { go: true } | { go: false; why: NotebookStop };
 export function sayStop(why: NotebookStop, address: string): { upgrade: true } | { upgrade: false; error: string } {
   switch (why) {
     case 'upgrade': return { upgrade: true };
-    case 'cannot-sign': return { upgrade: false, error: SIGNING_UNAVAILABLE_MESSAGE };
+    case 'cannot-sign': return { upgrade: false, error: signingUnavailableMessage() };
     case 'key-changed': return { upgrade: false, error: keyChangedMessage(address) };
     case 'failed': return { upgrade: false, error: DID_NOT_GO_THROUGH };
   }

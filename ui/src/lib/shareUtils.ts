@@ -166,7 +166,13 @@ export async function shareNoteWithRecipientResult(
   noteId: string,
   contentKey: Uint8Array,
   recipient: NotebookShareRecipient,
-  opts: { contentKeyGeneration?: number } = {},
+  opts: {
+    contentKeyGeneration?: number;
+    /** Finish an invitation (lib/finishSingleInvitations): the server gives
+     *  the keyless share this address already has its first key, and writes
+     *  nothing when there is none (the owner removed them meanwhile): 409. */
+    finish?: boolean;
+  } = {},
 ): Promise<ShareOutcome> {
   // Send-side TOFU pin gate: refuse to auto-share when the recipient's
   // cached/directory sharing key no longer matches their pinned key: a server
@@ -211,6 +217,9 @@ export async function shareNoteWithRecipientResult(
       wrapped_key: wrapped,
       wrap_signature,
       sharer_public_key: getSharingPublicKeyHex(),
+      // A finish states the generation it sealed and signed under: the server
+      // refuses one the note no longer has (share_generation_stale).
+      ...(opts.finish ? { finish: true, content_key_generation: currentGen } : {}),
     },
   });
   if (r.success) return { ok: true };

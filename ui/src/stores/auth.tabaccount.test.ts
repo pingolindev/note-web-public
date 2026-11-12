@@ -65,7 +65,7 @@ const identity = (): Identity => ({ box: sodium.crypto_box_keypair(), sign: sodi
 
 /** What /auth/me answers: an account with keys, a status, or a thrown fetch. */
 type MeAnswer =
-  | { id: string; who: Identity; entitled?: unknown; rows?: unknown[] }
+  | { id: string; who: Identity; entitled?: unknown; rows?: unknown[]; name?: string | null }
   | { status: number; json: boolean }
   | 'throw';
 let meAnswer: MeAnswer;
@@ -126,6 +126,7 @@ beforeEach(async () => {
           signing_public_key: b64(meAnswer.who.sign.publicKey),
           ...(meAnswer.entitled === undefined ? {} : { entitled_products: meAnswer.entitled }),
           ...(meAnswer.rows === undefined ? {} : { subscriptions: meAnswer.rows }),
+          ...(meAnswer.name === undefined ? {} : { display_name: meAnswer.name }),
         },
       });
     }
@@ -170,6 +171,26 @@ describe('checkAuth', () => {
     expect(cachedSession.id).toBe(ME);
     expect(cachedSession.sharing_public_key).toBe(b64(me.box.publicKey));
     expect(cachedSession.signing_public_key).toBe(b64(me.sign.publicKey));
+  });
+
+  /**
+   * The display name /auth/me states is the account's own name,
+   * which an invitation e-mail to an address with no account gives
+   * for its sharer (auth hands Note's server nobody's name). The
+   * page's user must carry it, or every invitation goes out unnamed.
+   */
+  it('keeps the display name /auth/me states, and caches it with the session', async () => {
+    const me = identity();
+    keep(me);
+    meAnswer = { id: ME, who: me, name: 'Ann Lee' };
+    await runCheckAuth();
+    expect(authStore.user()?.display_name).toBe('Ann Lee');
+    expect(JSON.parse(local.getItem('pingolin_note_session')!).display_name).toBe('Ann Lee');
+  });
+
+  it('has no display name when /auth/me states none', async () => {
+    await signedInAsMe();
+    expect(authStore.user()?.display_name).toBeNull();
   });
 
   it('acts as the canonical id /auth/me names', async () => {
@@ -301,6 +322,118 @@ describe('the open-tab re-check', () => {
   it('asks nothing before an account is confirmed', async () => {
     await authStore.recheckAccount();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('inside a native shell, where the app re-seeds the cookie', () => {
+    const meCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/me')).length;
+    async function recheck(): Promise<void> {
+      const done = authStore.recheckAccount();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await done;
+    }
+
+    it('a 401 the app then fixes is not a sign-out: nothing is wiped', async () => {
+      const me = await signedInAsMe();
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 11) PingolinNativeShell' });
+      const before = meCalls();
+      meAnswer = { status: 401, json: true };
+      fetchMock.mockImplementationOnce(async () => json(401, { success: false, error: 'expired' }));
+      // The first retry finds the app's fresh cookie.
+      setTimeout(() => { meAnswer = { id: ME, who: me }; }, 200);
+      await recheck();
+      expect(reload).not.toHaveBeenCalled();
+      expect(crypto.isCryptoReady()).toBe(true);
+      expect(meCalls() - before).toBeGreaterThanOrEqual(2);
+    });
+
+    it('a 401 that stays is still a sign-out, after the retries', async () => {
+      await signedInAsMe();
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 11) PingolinNativeShell' });
+      const before = meCalls();
+      meAnswer = { status: 401, json: true };
+      await recheck();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(crypto.isCryptoReady()).toBe(false);
+      expect(meCalls() - before).toBe(4);
+    });
+
+    it('in a browser a 401 is believed at once, as before', async () => {
+      await signedInAsMe();
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130' });
+      const before = meCalls();
+      meAnswer = { status: 401, json: true };
+      await recheck();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(meCalls() - before).toBe(1);
+    });
+
+    it('a 401 seen while the page is hidden decides nothing until the page is in view', async () => {
+      const me = await signedInAsMe();
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 11) PingolinNativeShell' });
+      const listeners: Array<() => void> = [];
+      const doc = {
+        visibilityState: 'hidden',
+        addEventListener: (_: string, f: () => void) => listeners.push(f),
+        removeEventListener: () => {},
+        createElement: () => ({ setAttribute() {}, style: {}, addEventListener() {}, parentNode: null }),
+        body: { appendChild() {} },
+      };
+      vi.stubGlobal('document', doc);
+      const before = meCalls();
+      meAnswer = { status: 401, json: true };
+      await recheck();
+      // Hidden: one ask, no retries, nothing wiped.
+      expect(reload).not.toHaveBeenCalled();
+      expect(crypto.isCryptoReady()).toBe(true);
+      expect(meCalls() - before).toBe(1);
+      // In view, after the app re-seeded: the re-check finds the session.
+      doc.visibilityState = 'visible';
+      meAnswer = { id: ME, who: me };
+      await recheck();
+      expect(reload).not.toHaveBeenCalled();
+      expect(crypto.isCryptoReady()).toBe(true);
+    });
+
+    it('a hidden boot check waits until the page is in view before it decides', async () => {
+      const me = identity();
+      keep(me);
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 11) PingolinNativeShell' });
+      const listeners: Array<() => void> = [];
+      const doc = {
+        visibilityState: 'hidden',
+        addEventListener: (_: string, f: () => void) => listeners.push(f),
+        removeEventListener: () => {},
+        createElement: () => ({ setAttribute() {}, style: {}, addEventListener() {}, parentNode: null }),
+        body: { appendChild() {} },
+      };
+      vi.stubGlobal('document', doc);
+      meAnswer = { status: 401, json: true };
+      const done = authStore.checkAuth();
+      await vi.advanceTimersByTimeAsync(30_000);
+      // Still hidden a long while later: nothing decided, nothing wiped.
+      expect(authStore.isAuthenticated()).toBe(false);
+      expect(reload).not.toHaveBeenCalled();
+      // The app comes back and re-seeds; the page comes into view.
+      meAnswer = { id: ME, who: me };
+      doc.visibilityState = 'visible';
+      listeners.forEach((f) => f());
+      await vi.advanceTimersByTimeAsync(10_000);
+      await done;
+      expect(authStore.isAuthenticated()).toBe(true);
+      expect(crypto.isCryptoReady()).toBe(true);
+    });
+
+    it('the boot check waits for the app in a shell too', async () => {
+      const me = identity();
+      keep(me);
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 11) PingolinNativeShell' });
+      meAnswer = { status: 401, json: true };
+      // The app's cookie lands about a second into the boot.
+      setTimeout(() => { meAnswer = { id: ME, who: me }; }, 1000);
+      await runCheckAuth();
+      expect(crypto.isCryptoReady()).toBe(true);
+      expect(authStore.isAuthenticated()).toBe(true);
+    });
   });
 });
 

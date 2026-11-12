@@ -29,7 +29,7 @@ const share = (over: Partial<BlockedShare> = {}): BlockedShare => ({
   sharerEmail: 'alice@example.com',
   sharedAt: '2026-09-01T00:00:00Z',
   reason: "This share can't be opened on this device. Ask the sender to share it again.",
-  wrapTrust: 'no-key',
+  wrapTrust: 'unsigned-stripped',
   ...over,
 });
 
@@ -99,7 +99,28 @@ describe('wording', () => {
   /** A mismatched signature is exactly when "just ask again" is wrong advice. */
   it('does not tell the user to re-request a note whose signature did not match', () => {
     expect(plainAdvice('invalid')).toMatch(/another channel/i);
-    expect(plainAdvice('no-key')).toMatch(/share them again/i);
+    expect(plainAdvice('unsigned-stripped')).toMatch(/share them again/i);
+  });
+
+  /**
+   * Shared before the reader had an account: the sender's Note finishes it by
+   * itself. Nothing failed, and nobody is to be asked for anything.
+   */
+  it('says a share made before the account existed is on its way, and asks nothing', () => {
+    expect(plainAdvice('no-key')).toBe('');
+    expect(plainReason('no-key')).not.toMatch(/again|ask/i);
+    expect(plainReason('no-key')).toMatch(/finished sharing/);
+    const one = groupBlockedShares([share({ wrapTrust: 'no-key' })]);
+    expect(bannerTitle(one)).toBe('A note shared with you is on its way');
+    const three = groupBlockedShares([
+      share({ shareId: 's1', wrapTrust: 'no-key' }),
+      share({ shareId: 's2', wrapTrust: 'no-key' }),
+      share({ shareId: 's3', wrapTrust: 'no-key', itemType: 2 }),
+    ]);
+    expect(bannerTitle(three)).toMatch(/^3 .* shared with you are on their way$/);
+    // Next to a real failure the title still says what failed.
+    const mixed = groupBlockedShares([share({ shareId: 's1', wrapTrust: 'no-key' }), share({ shareId: 's2', wrapTrust: 'invalid' })]);
+    expect(bannerTitle(mixed)).toBe("2 shared notes couldn't be opened");
   });
 
   it('counts the notes, not the groups, in the title', () => {

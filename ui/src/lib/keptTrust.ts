@@ -74,6 +74,13 @@ interface TrustPort {
 }
 
 let nextId = 1;
+
+/** What folds the app's seals into the pins (crypto `foldShellSeals`), given by
+ *  crypto at load: it imports this module, so this one does not import it. */
+let foldSeals: ((account: string, seals: readonly import('./crypto').ShellSeal[]) => boolean | null) | null = null;
+export function setSealFolder(fold: typeof foldSeals): void {
+  foldSeals = fold;
+}
 const waiting = new Map<number, (reply: unknown) => void>();
 let listeningTo: TrustPort | null = null;
 
@@ -260,7 +267,12 @@ async function sendKeep(): Promise<boolean> {
       return false;
     }
   }
-  const reply = await ask(ch, { op: 'keepTrust', v: 1, account, ...blobs });
+  // No pins yet is a fact here (storage was read, after a real adopt): it goes
+  // as an empty record, never as none. An app that finishes invitations in the
+  // background finishes nothing for an account whose pins
+  // it holds no record of, as it must when it can't know them; "none" made that
+  // every account that had never shared with anyone, the commonest inviter.
+  const reply = await ask(ch, { op: 'keepTrust', v: 1, account, ...blobs, pins: blobs.pins ?? '{}' });
   const kept = reply?.v === 1 && reply.state === 'kept';
   if (!kept) console.warn('[note] the app did not keep this account\'s trust this time');
   return kept;
@@ -276,6 +288,47 @@ export function scheduleKeep(): void {
     keepQueued = false;
     void sendKeep();
   }, 0);
+}
+
+/**
+ * The keys the app sealed finished invitations to while this page was not
+ * running (`takeSeals`), folded into the signed-in account's pins
+ * (`foldShellSeals`), then let go of in the app (`clearSeals`, up to the
+ * newest folded). Only once the account's adopt got a real answer and its pins
+ * are loaded; never throws. An app that does not know the ops answers nothing
+ * in time, and nothing happens.
+ */
+export async function takeShellSeals(): Promise<void> {
+  const ch = channel();
+  const account = getTabAccount();
+  if (!ch || !account || keepsFor !== account || !foldSeals) return;
+  let reply: Reply | undefined;
+  try {
+    reply = await ask(ch, { op: 'takeSeals', v: 1, account });
+  } catch {
+    return;
+  }
+  if (getTabAccount() !== account || reply?.v !== 1 || reply.account !== account || reply.state !== 'seals') return;
+  const seals = Array.isArray(reply.seals) ? (reply.seals as import('./crypto').ShellSeal[]) : [];
+  if (seals.length === 0) return;
+  // Could not fold at all (this account's pins are not loaded): neither keep
+  // nor clear, or a seal for someone pinned at other keys would go unfolded and
+  // the conflict it makes be lost.
+  let folded: boolean | null;
+  try {
+    folded = foldSeals(account, seals);
+  } catch {
+    return;
+  }
+  if (folded === null) return;
+  // Let them go only once the app holds the folded pins: cleared first, a seal
+  // that became a conflict here would be in neither store for a moment, and
+  // the phone could take that person for a first contact again.
+  // A keep that does not land leaves the seals for next time.
+  if (!(await sendKeep().catch(() => false))) return;
+  if (getTabAccount() !== account) return;
+  const upTo = Math.max(...seals.map((s) => Number(s?.sealed_at) || 0));
+  if (upTo > 0) await ask(ch, { op: 'clearSeals', v: 1, account, upTo }).catch(() => undefined);
 }
 
 /** `window.__pingolinKeepTrustNow`: the shells' last keep before their sign-out

@@ -334,8 +334,22 @@ describe('the keeps', () => {
 
     expect(keeps()).toEqual([{
       op: 'keepTrust', v: 1, account: A,
-      pins: null, floors: JSON.stringify({ [ITEM]: 2 }), owners: JSON.stringify({ [ITEM]: OWNER }),
+      pins: '{}', floors: JSON.stringify({ [ITEM]: 2 }), owners: JSON.stringify({ [ITEM]: OWNER }),
     }]);
+  });
+
+  /**
+   * An account that has pinned nobody yet keeps an empty record, not none: the
+   * phones finish invitations in the background only for an account whose pins
+   * they hold a record of (none = can't know = finish nothing), and the
+   * commonest inviter is someone who has never shared with anyone.
+   *
+   */
+  it("keeps an empty record of pins for an account that has pinned nobody", async () => {
+    await adopted(iosShell(kept));
+    kt.scheduleKeep();
+    await settle();
+    expect(keeps().at(-1)?.pins).toBe('{}');
   });
 
   it('sends no blob over 1 MB', async () => {
@@ -421,3 +435,90 @@ describe("the shells' last keep is offered to them (read from the source: the re
     expect(app).toMatch(/delete w\.__pingolinKeepTrustNow;/);
   });
 });
+
+describe("the app's seals (the phones finish invitations in the background)", () => {
+  const SEAL = { user_id: SENDER, sharing_public_key: 'a'.repeat(64), signing_public_key: 'b'.repeat(64), sealed_at: 1_731_380_000_123 };
+
+  it('are taken after the adopt answered, folded, and let go of up to the newest', async () => {
+    await load(iosShell(m => {
+      if (m.op === 'keepTrust') return { v: 1, state: 'kept' };
+      if (m.op === 'takeSeals') return { v: 1, account: A, state: 'seals', seals: [SEAL, { ...SEAL, sealed_at: 5 }] };
+      if (m.op === 'clearSeals') return { v: 1, account: A, state: 'cleared' };
+      return { v: 1, account: A, state: 'none' };
+    }));
+    const folded: unknown[] = [];
+    kt.setSealFolder((account, seals) => { folded.push([account, seals.length]); return true; });
+    await kt.adoptKeptTrust(A);
+    await kt.takeShellSeals();
+    expect(folded).toEqual([[A, 2]]);
+    expect(sent.filter(m => m.op === 'takeSeals')).toEqual([{ op: 'takeSeals', v: 1, account: A }]);
+    expect(sent.filter(m => m.op === 'clearSeals')).toEqual([{ op: 'clearSeals', v: 1, account: A, upTo: SEAL.sealed_at }]);
+    // The folded pins reached the app before the seals were let go of.
+    const order = sent.map(m => m.op).filter(op => op === 'keepTrust' || op === 'clearSeals');
+    expect(order.lastIndexOf('keepTrust')).toBeLessThan(order.indexOf('clearSeals'));
+  });
+
+  it('are neither kept nor let go of when the page could not fold them (its pins not loaded)', async () => {
+    await load(iosShell(m => {
+      if (m.op === 'keepTrust') return { v: 1, state: 'kept' };
+      if (m.op === 'takeSeals') return { v: 1, account: A, state: 'seals', seals: [SEAL] };
+      if (m.op === 'clearSeals') return { v: 1, account: A, state: 'cleared' };
+      return { v: 1, account: A, state: 'none' };
+    }));
+    kt.setSealFolder(() => null);
+    await kt.adoptKeptTrust(A);
+    await settle();
+    const keepsBefore = keeps().length;
+    await kt.takeShellSeals();
+    expect(keeps().length).toBe(keepsBefore);
+    expect(sent.filter(m => m.op === 'clearSeals')).toHaveLength(0);
+  });
+
+  it('are not let go of when the app does not hold the folded pins', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let keepsAnswered = 0;
+    await load(iosShell(m => {
+      if (m.op === 'keepTrust') return keepsAnswered++ === 0 ? { v: 1, state: 'kept' } : { v: 1, state: 'unreadable' };
+      if (m.op === 'takeSeals') return { v: 1, account: A, state: 'seals', seals: [SEAL] };
+      if (m.op === 'clearSeals') return { v: 1, account: A, state: 'cleared' };
+      return { v: 1, account: A, state: 'none' };
+    }));
+    kt.setSealFolder(() => true);
+    await kt.adoptKeptTrust(A);
+    await settle();
+    await kt.takeShellSeals();
+    expect(sent.filter(m => m.op === 'clearSeals')).toHaveLength(0);
+  });
+
+  it('are not asked for before the adopt answered, nor folded from a reply naming another account', async () => {
+    await load(iosShell(m => {
+      if (m.op === 'takeSeals') return { v: 1, account: B, state: 'seals', seals: [SEAL] };
+      if (m.op === 'keepTrust') return { v: 1, state: 'kept' };
+      return { v: 1, account: A, state: 'none' };
+    }));
+    const folded: unknown[] = [];
+    kt.setSealFolder(() => { folded.push(1); return true; });
+    await kt.takeShellSeals();
+    expect(sent.filter(m => m.op === 'takeSeals')).toHaveLength(0);
+    await kt.adoptKeptTrust(A);
+    await kt.takeShellSeals();
+    expect(folded).toHaveLength(0);
+    expect(sent.filter(m => m.op === 'clearSeals')).toHaveLength(0);
+  });
+
+  it('come over Android too, and an app that does not know the ops changes nothing', async () => {
+    const shell = androidShell(m => {
+      if (m.op === 'keepTrust') return { v: 1, state: 'kept' };
+      if (m.op === 'keptTrust') return { v: 1, account: A, state: 'none' };
+      return undefined; // an older app: no answer to takeSeals
+    });
+    await load(shell.window);
+    const folded: unknown[] = [];
+    kt.setSealFolder(() => { folded.push(1); return true; });
+    await kt.adoptKeptTrust(A);
+    await kt.takeShellSeals();
+    expect(sent.filter(m => m.op === 'takeSeals')).toHaveLength(1);
+    expect(folded).toHaveLength(0);
+  });
+});
+

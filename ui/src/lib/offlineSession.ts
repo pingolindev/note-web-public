@@ -77,6 +77,8 @@ export interface CachedSession {
   email: string;
   registration_status?: string;
   guardian_managed?: boolean;
+  /** The account's display name as of the last confirmation (null: none). */
+  display_name?: string | null;
   /**
    * The products held as of the last confirmation (`entitled_products`).
    * Cached so a paying user going offline does not read as free, which would
