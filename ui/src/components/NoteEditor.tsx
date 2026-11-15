@@ -167,6 +167,7 @@ import {
 import { typedMarkerField } from '../lib/typedMarker';
 import { closingFenceDedupSpec } from '../lib/fenceDedup';
 import { previewBackspaceSpec, imeVisibleRemapSpec, misplacedInsertSpec, bulletFlipGuardSpec, newlineSplitGuardSpec, onlyHiddenBetween } from '../lib/previewBackspace';
+import { createValueSync } from '../lib/editorValueSync';
 
 // --- Toolbar state ---
 
@@ -1095,7 +1096,9 @@ const NoteEditor: Component<Props> = (props) => {
         livePreviewPlugin,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
-            props.onChange(update.state.doc.toString());
+            const text = update.state.doc.toString();
+            valueSync.emitted(text);
+            props.onChange(text);
           }
           if (props.onStylesChange && (update.selectionSet || update.docChanged)) {
             props.onStylesChange(activeEditorStyles(update.state));
@@ -1314,14 +1317,20 @@ const NoteEditor: Component<Props> = (props) => {
     if (!verify()) setTimeout(() => safeDispatch(spec, verify, attempt + 1), 0);
   };
 
-  // Sync external value changes (e.g., initial load)
-  createEffect(() => {
-    const v = props.value;
-    queueMicrotask(() => safeDispatch(
-      () => ({ changes: { from: 0, to: view!.state.doc.length, insert: v } }),
-      () => !view || view.state.doc.toString() === v,
-    ));
+  // Sync external value changes (a note loading, Discard's reset), never the
+  // parent's echo of an edit this editor just made: two edits in one task
+  // turned those echoes into an endless microtask loop that froze the page
+  // (lib/editorValueSync.ts).
+  const valueSync = createValueSync({
+    doc: () => (view ? view.state.doc.toString() : props.value),
+    value: () => props.value,
+    replace: (text) => safeDispatch(
+      () => ({ changes: { from: 0, to: view!.state.doc.length, insert: text } }),
+      () => !view || view.state.doc.toString() === text,
+    ),
+    defer: (fn) => queueMicrotask(fn),
   });
+  createEffect(() => valueSync.changed(props.value));
 
   // Sync editor mode setting
   createEffect(() => {

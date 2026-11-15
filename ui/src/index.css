@@ -2100,6 +2100,18 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
   border-right: none;
   color: var(--text-muted);
 }
+/* On a phone the note text starts where its title starts. Measured on a
+   411px screen, the body began 24px right of the title in the note window
+   and 36px in the composer: the column above (20px), plus, in the note
+   window, the editor's 16px against the title's phone inset of 12px, and in
+   the composer a second 16px inset (the card already insets its contents,
+   and the editor added its own). Touch screens have no hover, so the fold
+   column is always empty there. */
+@media (max-width: 600px) {
+  .note-editor-cm .cm-gutters { display: none; }
+  .composer-editor .note-editor-cm { padding-left: 0; padding-right: 0; }
+  .note-modal .note-editor-cm { padding-left: 12px; padding-right: 12px; }
+}
 .cm-foldGutter .cm-gutterElement {
   cursor: pointer;
   /* Extra right padding pushes the caret a couple px away from the
