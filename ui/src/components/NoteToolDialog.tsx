@@ -18,6 +18,7 @@
 
 import { Component, JSX, onCleanup, onMount } from 'solid-js';
 import { registerBackHandler } from '../lib/backHandlers';
+import { typingHasFocus } from '../lib/keepKeyboard';
 
 /**
  * A titled dialog for one of the note's tools: colour, labels, attachments.
@@ -85,7 +86,10 @@ const NoteToolDialog: Component<Props> = (props) => {
         <div class="modal-actions">
           <button
             class="btn btn-sm"
-            ref={(el) => queueMicrotask(() => el.focus())}
+            // Focus Done for keyboard users. Not while someone is typing: a
+            // touch opened us without moving the focus (keepKeyboardOnTouch),
+            // and taking it now would close the phone's keyboard anyway.
+            ref={(el) => { if (!typingHasFocus()) queueMicrotask(() => el.focus()); }}
             onClick={props.onClose}
           >Done</button>
         </div>

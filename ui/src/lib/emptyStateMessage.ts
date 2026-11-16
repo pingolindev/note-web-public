@@ -89,8 +89,8 @@ export function chipsEmptiedIt(input: Pick<EmptyStateInput, 'filters' | 'placeHa
  * carries the explanation and the way back; this line only points at it.
  */
 function lockedLine(input: EmptyStateInput): string | null {
-  if (input.keysLocked) return 'Your notes are locked in this browser — unlock them to see them here';
-  if ((input.lockedNotes ?? 0) > 0) return 'Your older notes are locked — see the notice above to restore them';
+  if (input.keysLocked) return 'Your notes are locked in this browser. Unlock them to see them here.';
+  if ((input.lockedNotes ?? 0) > 0) return 'Your older notes are locked. See the notice above to restore them.';
   return null;
 }
 

@@ -134,7 +134,7 @@ describe('never the onboarding line while notes are locked', () => {
   it('says the tab is locked when it holds no keys at all', () => {
     const msg = emptyStateMessage(input({ keysLocked: true }));
     expect(msg).not.toBe('Notes you add appear here');
-    expect(msg).toMatch(/unlock/);
+    expect(msg).toMatch(/unlock/i);
   });
 
   it('keeps the onboarding line for a genuinely empty account', () => {
@@ -270,8 +270,8 @@ describe('the ways back from an empty grid', () => {
   });
 });
 
-const LOCKED_TAB = 'Your notes are locked in this browser — unlock them to see them here';
-const LOCKED_OLDER = 'Your older notes are locked — see the notice above to restore them';
+const LOCKED_TAB = 'Your notes are locked in this browser. Unlock them to see them here.';
+const LOCKED_OLDER = 'Your older notes are locked. See the notice above to restore them.';
 const NONE_OF_YOUR_OWN = 'No notes of your own yet. Notes shared with you are under Shared with me.';
 
 /**

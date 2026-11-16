@@ -103,7 +103,7 @@ const SharedNotebooks: Component<Props> = (props) => {
       setReference(res.data.reference);
       setReporting(null);
     } else {
-      setReportError(res.error || 'Could not send the report. Please email abuse@mail.pingolin.com.');
+      setReportError(res.error || "Couldn't send the report. Email abuse@mail.pingolin.com instead.");
     }
   };
 
@@ -326,9 +326,9 @@ const SharedNotebooks: Component<Props> = (props) => {
                         <div class="share-report-done" role="status">
                           <p><strong>Report received.</strong> Your reference is <code>{ref()}</code>.</p>
                           <p>
-                            We cannot read what was shared with you, so we are not judging its
-                            contents - we decide what to do about the account. If you gave us an
-                            email address we will tell you what we decided and how to challenge it.
+                            We can't read what was shared with you, so we don't judge its contents.
+                            We decide what to do about the account. If you gave us an email
+                            address, we'll tell you what we decided and how to challenge it.
                           </p>
                         </div>
                       )}
@@ -367,9 +367,9 @@ const SharedNotebooks: Component<Props> = (props) => {
                             be able to withhold it without withholding the
                             report. */}
                         <p class="share-report-note">
-                          An email address is how we write back. You may leave it out - your report
-                          still counts - and you should leave it out if this concerns an offence
-                          against a child. Without it we cannot tell you what we decided.
+                          We use the email address to write back. You can leave it out and your
+                          report still counts. Leave it out if this concerns an offence against a
+                          child. Without it we can't tell you what we decided.
                         </p>
 
                         <label>

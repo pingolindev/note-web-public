@@ -2475,7 +2475,11 @@ export const notesStore = {
     }
   },
 
-  async createNote(content: Partial<NoteItem>, existingId?: string): Promise<CreateResult> {
+  /** `existingId` is a replay's own id (its entry is already queued). `freshId`
+   *  is the id a new note is to have: the note window opens on it before the
+   *  note exists (lib/newNote), and the note has to keep it. It is queued
+   *  local-first like any fresh create. */
+  async createNote(content: Partial<NoteItem>, existingId?: string, freshId?: string): Promise<CreateResult> {
     if (!isCryptoReady()) return { note: null, queued: false, locked: true };
 
     // Give new notes a negative sortOrder so they appear at the top
@@ -2505,7 +2509,7 @@ export const notesStore = {
     // id and echoes it back as result.data.id.
     // A queued-then-replayed create reuses its original id (existingId) so a
     // re-flush overwrites the same pending entry instead of duplicating it.
-    const itemId = existingId ?? crypto.randomUUID();
+    const itemId = existingId ?? freshId ?? crypto.randomUUID();
     const contentKey = generateContentKey();
     const encrypted = encryptWithContentKey(JSON.stringify(noteContent), contentKey, itemId);
     const wrapped = wrapContentKeyWithVault(contentKey);
@@ -2879,8 +2883,15 @@ export const notesStore = {
   },
 
   /** `retrying` is set only by the position-only 409 path below, so a re-based
-   *  write that races again stops instead of looping. */
-  async updateNote(id: string, content: Partial<NoteItem>, retrying = false): Promise<boolean> {
+   *  write that races again stops instead of looping.
+   *
+   *  `basedOn` is the version the caller's text was edited from, when it knows
+   *  better than this store. An open note does: a sync can move the store's row
+   *  past the text on screen, and a save checked against the store's version
+   *  then passes and silently overwrites the newer edit. Checked against the
+   *  version the text came from, the server refuses it and the 409 path below
+   *  keeps both. Without it, the store's version is used, as before. */
+  async updateNote(id: string, content: Partial<NoteItem>, retrying = false, basedOn?: number): Promise<boolean> {
     if (!isCryptoReady()) return false;
     // A rescue of this note under way holds its turn: its new key first, or
     // this save would read the card on the old one and write it back so.
@@ -2962,7 +2973,7 @@ export const notesStore = {
           body: {
             encrypted_content: encrypted.ciphertext,
             content_nonce: encrypted.nonce,
-            expected_version: existing.version,
+            expected_version: basedOn ?? existing.version,
           },
         });
         if (!result.success) {
@@ -3145,7 +3156,7 @@ export const notesStore = {
       payload = {
         encrypted_content: encrypted.ciphertext,
         content_nonce: encrypted.nonce,
-        expected_version: existing.version,
+        expected_version: basedOn ?? existing.version,
         ...(mintedWrap && newWrappedKey && newWrappedNonce
           ? { wrapped_content_key: newWrappedKey, wrapped_content_key_nonce: newWrappedNonce }
           : {}),

@@ -39,6 +39,8 @@ export type { ChecklistItem };
 export interface ChecklistHandle {
   undo: () => void;
   redo: () => void;
+  /** Put the caret in the first item (a new list opens ready to type in). */
+  focusFirst: () => void;
 }
 
 interface Props {
@@ -128,7 +130,7 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
     props.onChange(next.map((it) => ({ ...it })));
   };
 
-  onMount(() => props.onReady?.({ undo: undoAction, redo: redoAction }));
+  onMount(() => props.onReady?.({ undo: undoAction, redo: redoAction, focusFirst: () => focusRowByIndex(0) }));
 
   const addRow = () => {
     const next = [...props.items, { text: '', checked: false }];

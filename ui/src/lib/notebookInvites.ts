@@ -379,7 +379,7 @@ export function staleAcceptances(
  */
 export function inviteGrantText(invite: NotebookInvite): string {
   if (invite.unreadable) {
-    return "This notebook could not be opened — what arrived was incomplete or couldn't be confirmed as coming from the sender. Ask the sender to share it again.";
+    return "This notebook couldn't be opened: it arrived incomplete or couldn't be confirmed as coming from the sender. Ask the sender to share it again.";
   }
   return invite.permission === 'contribute'
     ? 'You will be able to read the notes in it, and add and remove notes yourself.'

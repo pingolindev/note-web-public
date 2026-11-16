@@ -33,12 +33,12 @@ export async function* parseStandardNotesJson(file: Blob): AsyncGenerator<Import
   let parsed: any;
   try {
     parsed = JSON.parse(await file.text());
-  } catch (e) {
-    yield { kind: 'error', message: `Couldn't parse JSON: ${(e as Error).message}` };
+  } catch {
+    yield { kind: 'error', message: "Couldn't read that file. Pick the backup file Standard Notes exported." };
     return;
   }
   if (!parsed || !Array.isArray(parsed.items)) {
-    yield { kind: 'error', message: 'Backup is missing an `items` array.' };
+    yield { kind: 'error', message: "That file isn't a Standard Notes backup." };
     return;
   }
 

@@ -80,8 +80,7 @@ function AlarmCard(props: { userId: string; email: string | null; affected: numb
         </Show>
       </div>
       <div style={{ 'margin-top': '6px' }}>
-        They may have reset their password. Only confirm after checking their security
-        code with them over a call or in person. If you weren't expecting this, don't confirm.
+        They may have reset their password. If you weren't expecting this, don't confirm.
       </div>
 
       <Show

@@ -31,8 +31,8 @@ export async function* parseGoogleKeepZip(file: Blob): AsyncGenerator<ImportProg
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(file);
-  } catch (e) {
-    yield { kind: 'error', message: `Couldn't open ZIP: ${(e as Error).message}` };
+  } catch {
+    yield { kind: 'error', message: "Couldn't open that file. Pick the .zip file from Google Takeout." };
     return;
   }
 

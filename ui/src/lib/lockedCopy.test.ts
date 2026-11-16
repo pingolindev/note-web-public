@@ -29,10 +29,10 @@ import {
 describe('keysUnavailableCopy', () => {
   const reasons: KeysUnavailableReason[] = ['not-federated', 'no-server-key', 'unreachable', 'app'];
 
-  it.each(reasons)('%s: tells the user nothing is lost', (reason) => {
+  it.each(reasons)('%s: says how the notes open again', (reason) => {
     const c = keysUnavailableCopy(reason);
     expect(c.title.length).toBeGreaterThan(0);
-    expect(c.body).toMatch(/nothing has been lost/);
+    expect(c.body).toMatch(/unlock/i);
   });
 
   it('never tells anyone their notes are gone or that they must start again', () => {
@@ -50,7 +50,7 @@ describe('lockedNotesHeadline', () => {
 
   it('points at the portal card that restores them', () => {
     expect(LOCKED_NOTES_HOW_TO).toMatch(/recovery key/);
-    expect(LOCKED_NOTES_HOW_TO).toMatch(/Data from before your password reset/);
+    expect(LOCKED_NOTES_HOW_TO).toMatch(/account settings/);
     expect(PRE_RESET_SETTINGS_PATH).toBe('/settings#pre-reset-data');
   });
 });

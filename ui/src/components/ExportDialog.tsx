@@ -79,14 +79,12 @@ const ExportDialog: Component<Props> = (props) => {
               when={encrypted()}
               fallback={
                 <>
-                  Without a passphrase the file is readable — that is what another
-                  app needs to import it, but it also means anyone who opens the
-                  file can read your notes.
+                  Anyone who opens the file can read it, so keep it somewhere safe.
+                  Leave the passphrase blank only if another app needs to read the file.
                 </>
               }
             >
-              The file will be encrypted and only you can open it. There is no way
-              to recover a lost passphrase.
+              Only this passphrase opens the file, and a lost one can't be recovered.
             </Show>
           </p>
           <Show when={props.error}>

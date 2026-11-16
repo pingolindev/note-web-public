@@ -209,11 +209,11 @@ export async function openBackup(container: unknown, passphrase: string): Promis
     // "decrypted" with the wrong assumptions is worse than "cannot open".
     return {
       ok: false,
-      error: `This backup was written by a newer version of Pingolin (container ${container.formatVersion}). Update the app, then open it.`,
+      error: 'This backup was made by a newer version of Pingolin. Update the app, then open it.',
     };
   }
   if (container.kdf?.algorithm !== 'argon2id' || container.cipher !== 'xchacha20poly1305-ietf') {
-    return { ok: false, error: 'This backup uses encryption this version does not understand.' };
+    return { ok: false, error: "This version of Pingolin can't open this backup." };
   }
   if (!passphrase) return { ok: false, error: 'Enter the passphrase for this backup.' };
 
@@ -224,7 +224,7 @@ export async function openBackup(container: unknown, passphrase: string): Promis
   const iterations = container.kdf.iterations;
   if (!Number.isFinite(memoryKib) || memoryKib < 8192 || memoryKib > 1048576
       || !Number.isFinite(iterations) || iterations < 1 || iterations > 10) {
-    return { ok: false, error: 'This backup declares encryption settings outside the supported range.' };
+    return { ok: false, error: "This backup's settings aren't supported, so it can't be opened." };
   }
 
   try {

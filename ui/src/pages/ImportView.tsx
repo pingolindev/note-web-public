@@ -80,7 +80,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
         kind: 'progress',
         state: {
           kind: 'error',
-          message: `${spec.display_name} import isn't wired up yet — connected-account flows are still pending.`,
+          message: `Importing from ${spec.display_name} isn't available yet.`,
         },
       });
     }
@@ -94,12 +94,12 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
     if (v.kind !== 'walkthrough') return;
     const source = sourceForSpec(v.spec);
     if (!source) {
-      setView({ kind: 'progress', state: { kind: 'error', message: `No parser for ${v.spec.display_name}` } });
+      setView({ kind: 'progress', state: { kind: 'error', message: `Importing from ${v.spec.display_name} isn't available yet.` } });
       return;
     }
     const parser = fileParserFor(source);
     if (!parser) {
-      setView({ kind: 'progress', state: { kind: 'error', message: `No file parser for ${v.spec.display_name}` } });
+      setView({ kind: 'progress', state: { kind: 'error', message: `Importing from ${v.spec.display_name} isn't available yet.` } });
       return;
     }
     setView({ kind: 'progress', state: { kind: 'idle' } });
@@ -145,7 +145,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
           : 'This backup is encrypted. Enter its passphrase:',
         detail: retry
           ? undefined
-          : 'The passphrase you chose when the backup was exported. Nothing in it can be read without it.',
+          : 'The passphrase you chose when you exported the backup.',
         confirmLabel: 'Open backup',
         placeholder: 'Passphrase',
         secret: true,
@@ -210,8 +210,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
           <h2>Restore a backup</h2>
           <p class="muted">
             Bring back a backup you made from Pingolin, with your notebooks, labels
-            and reminders. Restoring only adds — nothing already here is changed or
-            removed, and restoring the same file twice is safe.
+            and reminders. Nothing already here is changed or removed.
           </p>
           <button class="btn btn-secondary" onClick={() => backupInput!.click()}>
             Choose a backup file

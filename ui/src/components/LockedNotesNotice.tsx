@@ -16,10 +16,18 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Component, Show } from 'solid-js';
+import { Component, Show, createSignal } from 'solid-js';
 import { notesStore } from '../stores/notes';
 import { getAccountUrl } from '../stores/auth';
 import { LOCKED_NOTES_HOW_TO, PRE_RESET_SETTINGS_PATH, lockedNotesHeadline } from '../lib/lockedCopy';
+import { onTabAccountChange, scopedGetItem, scopedSetItem } from '../lib/account';
+import { LOCKED_NOTICE_HIDDEN_KEY, lockedNoticeShows, parseHidden } from '../lib/lockedNoticeHidden';
+
+/** The locked notes this account said not to be told about again (lib/lockedNoticeHidden). */
+const loadHidden = () => parseHidden(scopedGetItem(LOCKED_NOTICE_HIDDEN_KEY));
+const [hidden, setHidden] = createSignal<ReadonlySet<string>>(loadHidden());
+// Per account: read again once the tab's account is confirmed.
+onTabAccountChange(() => setHidden(loadHidden()));
 
 /**
  * Says that notes still exist when this browser cannot open them.
@@ -32,19 +40,30 @@ import { LOCKED_NOTES_HOW_TO, PRE_RESET_SETTINGS_PATH, lockedNotesHeadline } fro
  * and the recovery key that could bring it back would go in the bin.
  *
  * Persistent on purpose: the notes stay locked until the recovery key restores
- * them, and a reminder that vanishes is how the key gets thrown away.
+ * them, and a reminder that vanishes is how the key gets thrown away. It goes
+ * only when the person says so ("Don't show again"), and only for the notes it
+ * was dismissed for: see lib/lockedNoticeHidden.
  */
 const LockedNotesNotice: Component = () => {
   const count = () => notesStore.lockedOwnIds().size;
+  const dismiss = () => {
+    const ids = [...notesStore.lockedOwnIds()];
+    // Hidden for this page either way; kept only when storage takes it.
+    try { scopedSetItem(LOCKED_NOTICE_HIDDEN_KEY, JSON.stringify(ids)); } catch { /* quota or blocked */ }
+    setHidden(new Set(ids));
+  };
   return (
-    <Show when={count() > 0}>
+    <Show when={lockedNoticeShows(notesStore.lockedOwnIds(), hidden())}>
       <div class="notice-warning locked-notes-notice" role="status">
         <div>
           <strong>{lockedNotesHeadline(count())}</strong>{' '}{LOCKED_NOTES_HOW_TO}
         </div>
-        <a class="btn btn-sm locked-notes-action" href={`${getAccountUrl()}${PRE_RESET_SETTINGS_PATH}`}>
-          Open account settings
-        </a>
+        <div class="locked-notes-actions">
+          <a class="btn btn-sm locked-notes-action" href={`${getAccountUrl()}${PRE_RESET_SETTINGS_PATH}`}>
+            Open account settings
+          </a>
+          <button class="btn btn-sm btn-secondary" onClick={dismiss}>Don't show again</button>
+        </div>
       </div>
     </Show>
   );

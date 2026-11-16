@@ -23,7 +23,6 @@ import { attachMasonry } from '../lib/masonry';
 import { consumeNewNoteLink, parseNewNoteLink, stashNewNoteRequest, takeNewNoteRequest } from '../lib/newNoteLink';
 import { authStore } from '../stores/auth';
 import { noteIsInNotebook } from '../lib/notebookId';
-import { itemsToMarkdown } from '../lib/checklistItems';
 import { confirmAction } from '../components/ConfirmDialog';
 import { signOutAfterSending } from '../lib/signOut';
 import { notesStore, NoteItem } from '../stores/notes';
@@ -45,8 +44,8 @@ import { FilterBar } from '../components/FilterBar';
 import { fireLocal } from '../lib/reminderSchedule';
 import NoteCard from '../components/NoteCard';
 import NoteComposer from '../components/NoteComposer';
+import { newNoteItem, type NewNoteInit } from '../lib/newNote';
 import { mayWriteNotesHere } from '../lib/notebookRights';
-import type { CreateOutcome } from '../components/NoteComposer';
 // NoteModal pulls in CodeMirror + Yjs + y-protocols (~600 kB). Keep
 // it out of the initial grid render: users typically browse a few
 // cards before opening one, so the extra chunk is imperceptible.
@@ -236,7 +235,6 @@ const NotesView: Component = () => {
   /** Set only by the composer's Attach button, so the note it just created
    *  opens with the file picker already up. Cleared on close, or the next note
    *  opened by hand would land on the picker too. */
-  const [attachNewNote, setAttachNewNote] = createSignal(false);
   const [selectedNotebook, setSelectedNotebook] = createSignal<string | null>(null);
 
   /** Whether "Only mine" acts where the grid is showing from (lib/onlyMine). */
@@ -734,41 +732,16 @@ const NotesView: Component = () => {
     return groupBySharer(sharesInboxStore.sharedNotes(), new Set(displayedNotes().map(n => n.id)));
   };
 
-  // Returns true when the note reached the server OR was safely queued offline
-  // (composer may reset); false on a hard denial like the note-cap (composer
-  // keeps the text so it isn't lost).
-  const handleCreate = async (title: string, body: string, color?: string | null, labels?: string[], notebookId?: string | null): Promise<CreateOutcome> => {
-    const r = await notesStore.createNote({
-      title,
-      body,
-      noteType: 'text',
-      color: color || null,
-      labels: labels || [],
-      notebookId: notebookId || selectedNotebook() || null,
-    });
-    return { ok: r.note !== null || r.queued, note: r.note, locked: r.locked };
-  };
-
-  const handleCreateList = async (
-    title: string,
-    items: { text: string; checked: boolean }[],
-    color?: string | null,
-    labels?: string[],
-    notebookId?: string | null,
-  ): Promise<CreateOutcome> => {
-    // The shared transform, not a second copy of it: a hand-rolled duplicate
-    // of `itemsToMarkdown` would eventually drift.
-    const body = itemsToMarkdown(items);
-    const r = await notesStore.createNote({
-      title,
-      body,
-      noteType: 'checklist',
-      checklistItems: items,
-      color: color || null,
-      labels: labels || [],
-      notebookId: notebookId || selectedNotebook() || null,
-    });
-    return { ok: r.note !== null || r.queued, note: r.note, locked: r.locked };
+  /**
+   * A new note: the note window, on a note that does not exist until its first
+   * words create it (lib/newNote). Filed in the notebook being looked at, as
+   * the composer filed it.
+   */
+  const [newNoteId, setNewNoteId] = createSignal<string | null>(null);
+  const openNewNote = (init: NewNoteInit) => {
+    const id = crypto.randomUUID();
+    setNewNoteId(id);
+    setEditingNote(newNoteItem(id, init, selectedNotebook() || null));
   };
 
   const handleCardClick = (note: NoteItem) => {
@@ -778,8 +751,7 @@ const NotesView: Component = () => {
 
   const handleCloseModal = () => {
     setEditingNote(null);
-    // One-shot: only the note the composer just created opens on the picker.
-    setAttachNewNote(false);
+    setNewNoteId(null);
     if (params.id) {
       // Route away from the note first, in the shell and the browser alike.
       // The deep-link effect above reopens the note whenever params.id names it
@@ -1397,7 +1369,7 @@ const NotesView: Component = () => {
       // keep-page for the background only: no header, no grid, no composer.
       <div class="keep-page">
         <Show when={editingNote()} keyed>
-          {(note) => <NoteModal note={note} onClose={handleCloseModal} initialTool={attachNewNote() ? 'attachments' : null} />}
+          {(note) => <NoteModal note={note} onClose={handleCloseModal} isNew={note.id === newNoteId()} />}
         </Show>
       </div>
     }>
@@ -1465,7 +1437,7 @@ const NotesView: Component = () => {
               // connection is gone.
               if (!(await confirmAction({
                 message: 'Sign out?',
-                detail: "Your notes stay on the server. This device clears its cached copies and anything still waiting to sync, and you'll need your password to unlock them here again.",
+                detail: "Your notes stay in your account. This device removes its copies and anything still waiting to sync, and you'll need your password to unlock them here again.",
                 confirmLabel: 'Sign out',
               }))) return;
               // What is waiting to sync is sent first (ten seconds at most), and
@@ -1535,8 +1507,7 @@ const NotesView: Component = () => {
             }}
             role="status"
           >
-            Offline — showing your saved notes. Changes are queued and will sync
-            when you're back online.
+            Offline: showing your saved notes. Changes sync when you're back online.
           </div>
         </Show>
 
@@ -1575,9 +1546,7 @@ const NotesView: Component = () => {
 
         <Show when={view() === 'active' && !selectionStore.isSelectionMode() && mayWriteHere()}>
           <NoteComposer
-            onCreate={handleCreate}
-            onCreateList={handleCreateList}
-            onAttachToNew={(note) => { setAttachNewNote(true); setEditingNote(note); }}
+            onNew={openNewNote}
             initial={initialNewNote}
             bind={(api) => {
               setComposerApi(api);
@@ -1921,7 +1890,7 @@ nothing local yet: a new account, or a new device. */}
           against null before <Show> disposes the subtree, throwing
           an uncaught TypeError on every close. */}
       <Show when={editingNote()} keyed>
-        {(note) => <NoteModal note={note} onClose={handleCloseModal} initialTool={attachNewNote() ? 'attachments' : null} />}
+        {(note) => <NoteModal note={note} onClose={handleCloseModal} isNew={note.id === newNoteId()} />}
       </Show>
 
       <Show when={showSettings()}>

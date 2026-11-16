@@ -298,7 +298,7 @@ export async function restoreBackupReminders(
       return {
         restored,
         skipped,
-        blockedReason: 'Reminders need a subscription, so the reminders in this backup were not restored. Your notes were.',
+        blockedReason: "Reminders need Premium, so the reminders in this backup weren't restored.",
       };
     }
   }

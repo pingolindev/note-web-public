@@ -415,10 +415,8 @@ const SettingsPanel: Component<Props> = (props) => {
         // opened. Telling somebody their notes are retrievable when they are
         // not is worse than saying it is uncertain.
         incompleteReasons.push(
-          `${unreadable} note(s) on this account could not be decrypted by this browser and are NOT in this file ` +
-          `(their ids are listed under undecryptableNoteIds). The encrypted rows are still on the server. ` +
-          `Another device that can still open them, or restoring your data from before a password reset, may be able to export them; ` +
-          `if nothing can open them any more, nothing can export them, because only your devices could ever read them.`
+          `${unreadable} note(s) couldn't be opened in this browser and are not in this file. ` +
+          `Another device that can open them, or restoring your data from before a password reset, may be able to export them.`
         );
       }
 
@@ -664,16 +662,14 @@ const SettingsPanel: Component<Props> = (props) => {
             <div class="guardian-managed-notice" role="note">
               <strong>This account is managed by a guardian, who can read these notes.</strong>
               <p>
-                Whoever set this account up knows its password, and the password is what
-                decrypts your notes — so they can read anything kept here, and nothing tells
-                you when they do. The same is true of anything else the account holds.
+                Whoever set this account up knows its password. They can read anything kept
+                here, and anything else the account holds, and you aren't told when they do.
               </p>
               <p>
-                When you turn 18 the account becomes yours. Changing the password does not by
-                itself remove their access, because the recovery key and any passkey they
-                registered keep working — the steps that do are in Section 6 of the{' '}
-                <a href="https://pingolin.com/terms" target="_blank" rel="noopener noreferrer">Terms</a>.
-                If asking them is not safe, write to{' '}
+                When you turn 18 the account becomes yours. Changing the password alone doesn't
+                remove their access. Section 6 of the{' '}
+                <a href="https://pingolin.com/terms" target="_blank" rel="noopener noreferrer">Terms</a>{' '}
+                has the steps. If asking them isn't safe, write to{' '}
                 <a href="mailto:abuse@mail.pingolin.com">abuse@mail.pingolin.com</a>.
               </p>
             </div>
@@ -699,7 +695,7 @@ const SettingsPanel: Component<Props> = (props) => {
             <div class="input-row">
               <span class="account-email">
                 {recoveryEmail()
-                  ? `${recoveryEmail()}${recoveryVerified() ? '' : ' — unverified'}`
+                  ? `${recoveryEmail()}${recoveryVerified() ? '' : ' (unverified)'}`
                   : 'Not set'}
               </span>
               <a
@@ -729,7 +725,7 @@ const SettingsPanel: Component<Props> = (props) => {
               <Show when={saving()}><span class="save-indicator">Saving...</span></Show>
               <Show when={saved()}><span class="save-indicator" style="color: #27ae60">Saved</span></Show>
             </div>
-            <p class="hint-text">Visible to others when sharing. Synced across account, track, and note.</p>
+            <p class="hint-text">Visible to others when sharing. The same name is used across Pingolin.</p>
           </div>
         </div>
 
@@ -767,7 +763,7 @@ const SettingsPanel: Component<Props> = (props) => {
               </div>
             </div>
             <p class="hint-text">
-              You're on the Free plan — unlimited notes and 100 MB of attachment
+              You're on the Free plan: unlimited notes and 100 MB of attachment
               storage. Premium raises storage to 10 GB and adds sharing and reminders.
             </p>
           </div>
@@ -864,9 +860,8 @@ const SettingsPanel: Component<Props> = (props) => {
                 editor mode would make the reset button below read as if it
                 unpinned the user's actual notes. */}
             <p class="hint-text">
-              The default for every note. Change the mode while a note is open and
-              only that note keeps it; set it back to the default to follow this
-              setting again.
+              The default for every note. Changing the mode in an open note changes
+              only that note.
             </p>
           </div>
           {/* Sits directly under the mode picker because it qualifies it:
@@ -891,9 +886,8 @@ const SettingsPanel: Component<Props> = (props) => {
               <span>
                 <span class="settings-check-name">Interpret markdown</span>
                 <span class="settings-check-desc">
-                  In Preview, turn markdown you type into formatting. Turn this off to
-                  write plain text and format with the toolbar instead — a typed
-                  <code> # </code> stays a <code>#</code>. Existing formatting still shows either way.
+                  In Preview, turn markdown you type into formatting. When this is off, use
+                  the toolbar instead, and formatting already in a note still shows.
                 </span>
               </span>
             </label>
@@ -921,7 +915,7 @@ const SettingsPanel: Component<Props> = (props) => {
                   </svg>
                 </span>
                 <span class="mode-option-name">Compact</span>
-                <span class="mode-option-desc">Open as a centered modal with the grid visible behind</span>
+                <span class="mode-option-desc">Open in a centered window with your notes visible behind</span>
               </button>
               <button
                 class={settingsStore.settings().alwaysMaximize ? 'mode-option active' : 'mode-option'}
@@ -956,9 +950,8 @@ const SettingsPanel: Component<Props> = (props) => {
           </div>
           <p class="hint-text">
             Export writes a backup of your notes, notebooks, labels and reminders.
-            Import brings notes in from Google Keep, Evernote, Standard Notes,
-            OneNote, Notion, or plain text/Markdown files, and restores a Pingolin
-            backup.
+            Import brings in notes from Google Keep, Evernote, Standard Notes or
+            text and Markdown files, and restores a Pingolin backup.
           </p>
         </div>
 
@@ -1013,7 +1006,7 @@ const SettingsPanel: Component<Props> = (props) => {
               )}
             </For>
             <p class="hint-text">
-              Unblocking lets them share again; it doesn't restore notes you've already dismissed.
+              Unblocking lets them share again. It doesn't restore notes you've already dismissed.
             </p>
           </Show>
         </div>

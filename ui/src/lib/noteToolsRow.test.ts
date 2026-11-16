@@ -96,7 +96,7 @@ function phoneRule(selector: string): Rule {
  * at the `=>` of its onClick, and miss a title written after it.
  */
 function toolButtons() {
-  const row = MODAL.match(/<div class="note-modal-tools">([\s\S]*?)\n\s{8}<\/div>/);
+  const row = MODAL.match(/<div class="note-modal-tools"[^>\n]*>([\s\S]*?)\n\s{8}<\/div>/);
   expect(row, 'the `.note-modal-tools` row was not found in NoteModal.tsx — if it moved, update this scan').not.toBeNull();
   return [...row![1].matchAll(/<button ([^\n]*)\n([\s\S]*?)<\/button>/g)].map(m => ({
     classes: (m[1].match(/\bclass="([^"]*)"/)?.[1] ?? '').split(/\s+/),

@@ -1303,24 +1303,24 @@ export function hasSigningKey(): boolean {
 }
 
 export const SIGNING_KEY_MISMATCH_MESSAGE =
-  "This browser isn't set up to share for your account, so anyone you share with " +
-  "would reject the note. Sign in again at the account portal, then share again.";
+  "This browser isn't set up to share for your account. " +
+  'Sign in again at the account portal, then share again.';
 
 export const SIGNING_UNAVAILABLE_MESSAGE =
-  "This browser can't prove the share comes from you, so the recipient's app " +
-  'would hide it. Sign in again at the account portal, then share again.';
+  "This browser can't share for your account right now. " +
+  'Sign in again at the account portal, then share again.';
 
 // The same two inside the iOS and Android apps. There is no browser there, and
 // the app signs itself in, so a sign-in at the account portal changes nothing
 // the app holds: its own sign-in is what opens the missing piece (on Android,
 // a session older than 1.0.130 was never given it).
 export const SIGNING_KEY_MISMATCH_MESSAGE_APP =
-  "Note on this device isn't set up to share for your account, so anyone you share with " +
-  'would reject the note. Sign out of Note on this device and sign in again, then share again.';
+  "Note on this device isn't set up to share for your account. " +
+  'Sign out of Note on this device and sign in again, then share again.';
 
 export const SIGNING_UNAVAILABLE_MESSAGE_APP =
-  "Note on this device can't prove the share comes from you, so the recipient's app " +
-  'would hide it. Sign out of Note on this device and sign in again, then share again.';
+  "Note on this device can't share for your account right now. " +
+  'Sign out of Note on this device and sign in again, then share again.';
 
 const inApp = (): boolean => isAndroidShell() || isIosShell();
 

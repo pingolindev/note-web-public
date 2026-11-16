@@ -33,13 +33,13 @@ export async function* parseEvernoteEnex(file: Blob): AsyncGenerator<ImportProgr
   let doc: Document;
   try {
     doc = new DOMParser().parseFromString(text, 'application/xml');
-  } catch (e) {
-    yield { kind: 'error', message: `Couldn't parse ENEX XML: ${(e as Error).message}` };
+  } catch {
+    yield { kind: 'error', message: "Couldn't read that file. Pick the .enex file Evernote exported." };
     return;
   }
   const parserError = doc.querySelector('parsererror');
   if (parserError) {
-    yield { kind: 'error', message: `ENEX XML parse error: ${parserError.textContent ?? 'unknown'}` };
+    yield { kind: 'error', message: "Couldn't read that file. Pick the .enex file Evernote exported." };
     return;
   }
 

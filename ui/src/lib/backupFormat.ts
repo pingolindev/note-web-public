@@ -160,7 +160,7 @@ export interface NoteBackup {
  */
 export function validateBackup(parsed: unknown): { ok: true; backup: NoteBackup } | { ok: false; error: string } {
   if (typeof parsed !== 'object' || parsed === null) {
-    return { ok: false, error: 'That file is not a Pingolin backup — it is not JSON we recognise.' };
+    return { ok: false, error: "That file isn't a Pingolin backup." };
   }
   const b = parsed as Record<string, unknown>;
   if (b.format !== BACKUP_FORMAT) {
@@ -170,7 +170,7 @@ export function validateBackup(parsed: unknown): { ok: true; backup: NoteBackup 
   if (version > BACKUP_FORMAT_VERSION) {
     return {
       ok: false,
-      error: `That backup was written by a newer version of Pingolin (format ${version}). Update the app, then restore it.`,
+      error: 'That backup was made by a newer version of Pingolin. Update the app, then restore it.',
     };
   }
   if (!Array.isArray(b.notes)) {

@@ -26,8 +26,8 @@ import { shareHealthStore } from '../stores/shareHealth';
 /** The badge's words for `count` people not receiving a notebook's notes. */
 function notReceivingTitle(count: number): string {
   return count === 1
-    ? "1 person can't read everything in this notebook — open Share to see why"
-    : `${count} people can't read everything in this notebook — open Share to see why`;
+    ? "1 person can't read everything in this notebook. Open Share to see why."
+    : `${count} people can't read everything in this notebook. Open Share to see why.`;
 }
 import SharedNotebooks from './SharedNotebooks';
 import { confirmAction } from './ConfirmDialog';
@@ -97,7 +97,7 @@ const Sidebar: Component<Props> = (props) => {
   const deleteLabel = async (label: string) => {
     if (!(await confirmAction({
       message: `Remove "${label}" from all notes?`,
-      detail: "Notes won't be deleted — only the label comes off them. Adding it back is a matter of retyping it on each note.",
+      detail: "Notes won't be deleted. Only the label comes off them, and adding it back means retyping it on each note.",
       confirmLabel: 'Remove label',
       destructive: true,
     }))) return;

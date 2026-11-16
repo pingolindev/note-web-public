@@ -16,7 +16,7 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Component, createSignal, createEffect, createMemo, on, onMount, onCleanup, Show, For } from 'solid-js';
+import { Component, batch, createSignal, createEffect, createMemo, on, onMount, onCleanup, Show, For, untrack } from 'solid-js';
 import { collabKeyFor, NoteItem, notesStore, openedWith, ownsSharedCache } from '../stores/notes';
 import { apiRequest } from '../lib/apiClient';
 import SharePanel from './SharePanel';
@@ -42,6 +42,10 @@ import { CollabSession } from '../lib/collab';
 import { sharesInboxStore } from '../stores/sharesInbox';
 import { putDraft, getDraft, removeDraft } from '../lib/noteDb';
 import { watchKeyboard } from '../lib/keyboardWatcher';
+import { keepKeyboardOnTouch } from '../lib/keepKeyboard';
+import { nextBaseStep, sameSnap, type NoteSnap } from '../lib/openNoteBase';
+import { dropOnClose, hasWords } from '../lib/newNote';
+import { registerBackHandler } from '../lib/backHandlers';
 
 /**
  * The sections `bottom-hidden` removes, as a selector list.
@@ -76,6 +80,8 @@ interface Props {
    *  uploaded against its id), so "attach" on a draft creates the note first
    *  and lands here with the picker open. */
   initialTool?: Tool;
+  /** A new note (lib/newNote): not created until its first words, under `note.id`. */
+  isNew?: boolean;
 }
 
 const NoteModal: Component<Props> = (props) => {
@@ -84,6 +90,9 @@ const NoteModal: Component<Props> = (props) => {
   // cleanup code reading `noteId` crashes because `props.note`
   // goes null before onCleanup runs.
   const noteId = props.note.id;
+  // Read once, as noteId is: the parent clears what it is derived from while
+  // this window closes, and the close rules for a new note still need it.
+  const isNew = !!props.isNew;
 
   // --- Editor mode for this note ---
   //
@@ -183,6 +192,111 @@ const NoteModal: Component<Props> = (props) => {
     : [];
   const [checklistItems, setChecklistItems] = createSignal<ChecklistItem[]>(initialItems);
 
+  /**
+   * The version this window's text came from, and what that version held
+   * (lib/openNoteBase). Saves are checked against it, not against the store,
+   * so a newer edit from another device is never overwritten by text that
+   * predates it. Not used for a note others can edit live: its body merges
+   * through the collab session.
+   */
+  const snapOfRow = (n: NoteItem): NoteSnap => ({
+    title: n.title ?? '',
+    body: n.body ?? '',
+    labels: n.labels ?? [],
+    color: n.color ?? null,
+    notebookId: n.notebookId ?? null,
+  });
+  const [base, setBase] = createSignal({ version: props.note.version, snap: snapOfRow(props.note) });
+  /** What a save writes now (a checklist trimmed for storage, as saveNow does). */
+  const snapNow = (): NoteSnap => ({
+    title: title(),
+    body: isChecklist() ? itemsToMarkdown(dropTrailingEmptyItems(checklistItems())) : body(),
+    labels: labels(),
+    color: noteColor(),
+    notebookId: notebookId(),
+  });
+  /** Set when this window's typing went into a conflict copy. */
+  const [copiedAway, setCopiedAway] = createSignal(false);
+
+  /**
+   * A new note (lib/newNote) does not exist until its first words create it,
+   * under this window's id. Until then nothing here reaches for it on the
+   * server: no lock, no attachment list, no update.
+   */
+  const [created, setCreated] = createSignal(!isNew);
+  let creating: Promise<boolean> | null = null;
+  /** Why the create was refused (a locked tab, the note limit), or null. */
+  const [createRefused, setCreateRefused] = createSignal<string | null>(null);
+  /** Removed on close (emptied, or deleted before it was ever made): nothing more is saved. */
+  let dropped = false;
+
+  /**
+   * Create the note now, with what the window holds. `evenIfEmpty`: for a tool
+   * that needs a note to work on (a reminder, sharing, an attachment). True
+   * when it exists, or is queued to be made (offline).
+   */
+  const createNow = (evenIfEmpty = false): Promise<boolean> => {
+    if (created()) return Promise.resolve(true);
+    if (creating) return creating;
+    const sent = snapNow();
+    if (!evenIfEmpty && !hasWords(sent)) {
+      setDirty(false);
+      return Promise.resolve(false);
+    }
+    setSaving(true);
+    // As in saveNow: typing during the create re-sets it, and is saved after.
+    setDirty(false);
+    creating = (async () => {
+      let ok = false;
+      try {
+        const r = await notesStore.createNote({
+          title: sent.title,
+          body: sent.body,
+          noteType: isChecklist() ? 'checklist' : 'text',
+          checklistItems: isChecklist() ? dropTrailingEmptyItems(checklistItems()) : undefined,
+          color: sent.color,
+          labels: [...sent.labels],
+          notebookId: sent.notebookId,
+        }, undefined, noteId);
+        ok = r.note !== null || r.queued;
+        if (ok) {
+          // Version 0 when it was queued: it lands later, and no other device
+          // can have changed it before then (see the base effect).
+          setBase({ version: r.note?.version ?? 0, snap: sent });
+          setCreateRefused(null);
+          setCreated(true);
+        } else {
+          // Kept here, unsaved, with the reason, as the composer kept the text.
+          setCreateRefused(r.locked
+            ? "Can't save until your notes are unlocked. See the notice above."
+            : notesStore.noteLimitReached()
+              ? "Not saved: this account has reached its note limit."
+              : "Not saved yet. It will be tried again when you close the note.");
+        }
+      } finally {
+        setSaving(false);
+        creating = null;
+      }
+      if (!ok) setDirty(true);
+      else if (dirty()) scheduleSave();
+      return ok;
+    })();
+    return creating;
+  };
+
+  /** Run `act` once the note exists, creating it if need be. */
+  const withNote = async (act: () => void) => {
+    if (await createNow(true)) act();
+  };
+
+  /** Drop a note made in this window and emptied again (lib/newNote dropOnClose). */
+  const dropEmptied = async () => {
+    dropped = true;
+    if (creating) await creating;
+    if (!created()) return;
+    if (await notesStore.deleteNote(noteId)) notesStore.permanentlyDelete(noteId);
+  };
+
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let editorHandle: EditorHandle | null = null;
   let checklistHandle: ChecklistHandle | null = null;
@@ -241,11 +355,32 @@ const NoteModal: Component<Props> = (props) => {
     setDirty(true);
     if (!draftTimer) draftTimer = setInterval(stashDraft, 1000);
     if (saveTimer) clearTimeout(saveTimer);
+    if (!created()) {
+      // A new note is made at its first words, not 1.5 s later: on disk
+      // straight away (the create is queued local-first), and its tools work.
+      // After a refusal it waits for the close, rather than asking again at
+      // every word.
+      if (!creating && !createRefused()) void createNow();
+      return;
+    }
     saveTimer = setTimeout(() => saveNow(), 1500);
   };
 
   const saveNow = async () => {
     if (!dirty()) return;
+    if (!created()) { await createNow(); return; }
+    const tracked = !canHaveCollaborators();
+    const sent = snapNow();
+    if (tracked && sameSnap(sent, base().snap)) {
+      // Nothing differs from the version this text came from: typed and
+      // undone, or a newer version just taken in. No write, so taking in
+      // another device's edit does not send it straight back as ours.
+      setDirty(false);
+      stopDraftTimer();
+      void removeDraft(noteId);
+      return;
+    }
+    const basedOn = tracked && base().version > 0 ? base().version : undefined;
     setSaving(true);
     // Clear dirty before the round-trip so edits typed during the await (which
     // re-set dirty via scheduleSave) are not clobbered. Clearing it after the
@@ -269,7 +404,7 @@ const NoteModal: Component<Props> = (props) => {
           labels: labels(),
           color: noteColor(),
           notebookId: notebookId(),
-        });
+        }, false, basedOn);
       } else {
         ok = await notesStore.updateNote(noteId, {
           title: title(),
@@ -277,7 +412,16 @@ const NoteModal: Component<Props> = (props) => {
           labels: labels(),
           color: noteColor(),
           notebookId: notebookId(),
-        });
+        }, false, basedOn);
+      }
+      // Our own save landed: the server's version is now this text. Moved
+      // here, before `saving` drops, so typing done during the save is not
+      // mistaken for typing on an old base (its save would come back 409).
+      if (ok && tracked) {
+        const row = notesStore.notes().find(n => n?.id === noteId);
+        if (row && row.version > base().version && sameSnap(snapOfRow(row), sent)) {
+          setBase({ version: row.version, snap: sent });
+        }
       }
     } finally {
       // ALWAYS clear it. Without the finally, anything updateNote throws (
@@ -308,6 +452,20 @@ const NoteModal: Component<Props> = (props) => {
     // replay loop catches it on next sync. Awaiting here would trap
     // the modal open whenever the request hangs.
     if (saveTimer) clearTimeout(saveTimer);
+    if (!created()) {
+      // A new note nothing was written in is never made. One with words that
+      // is not made yet (a refusal, or closed within its first moment) is made
+      // now, and the window closes once it is; refused again, it stays open
+      // with the reason, as the composer kept the text.
+      if (!hasWords(snapNow())) { dropped = true; props.onClose(); return; }
+      void createNow().then((ok) => { if (ok) props.onClose(); });
+      return;
+    }
+    if (isNew && dropOnClose(snapNow(), remindersStore.byNoteId().has(noteId), attachments().length)) {
+      void dropEmptied();
+      props.onClose();
+      return;
+    }
     if (dirty()) saveNow().catch((e) => console.warn('[NoteModal] save on close failed', e));
     props.onClose();
   };
@@ -330,6 +488,8 @@ const NoteModal: Component<Props> = (props) => {
    * confirm() could never draw and the reason ConfirmDialog exists.
    */
   const handleDelete = async () => {
+    // Not made yet: there is nothing to put in the Trash.
+    if (!created() && !creating) { dropped = true; props.onClose(); return; }
     if (!(await confirmAction({
       message: 'Move this note to Trash?',
       detail: `${props.note.title?.trim() || 'This note'} stays in Trash until you empty it, and can be restored from there.`,
@@ -400,6 +560,20 @@ const NoteModal: Component<Props> = (props) => {
     });
   }, { defer: true }));
 
+  // Android's Back closes what is open inside the note first, then the note, by
+  // close(): its rules for a new note (above) hold whichever way it is closed.
+  onMount(() => {
+    const unregister = registerBackHandler(() => {
+      if (showReminder()) { setShowReminder(false); return true; }
+      if (showShare()) { setShowShare(false); return true; }
+      close();
+      return true;
+    });
+    onCleanup(unregister);
+    // Opened with words already (shared into the app, a restored draft): made now.
+    if (isNew && hasWords(snapNow())) void createNow();
+  });
+
   onMount(() => {
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('paste', handlePaste);
@@ -465,8 +639,8 @@ const NoteModal: Component<Props> = (props) => {
       // Make the restore durable: dirty + the normal save path.
       scheduleSave();
     });
-    // Load attachments
-    apiRequest<any[]>(`/api/v1/items/${noteId}/attachments`).then(r => {
+    // Load attachments (a new note has none, and no row to ask about).
+    if (created()) apiRequest<any[]>(`/api/v1/items/${noteId}/attachments`).then(r => {
       if (r.success) setAttachments(r.data);
     });
 
@@ -504,7 +678,8 @@ const NoteModal: Component<Props> = (props) => {
     const refreshLock = async () => noteLockResult(await acquireLock(noteId, displayName));
     const checkLock = async () => noteLockResult(await peekLock(noteId));
     const startLockTimers = () => {
-      if (lockHeartbeat || lockPoll) return;
+      // A new note has no row to lock until it is created (effect below).
+      if (lockHeartbeat || lockPoll || !created()) return;
       refreshLock();
       lockHeartbeat = setInterval(refreshLock, 30_000);
       lockPoll = setInterval(checkLock, 5_000);
@@ -522,6 +697,7 @@ const NoteModal: Component<Props> = (props) => {
     onCleanup(() => document.removeEventListener('visibilitychange', onLockVisibility));
 
     startLockTimers();
+    createEffect(on(created, (c) => { if (c) startLockTimers(); }, { defer: true }));
 
     // Real-time collaboration: text notes only, since checklists use a
     // separate structured editor, and only for notes somebody else can
@@ -555,6 +731,41 @@ const NoteModal: Component<Props> = (props) => {
   };
 
   /**
+   * A newer version of this note reaching the store while it is open (a sync
+   * on resume, another device's edit): what lib/openNoteBase says to do.
+   */
+  const takeRow = (n: NoteItem) => batch(() => {
+    setTitle(n.title ?? '');
+    if (isChecklist()) {
+      setChecklistItems(n.checklistItems?.length ? n.checklistItems : markdownToItems(n.body ?? ''));
+    } else {
+      setBody(n.body ?? '');
+    }
+    setLabels(n.labels ?? []);
+    setNoteColor(n.color ?? null);
+    setNotebookId(n.notebookId ?? null);
+    setBase({ version: n.version, snap: snapOfRow(n) });
+  });
+  createEffect(() => {
+    if (canHaveCollaborators()) return;
+    const live = notesStore.notes().find(n => n?.id === noteId);
+    const step = nextBaseStep({
+      row: live ? { version: live.version, snap: snapOfRow(live) } : null,
+      base: base(),
+      current: snapNow(),
+      dirty: dirty(),
+      saving: saving(),
+    });
+    if (!live) return;
+    if (step === 'advance') setBase({ version: live.version, snap: snapOfRow(live) });
+    else if (step === 'take-theirs') untrack(() => takeRow(live));
+    else if (step === 'take-theirs-ours-copied') {
+      untrack(() => takeRow(live));
+      setCopiedAway(true);
+    }
+  });
+
+  /**
    * ...and open one late if that changes while the note is open, so sharing a
    * note you are already editing still gives you live collaboration without a
    * reopen. `isShared` comes from the notes signal, so this re-runs when the
@@ -579,7 +790,11 @@ const NoteModal: Component<Props> = (props) => {
   function openCollabSession() {
     const secret = resolveCollabSecret();
     activeCollabKey = secret;
-    collabSession = new CollabSession(noteId, props.note.body, {
+    // Seeded with the text as it is now, not as it was at open: a note that
+    // becomes shared while it is open (a new note created in a shared notebook,
+    // above all) opens its session late, and an empty or old seed would replace
+    // what was typed since. Untracked: this runs inside effects.
+    collabSession = new CollabSession(noteId, untrack(body), {
       name: displayName || 'Someone',
       color: '',
       userId: myId || '',
@@ -625,7 +840,10 @@ const NoteModal: Component<Props> = (props) => {
   });
 
   onCleanup(() => {
-    if (dirty()) saveNow();
+    // Closed another way (Back from the shell, a deep link): the same rules as close().
+    if (dropped) { /* removed or never made: nothing to save */ }
+    else if (isNew && created() && dropOnClose(snapNow(), remindersStore.byNoteId().has(noteId), attachments().length)) void dropEmptied();
+    else if (dirty()) saveNow();
     if (saveTimer) clearTimeout(saveTimer);
     stopDraftTimer();
     document.removeEventListener('keydown', handleKeyDown);
@@ -665,7 +883,7 @@ const NoteModal: Component<Props> = (props) => {
             </svg>
             <span>
               <strong>{otherEditor()!.holder_display_name || 'Someone else'}</strong>
-              {' is editing this note — your changes may conflict.'}
+              {' is editing this note. Your changes may conflict.'}
             </span>
           </div>
         </Show>
@@ -692,7 +910,9 @@ const NoteModal: Component<Props> = (props) => {
             onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }}
           />
           <span class="save-indicator" role="status" aria-live="polite">
-            {cannotSave() ? 'Not saved' : saving() || dirty() ? 'Saving…' : 'Saved'}
+            {!created()
+              ? (createRefused() ? 'Not saved' : saving() ? 'Saving…' : '')
+              : cannotSave() ? 'Not saved' : saving() || dirty() ? 'Saving…' : 'Saved'}
           </span>
           <button
             class="note-modal-maximize"
@@ -732,6 +952,17 @@ const NoteModal: Component<Props> = (props) => {
             </Show>
           </button>
         </div>
+        <Show when={createRefused()}>
+          <div class="note-copied-away" role="status"><span>{createRefused()}</span></div>
+        </Show>
+        <Show when={copiedAway()}>
+          <div class="note-copied-away" role="status">
+            <span>This note was changed on another device. What you typed here is kept in a new note ending in “(conflict copy)”.</span>
+            <button class="btn-icon" aria-label="Dismiss" onClick={() => setCopiedAway(false)}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+        </Show>
         {/* Why this note's changes are NOT reaching the server, when the answer
             is not "a save is in flight". Without it a refused save would read
             "Saving…" for the life of the modal. */}
@@ -743,21 +974,19 @@ const NoteModal: Component<Props> = (props) => {
                 <Show
                   when={authStore.keysUnavailable() !== 'app'}
                   fallback={<>
-                    Your notes are locked in this app, so changes can't be saved yet.
-                    Sign out and sign in again in the app — your text stays here in
-                    the meantime.
+                    Changes can't be saved until you sign out and sign in again in the
+                    app. Your text stays here in the meantime.
                   </>}
                 >
-                  Your notes are locked in this tab, so changes can't be saved yet.{' '}
-                  <a href={authStore.unlockUrl()}>Unlock your notes</a> first — your
-                  text stays here in the meantime.
+                  Changes can't be saved until you{' '}
+                  <a href={authStore.unlockUrl()}>unlock your notes</a>. Your text stays
+                  here in the meantime.
                 </Show>
               }
             >
-              This note can't be saved from this browser: it's from before a password
-              reset, and this browser can't open it yet. Your changes are kept on this
-              device and save once it's restored (Account → Settings → Data from before
-              your password reset).
+              This note is from before your password reset, so it can't be saved here
+              yet. Your changes are kept on this device and save once it's restored in
+              your account settings.
             </Show>
           </div>
         </Show>
@@ -788,6 +1017,13 @@ const NoteModal: Component<Props> = (props) => {
           </button>
           <button class="fmt-btn" classList={{ 'fmt-active': fmtActive().checklist }} aria-pressed={fmtActive().checklist} onClick={() => editorHandle?.toggleLinePrefix('checklist')} title="Checklist">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="M5 8l1.5 1.5L9 6"/><line x1="13" y1="8" x2="21" y2="8"/><rect x="3" y="13" width="6" height="6" rx="1"/><line x1="13" y1="16" x2="21" y2="16"/></svg>
+          </button>
+          {/* Tab / Shift-Tab, for a phone, which has neither (lib/listIndent). */}
+          <button class="fmt-btn" onClick={() => editorHandle?.indent(-1)} title="Outdent (Shift+Tab)" aria-label="Outdent">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="11" y1="6" x2="21" y2="6"/><line x1="11" y1="12" x2="21" y2="12"/><line x1="11" y1="18" x2="21" y2="18"/><polyline points="7 8 3 12 7 16"/></svg>
+          </button>
+          <button class="fmt-btn" onClick={() => editorHandle?.indent(1)} title="Indent (Tab)" aria-label="Indent">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="11" y1="6" x2="21" y2="6"/><line x1="11" y1="12" x2="21" y2="12"/><line x1="11" y1="18" x2="21" y2="18"/><polyline points="3 8 7 12 3 16"/></svg>
           </button>
           <button class="fmt-btn" classList={{ 'fmt-active': fmtActive().codeBlock }} aria-pressed={fmtActive().codeBlock} onClick={() => editorHandle?.toggleCodeBlock()} title="Code block">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
@@ -841,6 +1077,8 @@ const NoteModal: Component<Props> = (props) => {
                 h.setContent(pendingRestoreBody);
                 pendingRestoreBody = null;
               }
+              // A new note opens ready to type in.
+              if (isNew) h.focus();
             }}
             yText={collabSessionSig()?.yText}
             awareness={collabSessionSig()?.awareness}
@@ -849,7 +1087,7 @@ const NoteModal: Component<Props> = (props) => {
           <ChecklistNoteEditor
             items={checklistItems()}
             onChange={(items) => { setChecklistItems(items); scheduleSave(); }}
-            onReady={(h) => { checklistHandle = h; }}
+            onReady={(h) => { checklistHandle = h; if (isNew) h.focusFirst(); }}
           />
         </Show>
 
@@ -862,7 +1100,9 @@ const NoteModal: Component<Props> = (props) => {
             placement is unaffected by the order; it travels with Share to keep
             the two popovers adjacent in the source. */}
         <Show when={showShare()}>
-          <SharePanel noteId={noteId} onClose={() => setShowShare(false)} />
+          <div class="share-panel-host" onPointerDown={keepKeyboardOnTouch}>
+            <SharePanel noteId={noteId} onClose={() => setShowShare(false)} />
+          </div>
         </Show>
 
         <Show when={showReminder()}>
@@ -876,7 +1116,8 @@ const NoteModal: Component<Props> = (props) => {
         {/* Row 1: the tools. Each opens a dialog; none of them expands in
             place, which keeps this chrome to two rows. `bottom-hidden` hides
             exactly this row. */}
-        <div class="note-modal-tools">
+        {/* A touch on a tool leaves the keyboard up: see keepKeyboardOnTouch. */}
+        <div class="note-modal-tools" onPointerDown={keepKeyboardOnTouch}>
           {/* Each button shows what is set, so the dialog is for changing a
               value rather than for finding out what it is. On a phone Colour
               and Attachments show only their icons (`.note-tool-icon-only` in
@@ -903,7 +1144,7 @@ const NoteModal: Component<Props> = (props) => {
             </Show>
           </button>
 
-          <button class="note-tool note-tool-icon-only" onClick={() => setTool('attachments')}>
+          <button class="note-tool note-tool-icon-only" onClick={() => void withNote(() => setTool('attachments'))}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
             <span class="note-tool-text">Attachments</span>
             <Show when={attachments().length}>
@@ -944,10 +1185,12 @@ const NoteModal: Component<Props> = (props) => {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
             </Show>
           </button>
-          <div class="note-modal-actions">
+          {/* Remind and Share open over the note; on a phone they must not take
+              the keyboard down mid-sentence (keepKeyboardOnTouch). */}
+          <div class="note-modal-actions" onPointerDown={keepKeyboardOnTouch}>
             <button
               class={remindersStore.byNoteId().has(noteId) ? 'card-action card-action-active' : 'card-action'}
-              onClick={() => setShowReminder(s => !s)}
+              onClick={() => void withNote(() => setShowReminder(s => !s))}
               title={remindersStore.byNoteId().get(noteId) ? `Reminder: ${formatReminder(remindersStore.byNoteId().get(noteId)!.triggerAt)}` : 'Remind me'}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 1 7 7c0 2.6.8 5.1 2.3 7.3.4.6-.1 1.4-.9 1.4H3.6c-.8 0-1.3-.8-.9-1.4C4.2 14.1 5 11.6 5 9a7 7 0 0 1 7-7z"/><path d="M9 21a3 3 0 0 0 6 0"/></svg>
@@ -957,8 +1200,8 @@ const NoteModal: Component<Props> = (props) => {
                 (server-computed), not from the encrypted content. */}
             <button
               class={props.note.isShared ? 'card-action is-shared' : 'card-action'}
-              onClick={() => setShowShare(s => !s)}
-              title={props.note.isShared ? 'Shared — manage access' : 'Share'}
+              onClick={() => void withNote(() => setShowShare(s => !s))}
+              title={props.note.isShared ? 'Shared: manage access' : 'Share'}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
             </button>

@@ -72,11 +72,12 @@ describe('renderMarkdown', () => {
 
     it('accepts up to three spaces of indent and stops at four', () => {
       for (const indent of ['', ' ', '  ', '   ']) {
+        // Indented, it is a sub-item (lib/listIndent): still a list item, marked nested.
         expect(renderMarkdown(`${indent}- item`), `indent ${indent.length}`)
-          .toContain('<li>item</li>');
+          .toContain(indent ? '<li class="nested">item</li>' : '<li>item</li>');
       }
       // Four spaces is a code indent in markdown, not a list.
-      expect(renderMarkdown('    - item')).not.toContain('<li>item</li>');
+      expect(renderMarkdown('    - item')).not.toMatch(/<li[^>]*>item<\/li>/);
     });
 
     it('survives blank lines before and after the list', () => {
@@ -94,11 +95,17 @@ describe('renderMarkdown', () => {
     });
 
     it('accepts indent like unordered items do', () => {
-      expect(renderMarkdown('  2. second')).toContain('<li>second</li>');
+      expect(renderMarkdown('  2. second')).toContain('<li class="nested">second</li>');
     });
   });
 
   describe('checklists', () => {
+    it('marks a sub-item (one level, lib/listIndent) so the card draws it indented', () => {
+      const html = renderMarkdown('- [ ] milk\n  - [ ] oat');
+      expect(html).toContain('<li class="check">');
+      expect(html).toContain('<li class="check nested">');
+    });
+
     it('renders an unchecked box', () => {
       const html = renderMarkdown('- [ ] milk');
       expect(html).toContain('<input type="checkbox" disabled>');

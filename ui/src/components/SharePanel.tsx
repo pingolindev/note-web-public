@@ -915,9 +915,7 @@ const SharePanel: Component<Props> = (props) => {
             <div class="share-security-details">
               <div class="share-list-header">Security details</div>
               <div class="hint-text">
-                Your security code with {sharesInboxStore.getByItemId(props.noteId)?.sharerEmail ?? 'the owner'}.
-                If they ask, read it to them over a call or in person — it should
-                match what they see for you.
+                {sharesInboxStore.getByItemId(props.noteId)?.sharerEmail ?? 'The owner'} sees the same security code for you.
               </div>
               <code class="notice-warning-code">{num()}</code>
             </div>
@@ -1000,7 +998,7 @@ const SharePanel: Component<Props> = (props) => {
             </strong>
             <ul>
               <For each={shareHealthStore.notReceiving(props.noteId)}>
-                {(p) => <li>{p.email} — {NOT_RECEIVING_WHY[p.reason]}</li>}
+                {(p) => <li>{p.email}: {NOT_RECEIVING_WHY[p.reason]}</li>}
               </For>
             </ul>
           </div>
@@ -1095,7 +1093,7 @@ const SharePanel: Component<Props> = (props) => {
                             disabled={status() === 'sharing'}
                             onClick={() => void finishSharing(share)}
                           >
-                            Waiting — finish sharing
+                            Waiting: finish sharing
                           </button>
                         </Show>
                         <Show when={key()?.dir && key()?.status !== 'changed'}>
@@ -1130,8 +1128,7 @@ const SharePanel: Component<Props> = (props) => {
                       {safetyNumberFor(key()!.dir!) ?? 'Security code unavailable'}
                     </code>
                     <div class="hint-text">
-                      Compare it with the code {share.recipient_email} sees for you,
-                      over a call or in person.
+                      {share.recipient_email} sees the same security code for you.
                     </div>
                   </div>
                 </Show>
@@ -1181,8 +1178,6 @@ function VerifyNewKey(props: {
       aria-label={`Confirm it's really ${props.email}`}>
       <div>{keyChangedMessage(props.email)}</div>
       <div class="share-verify-how">
-        To be sure, ask {props.email} to read you the security code Note shows them for
-        you — over a call or in person, not by message — and check all 60 digits match.
         If you weren't expecting this, don't confirm.
       </div>
       <code class="notice-warning-code">{props.number ?? 'Security code unavailable'}</code>

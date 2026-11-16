@@ -1109,6 +1109,7 @@ button.chrome-toggle { display: none; }
   margin: 4px 0;
 }
 .note-card-preview li { margin: 2px 0; }
+.note-card-preview li.nested { margin-left: 1.2em; }
 .note-card-preview p { margin: 4px 0; }
 .note-card-preview h1 { font-size: 18px; font-weight: 700; margin: 4px 0; }
 .note-card-preview h2 { font-size: 16px; font-weight: 700; margin: 4px 0; }
@@ -1981,6 +1982,9 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 }
 
 .cm-md-list { padding-left: 4px; }
+/* A sub-item (lib/listIndent nests one level). Specific enough to beat the
+   editor theme's own `.cm-line` padding. */
+.cm-editor .cm-content .cm-line.cm-md-nested { padding-left: 1.6em; }
 .cm-md-bullet { color: var(--text-muted); }
 
 .cm-md-checkbox {
@@ -2340,6 +2344,23 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
   font-size: 12px;
   color: var(--text-muted);
 }
+/* Under the title, when this window's typing went into a conflict copy
+   (lib/openNoteBase): the note now shows the other device's version. */
+.note-copied-away {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.note-copied-away span {
+  flex: 1;
+}
 
 /* Search bar */
 /* The positioning context for the clear button, which sits inside the field's
@@ -2434,6 +2455,11 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 }
 
 /* Share panel */
+/* The note window wraps the panel only to catch touches (keepKeyboardOnTouch);
+   the wrapper draws no box, so the panel lays out exactly as before. */
+.share-panel-host {
+  display: contents;
+}
 .share-panel {
   padding: 16px;
   border-top: 1px solid var(--border-color);
@@ -2560,6 +2586,11 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 .locked-notes-action {
   text-decoration: none;
   white-space: nowrap;
+}
+.locked-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .share-invite-section { margin-bottom: 12px; }
 .share-input-row {

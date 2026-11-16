@@ -58,7 +58,7 @@ export async function ingestProgress(
   opts: IngestOptions = {},
 ): Promise<void> {
   if (!isCryptoReady()) {
-    onState({ kind: 'error', message: 'Crypto not ready — please sign in again.' });
+    onState({ kind: 'error', message: "Your notes aren't unlocked yet. Sign in again, then try again." });
     return;
   }
 

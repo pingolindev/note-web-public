@@ -267,7 +267,7 @@ export function renderMarkdown(md: string): string {
       // case recurses through <label> to its text. Safe for styling too: the
       // CSS is `li.check input[type="checkbox"]`, a descendant selector.
       out.push(
-        `<li class="check${checked ? ' checked' : ''}">` +
+        `<li class="check${checked ? ' checked' : ''}${line[0] === ' ' ? ' nested' : ''}">` +
         `<label><input type="checkbox"${checked ? ' checked' : ''} disabled> ` +
         inlineFormat(checkMatch[2]) +
         '</label></li>'
@@ -277,11 +277,12 @@ export function renderMarkdown(md: string): string {
 
     // Unordered list
     const bulletMatch = line.match(/^ {0,3}[*+-] (.+)$/);
-    if (bulletMatch) { openList(); out.push('<li>' + inlineFormat(bulletMatch[1]) + '</li>'); continue; }
+    // A leading space is a sub-item (lib/listIndent nests one level): drawn indented.
+    if (bulletMatch) { openList(); out.push((line[0] === ' ' ? '<li class="nested">' : '<li>') + inlineFormat(bulletMatch[1]) + '</li>'); continue; }
 
     // Ordered list
     const orderedMatch = line.match(/^ {0,3}\d+\. (.+)$/);
-    if (orderedMatch) { openList(); out.push('<li>' + inlineFormat(orderedMatch[1]) + '</li>'); continue; }
+    if (orderedMatch) { openList(); out.push((line[0] === ' ' ? '<li class="nested">' : '<li>') + inlineFormat(orderedMatch[1]) + '</li>'); continue; }
 
     // Regular line
     closeList();

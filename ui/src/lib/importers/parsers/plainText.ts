@@ -48,8 +48,8 @@ async function* parsePlainTextZip(file: Blob): AsyncGenerator<ImportProgress> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(file);
-  } catch (e) {
-    yield { kind: 'error', message: `Couldn't open ZIP: ${(e as Error).message}` };
+  } catch {
+    yield { kind: 'error', message: "Couldn't open that .zip file." };
     return;
   }
   const entries = Object.values(zip.files).filter((e) => {

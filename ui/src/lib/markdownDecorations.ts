@@ -29,7 +29,7 @@
  * See markdownDecorations.complexity.test.ts, which asserts the shape of the
  * work (operations per line) rather than its duration.
  */
-import { EditorState, RangeSetBuilder, Text } from '@codemirror/state';
+import { EditorState, RangeSetBuilder, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
 import { pairDelimiterRuns } from './delimiterPairs';
 import { escapedBlockMarkerOffset } from './blockEscape';
 import { EditorView, Decoration, DecorationSet, WidgetType, ViewUpdate } from '@codemirror/view';
@@ -80,6 +80,10 @@ const headingDecos = [
 const hrDeco = Decoration.line({ class: 'cm-md-hr' });
 const blockquoteDeco = Decoration.line({ class: 'cm-md-blockquote' });
 const listDeco = Decoration.line({ class: 'cm-md-list' });
+/** A list item nested one level (1-3 leading spaces, lib/listIndent). The
+ *  marker widget covers those spaces, so without this a sub-item looked
+ *  exactly like the item it sits under. */
+const nestedDeco = Decoration.line({ class: 'cm-md-nested' });
 const codeBlockDeco = Decoration.line({ class: 'cm-md-codeblock' });
 
 const CALLOUT_TYPES = new Set([
@@ -205,6 +209,62 @@ export function movedLine(update: ViewUpdate): boolean {
   if (before === after) return false;
   return update.startState.doc.lineAt(before).number !== update.state.doc.lineAt(after).number;
 }
+
+/** The editor gained (true) or lost (false) focus. */
+export const editorFocusEffect = StateEffect.define<boolean>();
+
+/** Whether the editor has focus, as of the last focus change it was told of. */
+export const editorFocusField = StateField.define<boolean>({
+  create: () => false,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(editorFocusEffect)) return e.value;
+    return value;
+  },
+});
+
+/**
+ * The line Hybrid shows as raw markdown, or null for none.
+ *
+ * Only a line someone is editing: a caret, in an editor that has focus. A
+ * note that has just opened has its selection at the start of line 1 without
+ * anyone having put it there, and showing that line's raw syntax would look
+ * like a rendering bug: a checkbox on line 1 would read "- [ ] ".
+ *
+ * A range keeps the line that was showing instead of revealing its own. Turning
+ * a line from rendered to raw replaces its DOM, and on a phone a highlight made
+ * by a long press lives in that DOM: the page puts the selection back by script,
+ * and the phone drops the handles that adjust it. So a word long-pressed on a
+ * checkbox line stays on the rendered line, handles and all.
+ */
+export function nextRevealLine(prev: number | null, tr: Transaction): number | null {
+  if (!tr.state.field(editorFocusField, false)) return null;
+  const sel = tr.state.selection.main;
+  if (sel.empty) return tr.state.doc.lineAt(sel.head).number;
+  if (prev === null || !tr.docChanged) return prev;
+  if (prev > tr.startState.doc.lines) return null;
+  return tr.state.doc.lineAt(tr.changes.mapPos(tr.startState.doc.line(prev).from, 1)).number;
+}
+
+export const revealLineField = StateField.define<number | null>({
+  create: () => null,
+  update: (value, tr) => nextRevealLine(value, tr),
+});
+
+/**
+ * The line Hybrid reveals in this state. An editor built without the reveal
+ * fields (the tests' bare states) keeps the old rule, the caret's line.
+ */
+export function revealLineOf(state: EditorState): number | null {
+  const line = state.field(revealLineField, false);
+  return line === undefined ? state.doc.lineAt(state.selection.main.head).number : line;
+}
+
+/** The fields above, fed by the view's focus changes. */
+export const revealLineExtension = [
+  editorFocusField,
+  revealLineField,
+  EditorView.focusChangeEffect.of((_state, focusing) => editorFocusEffect.of(focusing)),
+];
 
 /**
  * Walk the document once for its block structure.
@@ -374,11 +434,12 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
 
   const builder = new RangeSetBuilder<Decoration>();
   const doc = view.state.doc;
-  const cursor = view.state.selection.main.head;
-  const cursorLine = doc.lineAt(cursor).number;
-  // In preview mode, never reveal raw syntax (even on cursor line)
-  // In hybrid mode, reveal raw syntax on the cursor line
-  const revealCursorLine = mode === 'hybrid';
+  // In preview mode, never reveal raw syntax (even on cursor line).
+  // In hybrid mode, reveal raw syntax on the line being edited, if any
+  // (see nextRevealLine).
+  const revealed = revealLineOf(view.state);
+  const cursorLine = revealed ?? -1;
+  const revealCursorLine = mode === 'hybrid' && revealed !== null;
 
   // First pass: find code block, math block, and callout ranges.
   // Code blocks and math blocks are mutually exclusive (the first fence
@@ -579,6 +640,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
       if (checked) {
         builder.add(line.from, line.from, Decoration.line({ class: 'cm-md-checked-line' }));
       }
+      if (text[0] === ' ') builder.add(line.from, line.from, nestedDeco);
       builder.add(line.from, line.from + checkMatch[0].length, Decoration.replace({
         widget: new CheckboxWidget(checked, view),
       }));
@@ -591,6 +653,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     const bulletMatch = text.match(/^ {0,3}[-*+] /);
     if (bulletMatch) {
       builder.add(line.from, line.from, listDeco);
+      if (text[0] === ' ') builder.add(line.from, line.from, nestedDeco);
       builder.add(line.from, line.from + bulletMatch[0].length, Decoration.replace({
         widget: new BulletWidget(),
       }));
@@ -603,6 +666,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     const olMatch = text.match(/^ {0,3}(\d+)\. /);
     if (olMatch) {
       builder.add(line.from, line.from, listDeco);
+      if (text[0] === ' ') builder.add(line.from, line.from, nestedDeco);
     }
 
     // Inline formatting (bold, italic, strikethrough, code)

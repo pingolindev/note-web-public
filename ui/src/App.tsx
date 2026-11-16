@@ -161,8 +161,7 @@ const App: Component<ParentProps> = (props) => {
         <div style="font-size:44px;line-height:1;margin-bottom:12px">⏳</div>
         <h1 style="font-size:22px;font-weight:700;color:var(--text-primary,#111827);margin:0">Your account is under review</h1>
         <p style="margin-top:12px;color:var(--text-muted,#6b7280);line-height:1.5">
-          Every privacy account request is checked by an admin before access is granted.
-          We'll email you the moment it's approved — then Note unlocks automatically.
+          An admin checks each account request. We'll email you when yours is approved.
         </p>
         <button
           onClick={() => authStore.logout()}

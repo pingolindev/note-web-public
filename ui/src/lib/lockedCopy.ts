@@ -32,21 +32,21 @@ export type KeysUnavailableReason = 'not-federated' | 'no-server-key' | 'unreach
 const KEYS_UNAVAILABLE: Record<KeysUnavailableReason, { title: string; body: string }> = {
   'not-federated': {
     title: 'Your notes are locked in this tab',
-    body: "This tab couldn't unlock your encrypted notes, so they can't be opened or saved here. Unlock in your account to restore them — nothing has been lost.",
+    body: "This tab couldn't unlock your notes, so they can't be opened or saved here. Unlock in your account to see them again.",
   },
   'no-server-key': {
     title: 'Unlock your notes in this browser',
-    body: "This browser hasn't unlocked your encrypted notes yet. Unlock with your password in your account to open and save them here — nothing has been lost.",
+    body: "This browser hasn't unlocked your notes yet. Unlock with your password in your account to open and save them here.",
   },
   unreachable: {
     title: 'Your notes are locked for now',
-    body: "We couldn't reach the server to unlock your encrypted notes, so they can't be opened or saved yet. They unlock when the connection is back — nothing has been lost.",
+    body: "We couldn't connect to unlock your notes, so they can't be opened or saved yet. They unlock when the connection is back.",
   },
   // The iOS shell keeps the keys in the app and hands this page only what it
   // needs; if it handed nothing, only the app can fix it.
   app: {
     title: 'Your notes are locked in this app',
-    body: "The app couldn't unlock your encrypted notes on this screen, so they can't be opened or saved. Sign out and sign in again in the app to unlock them — nothing has been lost.",
+    body: "The app couldn't unlock your notes on this screen, so they can't be opened or saved. Sign out and sign in again in the app to unlock them.",
   },
 };
 
@@ -71,5 +71,4 @@ export function lockedNotesHeadline(count: number): string {
 }
 
 export const LOCKED_NOTES_HOW_TO =
-  'If you still have your recovery key, restore them in Account → Settings → ' +
-  'Data from before your password reset.';
+  'If you still have your recovery key, you can restore them in your account settings.';

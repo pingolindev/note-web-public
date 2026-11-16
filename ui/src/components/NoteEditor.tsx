@@ -59,7 +59,8 @@ const codeLanguages: LanguageDescription[] = [
   LanguageDescription.of({ name: 'html', extensions: ['html', 'htm'], load: () => import('@codemirror/lang-html').then(m => m.html()) }),
   LanguageDescription.of({ name: 'css', extensions: ['css'], load: () => import('@codemirror/lang-css').then(m => m.css()) }),
 ];
-import { defaultKeymap, history, historyKeymap, indentLess, indentMore, undo, redo } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, undo, redo } from '@codemirror/commands';
+import { indentSpec } from '../lib/listIndent';
 import { syntaxHighlighting, HighlightStyle, codeFolding, foldKeymap, foldable, foldedRanges, foldEffect, unfoldEffect } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags } from '@lezer/highlight';
@@ -113,6 +114,10 @@ export interface EditorHandle {
   cycleHeading: () => void;
   /** Put a `---` thematic break on its own line below the caret. */
   insertDivider: () => void;
+  /** Indent (1) or outdent (-1) the selected lines, as Tab / Shift-Tab do. */
+  indent: (dir: 1 | -1) => void;
+  /** Put the caret in the editor (a new note opens ready to type in). */
+  focus: () => void;
   /** Wrap the selection as a link, leaving the URL selected to type over. */
   insertLink: () => void;
   undo: () => void;
@@ -151,8 +156,10 @@ interface Props {
 // Decoration logic lives in lib/markdownDecorations.ts so it can be unit
 // tested, see the note at the top of that file.
 import {
-  MathWidget, movedLine, blockScanCache, blockScanOf, buildDecorations, atomicRangesOf, visibleCharsBetween, caretSnapAnchor,
+  MathWidget, blockScanCache, blockScanOf, buildDecorations, atomicRangesOf, visibleCharsBetween, caretSnapAnchor,
+  revealLineExtension, revealLineOf,
 } from '../lib/markdownDecorations';
+import { selectionTheme } from '../lib/editorSelectionTheme';
 import { toggleInlineMarker, activeInlineStyles, pendingExitField, pendingExitEffect, type ActiveInlineStyles } from '../lib/inlineToggle';
 import { touchesMarkdownLink } from '../lib/blockToolbar';
 import {
@@ -281,7 +288,7 @@ function toggleCheckbox(view: EditorView): boolean {
 /** Tab in a table row jumps to the start of the next cell. At the last
  *  cell of the last row, inserts a new row and parks the cursor in its
  *  first cell. Returns false outside table context so Tab falls through
- *  to `indentMore`. */
+ *  to the indent (runIndent). */
 function tableTabNext(view: EditorView): boolean {
   const { head } = view.state.selection.main;
   const line = view.state.doc.lineAt(head);
@@ -378,9 +385,10 @@ function buildMathBlockDecorations(state: EditorState): DecorationSet {
   const mode = state.field(editorModeField);
   if (mode === 'markdown') return Decoration.none;
   const doc = state.doc;
-  const cursor = state.selection.main.head;
-  const cursorLine = doc.lineAt(cursor).number;
-  const revealCursorLine = mode === 'hybrid';
+  // The line being edited, if any: see nextRevealLine.
+  const revealed = revealLineOf(state);
+  const cursorLine = revealed ?? -1;
+  const revealCursorLine = mode === 'hybrid' && revealed !== null;
 
   const builder = new RangeSetBuilder<Decoration>();
   let inMathBlock = false;
@@ -440,11 +448,11 @@ const mathBlockDecorationsField = StateField.define<DecorationSet>({
     // revealed by the cursor being *in* a math block, and a block is a run of
     // whole lines. Unlike the inline decorations this cannot be viewport-scoped
     // Block decorations must come from a StateField, which has no view.
-    const movedToAnotherLine = tr.selection
-      ? tr.startState.doc.lineAt(tr.startState.selection.main.head).number
-        !== tr.state.doc.lineAt(tr.state.selection.main.head).number
-      : false;
-    if (tr.docChanged || movedToAnotherLine || modeChanged) {
+    //
+    // The revealed line changes with the cursor's line and with focus (see
+    // nextRevealLine), and only then.
+    const revealMoved = revealLineOf(tr.startState) !== revealLineOf(tr.state);
+    if (tr.docChanged || revealMoved || modeChanged) {
       return buildMathBlockDecorations(tr.state);
     }
     return value;
@@ -581,6 +589,15 @@ function listAwareFoldGutter() {
  *  run inside an update. */
 const decoPingEffect = StateEffect.define<null>();
 
+/** Indent / outdent the selected lines (lib/listIndent). Consumes Tab as
+ *  indentMore did, whether or not a line moved, except in a read-only editor. */
+function runIndent(view: EditorView, dir: 1 | -1): boolean {
+  if (view.state.readOnly) return false;
+  const spec = indentSpec(view.state, dir);
+  if (spec) view.dispatch(spec);
+  return true;
+}
+
 const livePreviewPlugin = ViewPlugin.fromClass(
   class {
     decorations!: DecorationSet;
@@ -632,12 +649,12 @@ const livePreviewPlugin = ViewPlugin.fromClass(
         this.rebuild(update.view);
         return;
       }
-      // A selection change only matters when it lands on a different line:
-      // hybrid mode reveals raw syntax on the cursor's line, and nothing else
+      // A selection change only matters when it changes the line hybrid mode
+      // reveals (nextRevealLine), which a focus change does too. Nothing else
       // here depends on where within that line the cursor sits. Rebuilding on
       // every move along a line (every left/right arrow, every character
       // typed) would redo the whole decoration set for no visible change.
-      if (update.selectionSet && movedLine(update)) {
+      if (revealLineOf(update.startState) !== revealLineOf(update.state)) {
         this.rebuild(update.view);
       }
     }
@@ -928,8 +945,10 @@ const NoteEditor: Component<Props> = (props) => {
           // into CodeMirror's DOM behind its back.
           { key: 'Mod-b', run: () => { wrapSelection('**', '**'); return true; } },
           { key: 'Mod-i', run: () => { wrapSelection('*', '*'); return true; } },
-          { key: 'Tab', run: (v) => tableTabNext(v) || indentMore(v) },
-          { key: 'Shift-Tab', run: (v) => tableTabPrev(v) || indentLess(v) },
+          // The same indent the toolbar's Indent / Outdent buttons run (a phone
+          // has no Tab key): a list item nests one level, see lib/listIndent.
+          { key: 'Tab', run: (v) => tableTabNext(v) || runIndent(v, 1) },
+          { key: 'Shift-Tab', run: (v) => tableTabPrev(v) || runIndent(v, -1) },
           {
             key: 'Enter',
             run(view) {
@@ -1092,6 +1111,8 @@ const NoteEditor: Component<Props> = (props) => {
         EditorState.transactionFilter.of((tr) => closingFenceDedupSpec(tr) ?? tr),
         // Block-replace math widgets live in their own state field:
         // CodeMirror forbids block decorations from plugin facets.
+        // Which line hybrid mode shows raw: the caret's, while focused.
+        revealLineExtension,
         mathBlockDecorationsField,
         livePreviewPlugin,
         EditorView.updateListener.of((update) => {
@@ -1119,10 +1140,8 @@ const NoteEditor: Component<Props> = (props) => {
           '.cm-line': { padding: '1px 0' },
           '.cm-focused': { outline: 'none' },
           '.cm-scroller': { overflow: 'auto' },
-          '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
-            background: 'color-mix(in srgb, var(--accent-color) 20%, transparent)',
-          },
         }),
+        selectionTheme,
         EditorState.tabSize.of(2),
         // Collaborative binding: empty initially. If a Y.Text is
         // provided, we lazy-load y-codemirror.next below and swap in
@@ -1175,6 +1194,14 @@ const NoteEditor: Component<Props> = (props) => {
           if (!view) return;
           settleComposition();
           applyLineEdit(view, lineText => toggleLinePrefix(lineText, kind));
+        },
+        indent(dir: 1 | -1) {
+          if (!view) return;
+          settleComposition();
+          runIndent(view, dir);
+        },
+        focus() {
+          view?.focus();
         },
         toggleCodeBlock() {
           if (!view) return;

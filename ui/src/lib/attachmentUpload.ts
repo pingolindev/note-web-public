@@ -88,7 +88,7 @@ export async function uploadFile(noteId: string, file: File, contentKey: Uint8Ar
     '/api/v1/attachments/presign-upload',
     { method: 'POST', body: { size_bytes: encryptedBlob.size } },
   );
-  if (!presignResult.success) return { success: false, error: 'Failed to get upload URL' };
+  if (!presignResult.success) return { success: false, error: "Couldn't upload the file. Try again." };
   const { url: uploadUrl, object_key } = presignResult.data;
 
   const uploadResp = await fetch(uploadUrl, {

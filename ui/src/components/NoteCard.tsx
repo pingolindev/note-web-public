@@ -366,7 +366,7 @@ const NoteCard: Component<Props> = (props) => {
             <div
               class="note-card-shared"
               title={unverified
-                ? `Shared by ${label} — sender not verified yet`
+                ? `Shared by ${label} (not verified yet)`
                 : `Shared by ${label}`}
             >
               {/* LINE 2, INBOUND. An arrow into a tray, not the outbound share
@@ -445,7 +445,7 @@ const NoteCard: Component<Props> = (props) => {
           is safe, and a row that looks identical to a synced one invites the
           person to close the app believing the server already has it. */}
       <Show when={props.note.pendingSync}>
-        <div class="note-card-pending-badge" title="Saved on this device — will sync when you're back online">
+        <div class="note-card-pending-badge" title="Saved on this device. It syncs when you're back online.">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
           </svg>

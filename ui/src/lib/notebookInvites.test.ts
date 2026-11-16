@@ -172,7 +172,7 @@ describe('what the invitation says it grants', () => {
   /** A notebook we cannot open has nothing to grant, so say that instead. */
   it('explains an unopenable notebook rather than promising access', () => {
     const text = inviteGrantText(inviteWith('contribute', { note: null }));
-    expect(text).toMatch(/could not be opened/i);
+    expect(text).toMatch(/couldn't be opened/i);
     expect(text).not.toMatch(/add and remove/i);
   });
 });

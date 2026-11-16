@@ -22,6 +22,7 @@ import { presets, requestNotificationPermission, fireLocal, formatReminder } fro
 import { notesStore } from '../stores/notes';
 import { ensurePushSubscription } from '../lib/webPush';
 import UpgradePrompt from './UpgradePrompt';
+import { keepKeyboardOnTouch } from '../lib/keepKeyboard';
 
 interface Props {
   noteId: string;
@@ -99,7 +100,9 @@ const ReminderPicker: Component<Props> = (props) => {
   };
 
   return (
-    <div class="reminder-picker" onClick={(e) => e.stopPropagation()}>
+    // A touch on a preset keeps the keyboard up (keepKeyboardOnTouch): the
+    // reminder is set and the person goes on typing.
+    <div class="reminder-picker" onClick={(e) => e.stopPropagation()} onPointerDown={keepKeyboardOnTouch}>
       <div class="reminder-picker-header">
         <span>Remind me</span>
         <button class="btn-icon" onClick={props.onClose} title="Close">
@@ -114,7 +117,7 @@ const ReminderPicker: Component<Props> = (props) => {
       </Show>
 
       <Show when={upgrade()}>
-        <UpgradePrompt message="Reminders are a Premium feature — a Track-only plan doesn't include them." />
+        <UpgradePrompt message="Reminders are a Premium feature. A Track-only plan doesn't include them." />
       </Show>
 
       <Show when={!upgrade()}>

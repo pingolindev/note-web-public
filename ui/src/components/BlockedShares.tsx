@@ -120,7 +120,7 @@ export default function BlockedShares() {
               <div class="blocked-share-main">
                 <div class="blocked-share-text">
                   <span class="blocked-share-sender">{groupHeadline(g)}</span>
-                  {' — '}
+                  {'. '}
                   {g.reason}
                   <Show when={g.advice}>
                     {' '}<span class="blocked-share-advice">{g.advice}</span>

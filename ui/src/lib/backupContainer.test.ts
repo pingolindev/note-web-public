@@ -130,7 +130,7 @@ describe('resisting a tampered container', () => {
     const started = Date.now();
     const opened = await openBackup(huge, PASS);
     expect(opened.ok).toBe(false);
-    if (!opened.ok) expect(opened.error).toMatch(/outside the supported range/i);
+    if (!opened.ok) expect(opened.error).toMatch(/settings aren't supported/i);
     expect(Date.now() - started).toBeLessThan(1000); // rejected, not attempted
   }, 30000);
 
