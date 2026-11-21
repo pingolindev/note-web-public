@@ -23,13 +23,27 @@ import { createSignal } from 'solid-js';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type EditorMode = 'hybrid' | 'markdown' | 'preview';
+export type NoteLayout = 'grid' | 'list';
 
 const STORAGE_KEY = 'pingolin_note_settings';
+
+/** The class on <html> that switches the notes list to one column. index.css
+ *  (`html.notes-list`) and index.html's boot skeleton (`.notes-list`) key off
+ *  it; lib/listLayout.test.ts holds all three to the same name. */
+export const LIST_LAYOUT_CLASS = 'notes-list';
 
 interface Settings {
   theme: Theme;
   editorMode: EditorMode;
   alwaysMaximize: boolean;
+  /**
+   * The notes list as the staggered grid, or as one column.
+   *
+   * Per device, like the theme: a list on a phone beside the grid on a desktop
+   * is a reasonable pair, and nothing about it belongs to the account. Only
+   * the column count changes; see `html.notes-list` in index.css.
+   */
+  layout: NoteLayout;
   /**
    * Whether markdown you type turns into formatting.
    *
@@ -53,6 +67,9 @@ const defaults: Settings = {
   // users pick Markdown.
   editorMode: 'preview',
   alwaysMaximize: false,
+  // The grid. Two columns on a phone is deliberate (the phone
+  // `.notes-grid` rule in index.css); one column is only ever chosen.
+  layout: 'grid',
   // Defaults off, matching android and iOS. Typing markdown and having it
   // silently become formatting surprises people who just wanted the
   // characters; the toolbar is the discoverable way to format, and this
@@ -77,6 +94,10 @@ function load(): Settings {
       // mode). Preserves existing users' actual preference rather
       // than dropping them onto the Preview default.
       if (parsed.editorMode === 'regular') parsed.editorMode = 'hybrid';
+      // Anything but the two layouts is the grid. Kept, an unknown value would
+      // mark neither button in Settings and leave the class off: the grid on
+      // screen while the setting claims to be something else.
+      if (parsed.layout !== 'grid' && parsed.layout !== 'list') delete parsed.layout;
       return { ...defaults, ...parsed };
     }
   } catch {}
@@ -98,7 +119,14 @@ function applyTheme(theme: Theme) {
   else if (theme === 'dark') root.classList.add('dark');
 }
 
+/** On <html>, beside the theme's class, because the boot skeleton in
+ *  index.html has to see it too, and it styles nothing inside #root. */
+function applyLayout(layout: NoteLayout) {
+  document.documentElement.classList.toggle(LIST_LAYOUT_CLASS, layout === 'list');
+}
+
 applyTheme(settings().theme);
+applyLayout(settings().layout);
 
 export const settingsStore = {
   settings,
@@ -133,5 +161,12 @@ export const settingsStore = {
     const s = { ...settings(), alwaysMaximize: enabled };
     setSettings(s);
     save(s);
+  },
+
+  setLayout(layout: NoteLayout) {
+    const s = { ...settings(), layout };
+    setSettings(s);
+    save(s);
+    applyLayout(layout);
   },
 };

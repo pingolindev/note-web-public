@@ -57,6 +57,13 @@ describe('the skeleton matches the board it stands in for', () => {
     expect(skeleton).toBe(real);
   });
 
+  it('draws the composer as wide as the real one', () => {
+    // At 600px against the real 700px, the skeleton's composer sat 50px inside
+    // the real one's edges on every desktop, and in the list layout it would
+    // not line up with the column under it either.
+    expect(maxWidth(ruleBody(HTML, '.bs-composer {'))).toBe(maxWidth(ruleBody(CSS, '.composer {')));
+  });
+
   it('and both are wide enough to be worth the change', () => {
     // 1200px is exactly four 280px columns, which would keep the board at
     // four however wide the screen; anything at or below that is too narrow.

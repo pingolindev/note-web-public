@@ -27,8 +27,9 @@
  * Web Animations API.
  *
  * The layout underneath is CSS grid: `repeat(auto-fill, 280px)` on
- * desktop, two fixed columns on a phone (`.notes-grid` in index.css).
- * Nothing here depends on the flow model, because the measurements
+ * desktop, two fixed columns on a phone (`.notes-grid` in index.css), and
+ * one column anywhere when the person picks the list layout
+ * (`html.notes-list`). Nothing here depends on the flow model, because the measurements
  * below are `offsetLeft`/`offsetTop` and `getBoundingClientRect`, which
  * mean the same thing under any layout. Do not read the flow model out of
  * this comment; read it out of the stylesheet.
@@ -118,10 +119,77 @@ interface CardSnapshot {
   layoutTop: number;
   /** Current visual rect (includes any in-flight transform). */
   rect: DOMRect;
+  /** How far the card's scrolling ancestors were scrolled when `rect` was read. */
+  scroll: ScrollOffset;
+}
+
+/** Summed scroll offsets: a viewport position plus this is a content position. */
+export interface ScrollOffset { x: number; y: number }
+
+/**
+ * How far `el`'s ancestors and the page are scrolled, summed. Cards share their
+ * grid, so one walk per parent per pass, cached in `cache`.
+ */
+function scrollOffsetOf(el: HTMLElement, cache: Map<Element, ScrollOffset>): ScrollOffset {
+  const parent = el.parentElement;
+  if (!parent) return { x: window.scrollX, y: window.scrollY };
+  const known = cache.get(parent);
+  if (known) return known;
+  let x = window.scrollX;
+  let y = window.scrollY;
+  for (let p: Element | null = parent; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    x += p.scrollLeft;
+    y += p.scrollTop;
+  }
+  const offset = { x, y };
+  cache.set(parent, offset);
+  return offset;
+}
+
+/**
+ * The translation that shows a card where it was, from its new slot.
+ *
+ * In content coordinates: the board can scroll between the capture and the
+ * play (edge auto-scroll moves it every frame of a drag, a mouse wheel can move
+ * it mid-drag), and every card scrolls with it. From viewport positions alone
+ * each card that moved would start its slide off by exactly the distance
+ * scrolled, a visible jump on the first frame.
+ */
+export function flipDelta(
+  oldRect: { left: number; top: number }, oldScroll: ScrollOffset,
+  newRect: { left: number; top: number }, newScroll: ScrollOffset,
+): { dx: number; dy: number } {
+  return {
+    dx: (oldRect.left + oldScroll.x) - (newRect.left + newScroll.x),
+    dy: (oldRect.top + oldScroll.y) - (newRect.top + newScroll.y),
+  };
+}
+
+/** How far outside the screen a slide still counts as on it, px. */
+const OFFSCREEN_MARGIN = 100;
+
+/**
+ * Whether a card's slide, from `dy` away back to `newTop`, is ever on screen
+ * (within OFFSCREEN_MARGIN).
+ *
+ * A swap in the staggered grid re-packs every card after it, so one reorder
+ * moves around ninety cards, nearly all of them off screen. Each slide is
+ * an animation the browser re-styles every frame: measured on a slow phone
+ * while auto-scroll ran through the grid, 96 animations alive, 688 style
+ * recalcs and frames of 150 to 184ms in a two-second hold. A slide nobody
+ * can see is not worth any of that; the card takes its new slot at once.
+ */
+export function slideCrossesView(
+  newTop: number, height: number, dy: number, viewHeight: number, margin = OFFSCREEN_MARGIN,
+): boolean {
+  const top = Math.min(newTop, newTop + dy);
+  const bottom = Math.max(newTop, newTop + dy) + height;
+  return bottom > -margin && top < viewHeight + margin;
 }
 
 export function captureCardRects(): Map<string, CardSnapshot> {
   const out = new Map<string, CardSnapshot>();
+  const scrolls = new Map<Element, ScrollOffset>();
   const cards = document.querySelectorAll<HTMLElement>(CARDS);
   cards.forEach((c) => {
     const id = c.dataset.noteId;
@@ -134,6 +202,7 @@ export function captureCardRects(): Map<string, CardSnapshot> {
       layoutLeft: c.offsetLeft,
       layoutTop: c.offsetTop,
       rect: c.getBoundingClientRect(),
+      scroll: scrollOffsetOf(c, scrolls),
     });
   });
   return out;
@@ -169,6 +238,7 @@ export function playSlide(oldSnapshots: Map<string, CardSnapshot>, duration = SL
   // still moving (clearWhenSettled tests for a running animation).
   document.querySelectorAll<HTMLElement>(`.${SETTLING}`).forEach(clearWhenSettled);
 
+  const scrolls = new Map<Element, ScrollOffset>();
   const cards = document.querySelectorAll<HTMLElement>(CARDS);
   cards.forEach((c) => {
     const id = c.dataset.noteId;
@@ -202,9 +272,11 @@ export function playSlide(oldSnapshots: Map<string, CardSnapshot>, duration = SL
       }
     }
     const newRect = c.getBoundingClientRect();
-    const dx = old.rect.left - newRect.left;
-    const dy = old.rect.top - newRect.top;
+    const { dx, dy } = flipDelta(old.rect, old.scroll, newRect, scrollOffsetOf(c, scrolls));
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    // Not on screen at any point of the slide: the card simply takes its new
+    // slot. See slideCrossesView.
+    if (!slideCrossesView(newRect.top, newRect.height, dy, window.innerHeight)) return;
 
     if (typeof c.animate !== 'function') return;
     const anim = c.animate(

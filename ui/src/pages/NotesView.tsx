@@ -62,6 +62,7 @@ import LockedNotesNotice from '../components/LockedNotesNotice';
 import SearchBar from '../components/SearchBar';
 import { sharesInboxStore } from '../stores/sharesInbox';
 import { captureCardRects, playSlide } from '../lib/flip';
+import { startEdgeAutoScroll, scrollParentOf, visibleBounds, type EdgeAutoScroll } from '../lib/dragAutoScroll';
 import { backHandlers } from '../lib/backHandlers';
 import {
   configurePreviousIdentitiesRecheck, onShellIdentitiesEvent, requestPreviousIdentitiesRecheck,
@@ -914,6 +915,17 @@ const NotesView: Component = () => {
   // so we can clear the swap latch whenever the cursor transitions
   // off a card, the pointer-events equivalent of dragleave.
   let lastHoveredCardId: string | null = null;
+  // Edge auto-scroll for the drag in progress (lib/dragAutoScroll.ts): started
+  // at pick-up, fed every pointer move, stopped by every way a drag ends.
+  let autoScroll: EdgeAutoScroll | null = null;
+  /** The card the last auto-scroll step found under the still pointer;
+   *  undefined until a step has looked since the pointer last moved. */
+  let lastScrollHit: string | null | undefined;
+  const stopAutoScroll = () => {
+    autoScroll?.stop();
+    autoScroll = null;
+  };
+  onCleanup(stopAutoScroll);
 
   const handleDragIntent = (e: PointerEvent, noteId: string) => {
     dragIntent = {
@@ -948,6 +960,7 @@ const NotesView: Component = () => {
 
   const abandonIntent = () => {
     clearLongPress();
+    stopAutoScroll();
     dragIntent = null;
     document.removeEventListener('pointermove', onPointerMove);
     document.removeEventListener('pointerup', onPointerUp);
@@ -1010,6 +1023,20 @@ const NotesView: Component = () => {
     dragActive = true;
     notesStore.dragStart(intent.id);
     document.body.classList.add('notes-dragging');
+
+    // Held near the top or bottom edge, the card scrolls the board. Each step
+    // re-runs the target search at the pointer, which has not moved, so no
+    // pointermove would; see retargetAt for what a scroll step may do.
+    const scroller = scrollParentOf(sourceEl);
+    lastScrollHit = undefined;
+    autoScroll = startEdgeAutoScroll({
+      scroller,
+      bounds: () => visibleBounds(scroller),
+      startY: y,
+      onScroll: (direction) => {
+        if (dragActive) retargetAt(lastPointerX, lastPointerY, direction);
+      },
+    });
   };
 
   /**
@@ -1144,16 +1171,39 @@ const NotesView: Component = () => {
       selectionStore.clear();
     }
 
+    lastScrollHit = undefined;
+    autoScroll?.move(e.clientY);
+    retargetAt(e.clientX, e.clientY);
+  };
+
+  /**
+   * What the pointer at (x, y) is over, and the reorder that follows.
+   *
+   * Two callers: the pointer itself (onPointerMove), and edge auto-scroll,
+   * which moves the cards under a pointer that is standing still and passes the
+   * direction it scrolled. For a scroll step two things differ, both because
+   * the pointer did not move:
+   *
+   * - Only a card under the pointer counts. The nearest-card fallback is for a
+   *   hand crossing a gutter or reaching past the last card. Run on every frame
+   *   of a scroll with the pointer still, it would find the card beside the
+   *   dragged card's own hole, which is where the pointer is after each swap,
+   *   and send the card racing down the list a slot per frame.
+   * - Only a move with the scroll counts. The staggered grid re-packs after a
+   *   swap and can slide an earlier card under the still pointer, and
+   *   scrolling down never means "move my card up".
+   */
+  const retargetAt = (x: number, y: number, scrolled?: 1 | -1) => {
     // Resolve what the cursor is over for the reorder. The clone
     // has pointer-events:none so it doesn't interfere with
     // elementFromPoint. If the cursor isn't directly over a card
     // (it's in a gutter, past the last card, or hugging an edge),
     // fall back to the nearest card; otherwise the reorder can't
     // fire at all for drops into corners and trailing positions.
-    let card = (document.elementFromPoint(e.clientX, e.clientY))?.closest(
+    let card = (document.elementFromPoint(x, y))?.closest(
       '.note-card[data-note-id]',
     ) as HTMLElement | null;
-    if (!card) {
+    if (!card && !scrolled) {
       const NEAREST_MAX_DIST_SQ = 250 * 250;
       let best: HTMLElement | null = null;
       let bestDist = NEAREST_MAX_DIST_SQ;
@@ -1171,10 +1221,10 @@ const NotesView: Component = () => {
         const r = c.getBoundingClientRect();
         // Distance from cursor to the rect: zero inside the rect,
         // otherwise to the nearest edge.
-        const px = Math.max(r.left, Math.min(e.clientX, r.right));
-        const py = Math.max(r.top, Math.min(e.clientY, r.bottom));
-        const dx = e.clientX - px;
-        const dy = e.clientY - py;
+        const px = Math.max(r.left, Math.min(x, r.right));
+        const py = Math.max(r.top, Math.min(y, r.bottom));
+        const dx = x - px;
+        const dy = y - py;
         const dist = dx * dx + dy * dy;
         if (dist < bestDist) {
           bestDist = dist;
@@ -1198,6 +1248,18 @@ const NotesView: Component = () => {
 
     const cardId = card?.dataset.noteId ?? null;
 
+    // The same card under the same still pointer gets the same answer. For a
+    // scroll step nothing the answer depends on has changed since the step
+    // before: the swap gate (lib/dropOrder.ts) reads only the pointer, and
+    // the order changes only by a swap, which moves the card it swapped with
+    // out from under the pointer. Most frames of a scroll are this case, and
+    // each one would otherwise measure every card twice (capture, then the
+    // slide pass): on a slow phone, 0.6 to 0.9s of script in a 2s hold.
+    if (scrolled) {
+      if (cardId === lastScrollHit) return;
+      lastScrollHit = cardId;
+    }
+
     // Only a different card clears the latch. Moving onto nothing (a gutter,
     // the hole the dragged card left, the clone) is not "leaving the target"
     // in any sense the reorder cares about, and treating it as one is the
@@ -1210,10 +1272,15 @@ const NotesView: Component = () => {
 
     if (!card || card.classList.contains('dragging')) return;
     const targetId = cardId!;
-    const targetIndex = notesStore.activeNotes().findIndex(n => n.id === targetId);
+    const order = notesStore.activeNotes();
+    const targetIndex = order.findIndex(n => n.id === targetId);
     if (targetIndex < 0) return;
+    if (scrolled) {
+      const sourceIndex = order.findIndex(n => n.id === notesStore.draggedId());
+      if (sourceIndex < 0 || Math.sign(targetIndex - sourceIndex) !== scrolled) return;
+    }
     const oldRects = captureCardRects();
-    notesStore.dragMove(targetIndex, targetId, { x: e.clientX, y: e.clientY });
+    notesStore.dragMove(targetIndex, targetId, { x, y });
     requestAnimationFrame(() => playSlide(oldRects));
   };
 
@@ -1222,6 +1289,7 @@ const NotesView: Component = () => {
   // commit; dragEnd(false) discards the preview.
   const onPointerCancel = () => {
     clearLongPress();
+    stopAutoScroll();
     if (dragActive) {
       document.body.classList.remove('notes-dragging');
       const landing = dragClone;
@@ -1241,6 +1309,7 @@ const NotesView: Component = () => {
 
   const onPointerUp = () => {
     clearLongPress();
+    stopAutoScroll();
     document.removeEventListener('pointermove', onPointerMove);
     document.removeEventListener('pointerup', onPointerUp);
     document.removeEventListener('pointercancel', onPointerCancel);
@@ -1333,8 +1402,7 @@ const NotesView: Component = () => {
    * common path on a phone, and rendering the full grid, sidebar and header
    * while the list loads would make the user watch the entire app assemble
    * itself before their note appeared. It would also look like the app
-   * changing layout underneath them, because the web list is one column at
-   * phone width while the native list is two.
+   * changing layout underneath them.
    *
    * Nothing is skipped, only deferred: the list still loads, and the moment the
    * note is in it the effect above opens it.
@@ -1346,12 +1414,9 @@ const NotesView: Component = () => {
    * Arrived on a single note: the phones' "tap a note" path, which loads
    * `/note/:id` in a WebView.
    *
-   * Then the note is the whole screen and the grid behind it is not just
-   * wasted work, it is wrong: on a phone the web grid is one column while the
-   * native list the person just tapped is two, so opening a note would
-   * visibly throw away their layout and replace the app around them. It would
-   * also put a second search bar and header on screen, the one that renders
-   * under the status bar. Rendering only the note removes all of that.
+   * Then the note is the whole screen and the grid behind it is wasted work.
+   * It would also put a second search bar and header on screen, the one that
+   * renders under the status bar. Rendering only the note removes both.
    *
    * Closing navigates to `/`, which clears params.id and brings the grid back
    * the normal way.

@@ -33,6 +33,10 @@ import '@fontsource/ibm-plex-sans/latin-700.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
 import './index.css';
+// Puts the stored theme and layout on <html> before anything renders, so the
+// boot skeleton already draws the chosen layout. Left to NotesView's chunk, the
+// classes would arrive only once the list's code had run.
+import './stores/settings';
 import { registerOfflineShell } from './lib/offlineShell';
 
 // Lazy-loaded so the critical bundle stays small: the notes app pulls in Yjs,

@@ -21,7 +21,7 @@ import { Component, createEffect, createMemo, createSignal, on, onMount, onClean
 import ExportDialog from './ExportDialog';
 import { buildInfo } from '../lib/buildInfo';
 import ImportDialog from './ImportDialog';
-import { settingsStore, Theme, EditorMode } from '../stores/settings';
+import { settingsStore, Theme, EditorMode, NoteLayout } from '../stores/settings';
 import { apiRequest } from '../lib/apiClient';
 import { notesStore } from '../stores/notes';
 import { notebooksStore } from '../stores/notebooks';
@@ -199,6 +199,15 @@ const SettingsPanel: Component<Props> = (props) => {
    */
   const deviceOnlyRows = () => deviceRows().filter(r => r.section !== 'account');
   const accountDeviceRows = () => deviceRows().filter(r => r.section === 'account');
+  /**
+   * The shell's `account` row is account deletion. The page names it, because
+   * the shells do not say so: Android labels it "Account" and iOS "Manage", and
+   * an iOS app already installed keeps its label until it updates. It goes last
+   * in the Account section, away from everything reversible, and the shell
+   * opens its own confirmation straight from it.
+   */
+  const deleteAccountRow = () => accountDeviceRows().find(r => r.id === 'account');
+  const otherAccountRows = () => accountDeviceRows().filter(r => r.id !== 'account');
   /** One row, rendered identically wherever its section puts it. */
   const DeviceRowButton = (p: { row: DeviceRow }) => (
     <button class="device-row" onClick={() => openDeviceSettings(p.row.section)}>
@@ -642,18 +651,6 @@ const SettingsPanel: Component<Props> = (props) => {
         <div class="settings-section">
           <h3>Account</h3>
 
-          {/* Account-scoped native rows (account deletion). Self-gating:
-              empty in a browser, because the shell is the only thing that
-              pushes them. See deviceOnlyRows/accountDeviceRows above for why
-              they are not under Device. */}
-          <Show when={accountDeviceRows().length > 0}>
-            <div class="device-rows">
-              <For each={accountDeviceRows()}>
-                {(r) => <DeviceRowButton row={r} />}
-              </For>
-            </div>
-          </Show>
-
           {/* The long form of the line under the search bar. That one has to
               fit in a header and says only the consequence; this is where the
               rest of it goes: what the password holder can reach, and what
@@ -727,6 +724,26 @@ const SettingsPanel: Component<Props> = (props) => {
             </div>
             <p class="hint-text">Visible to others when sharing. The same name is used across Pingolin.</p>
           </div>
+
+          {/* Account-scoped native rows, from the shell: empty in a browser,
+              because only the shell pushes them. See deviceOnlyRows and
+              deleteAccountRow above. Deletion is last and says what it is. */}
+          <Show when={otherAccountRows().length > 0}>
+            <div class="form-group device-rows">
+              <For each={otherAccountRows()}>
+                {(r) => <DeviceRowButton row={r} />}
+              </For>
+            </div>
+          </Show>
+          <Show when={deleteAccountRow()}>
+            {(r) => (
+              <div class="form-group">
+                <button class="device-row-danger" onClick={() => openDeviceSettings(r().section)}>
+                  Delete account
+                </button>
+              </div>
+            )}
+          </Show>
         </div>
 
         {/* Usage: free plan only. Gate on the tier, not on max_notes: notes are
@@ -781,6 +798,21 @@ const SettingsPanel: Component<Props> = (props) => {
                   onClick={() => settingsStore.setTheme(t)}
                 >
                   {t.charAt(0).toUpperCase() + t.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+          {/* The notes list: the staggered grid, or one column. Per device,
+              like the theme above (stores/settings.ts). */}
+          <div class="form-group">
+            <label>Layout</label>
+            <div class="theme-options">
+              {([['grid', 'Grid'], ['list', 'List']] as [NoteLayout, string][]).map(([l, name]) => (
+                <button
+                  class={settingsStore.settings().layout === l ? 'theme-btn active' : 'theme-btn'}
+                  onClick={() => settingsStore.setLayout(l)}
+                >
+                  {name}
                 </button>
               ))}
             </div>

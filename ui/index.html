@@ -72,7 +72,8 @@
          at the end). */
       .bs-composer {
         display: none;
-        max-width: 600px;
+        /* `.composer`'s own cap in index.css (bootSkeletonWidth.test.ts). */
+        max-width: 700px;
         margin: 0 auto 24px;
         height: 70px;
         border: 1px solid rgba(0, 0, 0, 0.1);
@@ -129,6 +130,16 @@
       @media (hover: none) {
         .bs-composer { display: none; }
       }
+      /* The list layout (Settings, Appearance, Layout): `html.notes-list` in
+         index.css, the same two rules. The class only arrives when the bundle
+         runs (stores/settings.ts, imported first thing by index.tsx), because
+         no inline script may read the setting (the CSP note above). So this
+         copy starts as the grid, and switches to the list the moment the
+         bundle starts rather than when the notes land. BootSkeleton.tsx draws
+         the list from its first frame. Must stay BELOW `.bs-main {` and
+         `.bs-grid {`: bootSkeletonWidth.test.ts reads the first of each. */
+      .notes-list .bs-main { max-width: 732px; }
+      .notes-list .bs-grid { grid-template-columns: minmax(0, 1fr); }
       @media (prefers-color-scheme: dark) {
         .bs-root { background: #1a1a2e; }
         .bs-header,

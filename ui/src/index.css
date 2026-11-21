@@ -1028,6 +1028,26 @@ html, body, #root {
    rather than to overlapping cards. */
 .note-card { grid-row-end: span var(--card-span, 60); }
 
+/* The list layout: one column, when the person picks it (Settings, Appearance,
+   Layout). stores/settings.ts puts `notes-list` on <html>. The grid above stays
+   the default everywhere.
+
+   Only the column count changes. A card still spans its measured height
+   (lib/masonry.ts), so a single track stacks the cards with the same gutter,
+   and lib/flip.ts and the drag code never ask how many columns there are.
+
+   732px is the composer's 700px plus this container's 16px padding on each
+   side, so the notices, the composer, the tabs, the filters, the section labels
+   and the cards share one centred column and one left edge. A phone is
+   narrower than that, and there the column simply takes the screen.
+
+   These rules must stay below `.keep-main {` and `.notes-grid {`:
+   bootSkeletonWidth.test.ts reads the first rule each selector text opens.
+   index.html has the same two rules for the boot skeleton
+   (lib/listLayout.test.ts keeps them equal). */
+html.notes-list .keep-main { max-width: 732px; }
+html.notes-list .notes-grid { grid-template-columns: minmax(0, 1fr); }
+
 /* An empty grid must not reserve a gutter.
    While the notes are still arriving, NotesView renders the ordinary
    (unpinned) grid (empty, 0px tall, `childNodes: 0`) and the loading grid
@@ -1620,6 +1640,18 @@ body.notes-dragging * {
   cursor: grabbing !important;
   user-select: none;
   -webkit-user-select: none;
+}
+/* A reorder must not move the whole board. Scroll anchoring keeps the
+   element at the top of the visible board in place when the layout above it
+   changes. During a drag the cards that change are the ones at the pointer,
+   so near the top of the screen, and on every swap while edge auto-scroll
+   runs upward (lib/dragAutoScroll.ts), the anchor is one of them, and the
+   browser shifts the whole board by that card's move. Measured on a phone
+   grid scrolling up: 7 jumps of 2 to 81px in 1.6s, each in the frame of a
+   swap; none with anchoring off. The slide in lib/flip.ts already shows
+   every card that moved moving; everything else has to stay where it is. */
+body.notes-dragging .keep-main {
+  overflow-anchor: none;
 }
 /* While a card is in flight, the clone is the only card with controls.
    The clone is drawn over the grid, so whatever card is underneath it is the
@@ -4845,11 +4877,13 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
   }
   /* Two columns, like Keep. Tighter gaps/padding so ~170px columns breathe;
      card action icons shrink to keep five in a column.
-     Two columns is a deliberate design decision. The ~18-char title
-     truncation at 184px cards is accepted; never "fix" it with one column or
-     smaller title type.
-     `repeat(2, 1fr)` rather than `columns: 2` for the reading order (see the
-     note on `.notes-grid` above). On a phone the balancing would be at its
+     Two columns is a deliberate design decision for the default. The
+     ~18-char title truncation at 184px cards is accepted; never "fix" it by
+     making one column the default, or with smaller title type. One column
+     exists only as the person's own choice in Settings,
+     and `html.notes-list` near `.notes-grid` above outranks this rule.
+     `repeat(2, 1fr)` rather than `columns: 2` for the reading order, see the
+     note on `.notes-grid` above. On a phone the balancing would be at its
      worst: the card beside the newest note would be the 19th newest. */
   .notes-grid { grid-template-columns: repeat(2, 1fr); column-gap: 12px; row-gap: 0; }
   .note-card { padding: 10px 12px 38px; }
@@ -5347,6 +5381,26 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 /* A row that only navigates sends an empty value; without this it still
    claims a flex gap between the label and the chevron. */
 .device-row-value:empty { display: none; }
+/* Account deletion: the last thing in the Account section, the size of a
+   device row, in the destructive ink (`--error-text`, the TEXT token; see
+   the note on `--error` above). No chevron: it opens a confirmation, not a
+   page of settings. */
+.device-row-danger {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-surface);
+  color: var(--error-text);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+.device-row-danger:hover { background: var(--bg-hover); }
 .device-row-chevron { color: var(--text-muted); flex-shrink: 0; }
 
 /* ⓘ on the paid plan row, muted until hovered.
