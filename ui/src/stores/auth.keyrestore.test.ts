@@ -171,6 +171,31 @@ describe('the last rung never mints a vault key', () => {
   });
 });
 
+describe('a tab sent to the portal for its key', () => {
+  // App renders the notes page only once checkAuth has finished. Finishing
+  // right after the redirect had it mount on a page that was leaving, and its
+  // reminders request was refused and logged by WebKit.
+  it('keeps checkAuth unfinished while the page leaves, and finishes if the page stays', async () => {
+    const { PORTAL_LEAVE_WAIT_MS } = await import('./auth');
+    clientKeyAnswer = 'absent';
+    let finished = false;
+    const done = authStore.checkAuth().then(() => { finished = true; });
+    // The iframe handoff times out first; then the tab is sent to the portal.
+    for (let t = 0; t < 20_000 && win.location.href === START; t += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(win.location.href).toBe(
+      `https://account.pingolindev.com/login?redirect=${encodeURIComponent(START)}`);
+    // At most 100 ms passed after the redirect in the last step above.
+    await vi.advanceTimersByTimeAsync(PORTAL_LEAVE_WAIT_MS - 200);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    await done;
+    expect(finished).toBe(true);
+    expect(crypto.isCryptoReady()).toBe(false);
+  });
+});
+
 describe('the rungs that do work still work', () => {
   it('a consistent session handoff unlocks with no notice', async () => {
     const kp = sodium.crypto_box_keypair();

@@ -82,6 +82,21 @@ const SHELL_DENIAL_RETRY_MS: readonly number[] = [300, 1000, 2000];
 const inNativeShell = (): boolean => isAndroidShell() || isIosShell();
 
 /**
+ * How long checkAuth holds the app after it has sent a tab with no key to the
+ * account portal. The page is leaving, and returning at once had the app mount
+ * the notes page and start its syncs on a page the portal was about to replace:
+ * WebKit refused the reminders request and logged it ("Fetch API cannot load
+ * ... due to access control checks"). Held here, the
+ * app stays on its loading screen until the portal's page arrives. Bounded, so
+ * a page that is somehow still here afterwards carries on as before.
+ *
+ * Only that redirect waits, and it runs only after the server has answered:
+ * without a connection, checkAuth resumes from the cached session and never
+ * gets here.
+ */
+export const PORTAL_LEAVE_WAIT_MS = 3000;
+
+/**
  * Whether the page is in view. A hidden page inside an app may be running while
  * the app itself is suspended and cannot refresh (the iOS simulator keeps the
  * page's timers going; an Android WebView is never paused): a 401 seen then is
@@ -1085,6 +1100,9 @@ export const authStore = {
         const returnUrl = encodeURIComponent(window.location.href);
         console.warn(`[Note] No wrapping key in this tab (server copy: ${probe}) — unlocking via the account portal`);
         window.location.href = `${authUrl}/login?redirect=${returnUrl}`;
+        // The page is leaving: returning at once would have the app render the
+        // notes page and start its syncs on it (see PORTAL_LEAVE_WAIT_MS).
+        await new Promise((r) => setTimeout(r, PORTAL_LEAVE_WAIT_MS));
         return;
       }
       // Say so in the UI, then stay locked. A fresh portal sign-in re-seals and

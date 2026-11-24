@@ -226,7 +226,13 @@ async function openExisting(name: string): Promise<IDBPDatabase | null> {
     return await openDB(name, undefined, {
       upgrade(_db, oldVersion, _newVersion, tx) {
         // Reached only when there is no such database: abort, so none is made.
-        if (oldVersion === 0) tx.abort();
+        // idb's promise for this transaction (tx.done) rejects at the abort,
+        // and nothing else waits on it: unanswered, it would be an unhandled
+        // "AbortError" at every start once the old database is gone.
+        if (oldVersion === 0) {
+          tx.done.catch(() => {});
+          tx.abort();
+        }
       },
     });
   } catch {

@@ -27,8 +27,8 @@
  */
 
 import { Component, onMount, onCleanup, createEffect } from 'solid-js';
-import { EditorState, StateEffect, StateField, RangeSet, RangeSetBuilder, Compartment, Transaction } from '@codemirror/state';
-import { EditorView, drawSelection, Decoration, DecorationSet, ViewPlugin, ViewUpdate, WidgetType, keymap, gutter, GutterMarker } from '@codemirror/view';
+import { EditorState, StateEffect, StateField, RangeSetBuilder, Compartment, Transaction } from '@codemirror/state';
+import { EditorView, drawSelection, Decoration, DecorationSet, ViewPlugin, ViewUpdate, WidgetType, keymap } from '@codemirror/view';
 import { markdown, markdownLanguage, insertNewlineContinueMarkupCommand, deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { LanguageDescription } from '@codemirror/language';
 
@@ -61,7 +61,8 @@ const codeLanguages: LanguageDescription[] = [
 ];
 import { defaultKeymap, history, historyKeymap, undo, redo } from '@codemirror/commands';
 import { indentSpec } from '../lib/listIndent';
-import { syntaxHighlighting, HighlightStyle, codeFolding, foldKeymap, foldable, foldedRanges, foldEffect, unfoldEffect } from '@codemirror/language';
+import { syntaxHighlighting, HighlightStyle, codeFolding, foldKeymap } from '@codemirror/language';
+import { foldCaretGutter } from '../lib/foldGutter';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags } from '@lezer/highlight';
 import katex from 'katex';
@@ -460,118 +461,6 @@ const mathBlockDecorationsField = StateField.define<DecorationSet>({
   provide: f => EditorView.decorations.from(f),
 });
 
-// --- Custom fold gutter ---
-//
-// CodeMirror's `foldGutter()` paired with lang-markdown puts a fold
-// caret next to every list item: lang-markdown's `foldNodeProp` adds
-// a generic "fold any Block that isn't a heading or list container"
-// rule, and ListItem nodes pass that filter. Overriding the node prop
-// from outside the parser does not reliably win, so we render our
-// own gutter that ignores list-item lines entirely. Headings and
-// code-block fences still get a marker.
-
-class ChevronMarker extends GutterMarker {
-  constructor(private isOpen: boolean) { super(); }
-  eq(other: GutterMarker) {
-    return other instanceof ChevronMarker && other.isOpen === this.isOpen;
-  }
-  toDOM() {
-    const span = document.createElement('span');
-    span.className = `cm-md-foldmarker ${this.isOpen ? 'open' : 'closed'}`;
-    span.setAttribute('aria-label', this.isOpen ? 'Fold' : 'Unfold');
-    span.innerHTML =
-      '<svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,1.5 6.5,4.5 3,7.5"/></svg>';
-    return span;
-  }
-}
-
-/** Lines we never want a fold caret on, regardless of what the
- *  markdown parser thinks. The parser's grammar surfaces a foldable
- *  ListItem for each `-`/`*`/`+`/`N.` line and would otherwise paint a
- *  caret next to every bullet. */
-const LIST_LINE = /^\s*([-*+]|\d+\.)\s/;
-
-function listAwareFoldGutter() {
-  const canFold = new ChevronMarker(true);
-  const canUnfold = new ChevronMarker(false);
-
-  const markersPlugin = ViewPlugin.fromClass(
-    class {
-      markers: RangeSet<GutterMarker>;
-      constructor(view: EditorView) {
-        this.markers = this.build(view);
-      }
-      update(update: ViewUpdate) {
-        // NOT on selectionSet. Nothing build() reads depends on where the
-        // cursor is (it looks at the doc, the viewport and the fold state),
-        // and rebuilding on selection would re-run foldable() over every visible
-        // line on every arrow-key press, and foldable() walks the syntax tree:
-        // work proportional to the screenful, on a keypress that changed nothing
-        // it depends on.
-        //
-        // Folding is picked up explicitly rather than via selection, because a
-        // fold can be applied by a command that changes neither the document
-        // nor the viewport.
-        const foldChanged = update.transactions.some(tr =>
-          tr.effects.some(e => e.is(foldEffect) || e.is(unfoldEffect)),
-        );
-        if (update.docChanged || update.viewportChanged || foldChanged) {
-          this.markers = this.build(update.view);
-        }
-      }
-      build(view: EditorView): RangeSet<GutterMarker> {
-        const builder = new RangeSetBuilder<GutterMarker>();
-        const folded = foldedRanges(view.state);
-        for (const block of view.viewportLineBlocks) {
-          const line = view.state.doc.lineAt(block.from);
-          if (LIST_LINE.test(line.text)) continue;
-          let isFolded = false;
-          folded.between(block.from, block.from, () => { isFolded = true; });
-          if (isFolded) {
-            builder.add(block.from, block.from, canUnfold);
-          } else if (foldable(view.state, block.from, block.to)) {
-            builder.add(block.from, block.from, canFold);
-          }
-        }
-        return builder.finish();
-      }
-    },
-  );
-
-  return [
-    markersPlugin,
-    gutter({
-      class: 'cm-foldGutter',
-      markers: (view) =>
-        view.plugin(markersPlugin)?.markers ?? RangeSet.empty,
-      initialSpacer: () => canFold,
-      domEventHandlers: {
-        click(view, line) {
-          // Toggle fold on the clicked line. Mirrors the stock
-          // foldGutter's click handler.
-          const folded = (() => {
-            let found: { from: number; to: number } | null = null;
-            foldedRanges(view.state).between(line.from, line.from, (from, to) => {
-              found = { from, to };
-            });
-            return found;
-          })();
-          if (folded) {
-            view.dispatch({ effects: unfoldEffect.of(folded) });
-            return true;
-          }
-          const range = foldable(view.state, line.from, line.to);
-          if (range) {
-            view.dispatch({ effects: foldEffect.of(range) });
-            return true;
-          }
-          return false;
-        },
-      },
-    }),
-  ];
-}
-
 // On Android Chrome >=126 CodeMirror drives the IME through the
 // EditContext API and feeds it the raw document text
 // (state.doc.sliceString in EditContextManager), markers included. The
@@ -904,13 +793,8 @@ const NoteEditor: Component<Props> = (props) => {
         history(),
         closeBrackets(),
         codeFolding(),
-        // Custom fold gutter. The stock `foldGutter()` would put a
-        // caret next to every list item because lang-markdown marks
-        // ListItem as foldable. Overriding the `foldNodeProp` from
-        // outside didn't reliably win against the parser's baked-in
-        // rule, so we render our own markers and skip lines that
-        // start with a list-marker glyph (-, *, +, or N.).
-        listAwareFoldGutter(),
+        // Fold carets on headings and code fences only (lib/foldGutter).
+        foldCaretGutter(),
         // Paste handler: when clipboard text is a URL and the user has a
         // selection, wrap the selection in markdown link syntax.
         EditorView.domEventHandlers({
