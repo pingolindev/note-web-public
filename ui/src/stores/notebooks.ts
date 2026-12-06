@@ -25,6 +25,7 @@
 
 import { createSignal } from 'solid-js';
 import { apiRequest } from '../lib/apiClient';
+import { awaitingParentRefusal } from '../lib/family';
 import { ASK_AGAIN_AFTER_MS, askTwice } from '../lib/askTwice';
 import {
   encryptNote, decryptNote, isCryptoReady,
@@ -61,6 +62,14 @@ export interface Notebook {
 /** Recipient who has standing access to every note in a given notebook.
  *  Stored in the owner's encrypted metadata so we can auto-share new
  *  notes added to the notebook without re-prompting for their email. */
+/** notebooksStore.openListOf: the list a row says, not adopted. */
+export interface OpenedList {
+  notebooks: { id: string; name: string }[];
+  labelColors: Record<string, string>;
+  editorModes: Record<string, string>;
+  notebookShares: Record<string, NotebookShareRecipient[]>;
+}
+
 export interface NotebookShareRecipient {
   email: string;
   permission: 'edit' | 'view';
@@ -152,6 +161,9 @@ let lockedListRow: { id: string; version: number; sealed: Sealed } | null = null
 /** The list on the server opened only with a key recovered from before a
  *  reset: it is to be written again under this identity's. */
 let listOpenedWithRecoveredKey = false;
+/** The list's sealed form on the server, as this page last read or wrote it while it was this
+ *  identity's: lib/vaultRekey asks which vault key it is under (post-quantum). */
+let serverListSealed: { ciphertext: string; nonce: string } | null = null;
 
 /**
  * The list from a server row: with this identity's key, else with one
@@ -229,6 +241,7 @@ let setAsideDone = false;
  */
 function holdLockedList(row: { id: string; version: number; encrypted_content: string; content_nonce: string }) {
   lockedListRow = { id: row.id, version: row.version, sealed: { ciphertext: row.encrypted_content, nonce: row.content_nonce } };
+  serverListSealed = null;
   // The base in memory as well as the one kept: the merge reads `lastServerMeta`.
   lastServerMeta = null;
   dropBase();
@@ -649,6 +662,7 @@ onTabAccountChange((id) => {
   lastServerMeta = null;
   lockedListRow = null;
   listOpenedWithRecoveredKey = false;
+  serverListSealed = null;
   notebookItemOwners.clear();
   pulledThisSession = false;
   fullyPulledThisSession = false;
@@ -949,6 +963,7 @@ async function writeBlob(meta: UserMetadata): Promise<WriteOutcome> {
       saveBase();
       releaseHeld(meta);
       landed(meta);
+      serverListSealed = { ciphertext: encrypted.ciphertext, nonce: encrypted.nonce };
       confirmed(meta, asked);
       return 'ok';
     }
@@ -976,6 +991,7 @@ async function writeBlob(meta: UserMetadata): Promise<WriteOutcome> {
     saveBase();
     releaseHeld(meta);
     landed(meta);
+    serverListSealed = { ciphertext: encrypted.ciphertext, nonce: encrypted.nonce };
     confirmed(meta, asked);
     return 'ok';
   }
@@ -1001,6 +1017,7 @@ function decodeMetaRow(row: RawMetaRow): ServerMetaRow | 'locked' {
     return 'locked';
   }
   if (opened.recovered) listOpenedWithRecoveredKey = true;
+  serverListSealed = opened.recovered ? null : { ciphertext: row.encrypted_content, nonce: row.content_nonce };
   return { id: row.id, version: row.version, meta: opened.meta };
 }
 
@@ -1321,6 +1338,41 @@ export const notebooksStore = {
   },
 
   /** Load metadata from synced notes (called after sync) */
+  /**
+   * The notebook list as the newest list row among `rows` says it, opened and
+   * not adopted: nothing in this store changes and nothing is written. Not
+   * `loadFromSyncedItems`, which can write the list again. For "Save my notes"
+   * on the waiting screen (notesStore.readOwnNotes). Null when there is no
+   * list, or none opens here.
+   */
+  openListOf(rows: { item_type: number; encrypted_content: string; content_nonce: string; deleted: boolean; updated_at?: string }[]): OpenedList | null {
+    // The newest, picked as loadFromSyncedItems picks it.
+    let newest: (typeof rows)[number] | undefined;
+    for (const r of rows) {
+      if (r.item_type !== ITEM_TYPE_METADATA || r.deleted) continue;
+      if (!newest) { newest = r; continue; }
+      const a = r.updated_at, b = newest.updated_at;
+      if (a === undefined || b === undefined || a >= b) newest = r;
+    }
+    const opened = newest ? openList(newest) : null;
+    if (!opened) return null;
+    try {
+      const meta = opened.meta;
+      const notebookShares: Record<string, NotebookShareRecipient[]> = {};
+      for (const [id, people] of Object.entries(meta.notebookShares ?? {})) {
+        if (Array.isArray(people)) notebookShares[id] = people;
+      }
+      return {
+        notebooks: Array.isArray(meta.notebooks) ? meta.notebooks.map(nb => ({ id: nb.id, name: nb.name })) : [],
+        labelColors: meta.labelColors && typeof meta.labelColors === 'object' ? meta.labelColors : {},
+        editorModes: sanitizeOverrides(meta.editorModes),
+        notebookShares,
+      };
+    } catch {
+      return null;
+    }
+  },
+
   loadFromSyncedItems(items: { id: string; item_type: number; encrypted_content: string; content_nonce: string; version: number; deleted: boolean; updated_at?: string; wrapped_content_key?: string | null; wrapped_content_key_nonce?: string | null; user_id?: string | null }[]) {
     // Last match, not the first. There is supposed to be exactly one
     // item_type=10 row, but where there is more than one, `find` takes
@@ -1383,6 +1435,7 @@ export const notebooksStore = {
     }
     lockedListRow = null;
     if (opened.recovered) listOpenedWithRecoveredKey = true;
+    serverListSealed = opened.recovered ? null : { ciphertext: metaItem.encrypted_content, nonce: metaItem.content_nonce };
 
     try {
       const meta: UserMetadata = opened.meta;
@@ -1473,6 +1526,7 @@ export const notebooksStore = {
     unconfirmed = null;
     setAsideDone = false;
     listOpenedWithRecoveredKey = false;
+    serverListSealed = null;
     notebookItemOwners.clear();
   },
 
@@ -1555,8 +1609,9 @@ export const notebooksStore = {
         return 'exists';
       }
       // 403: another account's id. Marked the same way, or the backfill would
-      // POST it again after every full pull, forever.
-      if (res.status === 403) {
+      // POST it again after every full pull, forever. Not a refusal until a
+      // parent approves: that one is tried again later, like any failure.
+      if (res.status === 403 && !awaitingParentRefusal(res)) {
         knownNotebookItems.set(id, 0);
         return 'not-ours';
       }
@@ -1867,6 +1922,22 @@ export const notebooksStore = {
    *  ([lockedListRow])? Did it open only with a recovered key? */
   listAfterReset(): { locked: boolean; openedWithRecoveredKey: boolean } {
     return { locked: lockedListRow !== null, openedWithRecoveredKey: listOpenedWithRecoveredKey };
+  },
+
+  /** The list's sealed form on the server as this page last read or wrote it, while it is this
+   *  identity's (not locked, not opened only with a recovered key: the reset path writes those).
+   *  lib/vaultRekey asks which vault key it is under. */
+  listSealedOnServer(): { ciphertext: string; nonce: string } | null {
+    return lockedListRow || listOpenedWithRecoveredKey ? null : serverListSealed;
+  },
+
+  /** Write the list again, whole, as held (post-quantum, lib/vaultRekey): it goes under the vault
+   *  key new writes use. True when the write landed. */
+  async rewriteListWhole(): Promise<boolean> {
+    if (lockedListRow || listOpenedWithRecoveredKey || !metadataItemId) return false;
+    const before = metadataVersion;
+    await persistToServer();
+    return metadataVersion > before;
   },
 
   /**

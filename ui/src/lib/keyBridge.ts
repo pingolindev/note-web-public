@@ -35,6 +35,8 @@ export interface KeyBridgeMarker {
   version: 1;
   /** The device holds the account's real Ed25519 seed and will sign. */
   signing: boolean;
+  /** The shell opens a share's seal that stands alone (op `openShareSeal`; seals alone). */
+  sealsAlone: boolean;
 }
 
 type BridgeWindow = {
@@ -53,9 +55,9 @@ function bridgeWindow(): BridgeWindow | null {
  * local-key mode: a browser, the Android shell, or an older iOS build.
  */
 export function bridgeMarker(): KeyBridgeMarker | null {
-  const m = bridgeWindow()?.__pingolinKeyBridge as { version?: unknown; signing?: unknown } | undefined;
+  const m = bridgeWindow()?.__pingolinKeyBridge as { version?: unknown; signing?: unknown; sealsAlone?: unknown } | undefined;
   if (!m || typeof m !== 'object' || m.version !== 1) return null;
-  return { version: 1, signing: m.signing === true };
+  return { version: 1, signing: m.signing === true, sealsAlone: m.sealsAlone === true };
 }
 
 /** True inside the iOS shell that keeps the private keys native. */

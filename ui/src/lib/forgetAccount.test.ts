@@ -121,8 +121,9 @@ function page(hash: string, hostname = DEV) {
   };
 }
 
+// v1's vectors carry no ML-DSA half: these cases run with no ML-DSA key (the cases with a half have one).
 const run = (p: ReturnType<typeof page>) =>
-  forget.runForgetAccount(p, { nowSecs: () => v.verify_at, keysByHost: { [DEV]: v.public_keys_hex } });
+  forget.runForgetAccount(p, { nowSecs: () => v.verify_at, keysByHost: { [DEV]: v.public_keys_hex }, mldsaKeysByHost: {} });
 
 describe('forgetAccountData', () => {
   it("deletes the erased account's data, and nobody else's", async () => {
@@ -304,5 +305,52 @@ describe('the entry point', () => {
     expect(src).toContain("if (!forgetting) void NotesView.preload();");
     expect(src).toContain("if (!forgetting) void registerOfflineShell();");
     expect(src).toMatch(/if \(forgetting\) \{\n\s+void import\('\.\/lib\/forgetAccount'\)/);
+  });
+});
+describe("the route, with the receipt signature's ML-DSA half", () => {
+  const M = JSON.parse(readFileSync(join(__dirname, 'testdata', 'erasure_receipt_mldsa_v1.json'), 'utf8')) as {
+    public_key_hex: string; other_public_key_hex: string; receipt: string; verify_at: number; half: string;
+  };
+  const runWith = (p: ReturnType<typeof page>, mldsa: readonly string[]) =>
+    forget.runForgetAccount(p, { nowSecs: () => M.verify_at, keysByHost: { [DEV]: v.public_keys_hex }, mldsaKeysByHost: { [DEV]: mldsa } });
+  const spoilt = (half: string) => (half[0] === 'A' ? 'B' : 'A') + half.slice(1);
+
+  it('a receipt with its half, where the host has ML-DSA keys: deleted, then the portal', async () => {
+    seedBrowser();
+    const p = page(`#r=${M.receipt}&m=${M.half}`);
+    await runWith(p, [M.public_key_hex]);
+    expect(local.getItem(`pingolin_note_metadata.${SUB}`)).toBeNull();
+    expect(p.calls).toEqual(['strip', 'replace https://account.pingolindev.com/login']);
+  });
+
+  it.each([
+    ['without its half', () => `#r=${M.receipt}`, () => [M.public_key_hex]],
+    ['with a spoilt half', () => `#r=${M.receipt}&m=${spoilt(M.half)}`, () => [M.public_key_hex]],
+    ['with a half under a key in no list', () => `#r=${M.receipt}&m=${M.half}`, () => [M.other_public_key_hex]],
+  ])('%s, where the host has ML-DSA keys: nothing deleted, and on to the portal', async (_label, hash, mldsa) => {
+    seedBrowser();
+    const before = keys();
+    const p = page(hash());
+    await runWith(p, mldsa());
+    expect(keys()).toEqual(before);
+    expect(p.calls).toEqual(['strip', 'replace https://account.pingolindev.com/login']);
+  });
+
+  it('a route from before reads the receipt beside a half; with no ML-DSA keys the half is not asked for', async () => {
+    expect(forget.receiptFromFragment(`#r=${M.receipt}&m=${M.half}`)).toBe(M.receipt);
+    expect(forget.halfFromFragment(`#r=${M.receipt}&m=${M.half}`)).toBe(M.half);
+    expect(forget.halfFromFragment(`#r=${M.receipt}`)).toBeNull();
+    seedBrowser();
+    const p = page(`#r=${M.receipt}&m=${spoilt(M.half)}`);
+    await runWith(p, []);
+    expect(local.getItem(`pingolin_note_metadata.${SUB}`)).toBeNull();
+  });
+
+  it("ships dev's ML-DSA key (the seed script's), and none for prod", async () => {
+    expect(forget.RECEIPT_MLDSA_KEYS_HEX['note.pingolin.com']).toEqual([]);
+    const dev = forget.RECEIPT_MLDSA_KEYS_HEX['note.pingolindev.com'];
+    expect(dev.map((k) => k.length)).toEqual([3904]);
+    const { createHash } = await import('node:crypto');
+    expect(createHash('sha256').update(Buffer.from(dev[0], 'hex')).digest('hex')).toBe('c676d7e234a5591a5de94c958d371bd5ae5fc388ab132cbdc2925ffc399c5842');
   });
 });

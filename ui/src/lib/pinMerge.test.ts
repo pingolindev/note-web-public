@@ -262,3 +262,18 @@ describe('the people-list view of a conflict', () => {
     expect(classifyRecipientKey(conflictPin(1, 1), dir as never)).toBe('changed');
   });
 });
+
+describe("a contact's X-Wing key across two records", () => {
+  let fold: typeof import('./pinMerge');
+  beforeEach(async () => { fold = await import('./pinMerge'); });
+  const [m1, m2, k1, k2] = ['11'.repeat(1952), '22'.repeat(1952), '33'.repeat(1216), '44'.repeat(1216)];
+  const one = (...records: object[]) => fold.foldPins(records.map((r) => ({ [BOB]: { ...pin('a', 'b', 10, 20), ...r } }))).pins[BOB];
+  it('is kept from either record with its ML-DSA key, and dropped when they disagree or it has none', () => {
+    expect(one({ mldsaPubkeyHex: m1, kemPubkeyHex: k1 }, { mldsaPubkeyHex: m1 }).kemPubkeyHex).toBe(k1);
+    expect(one({ mldsaPubkeyHex: m1 }, { mldsaPubkeyHex: m1, kemPubkeyHex: k1 }).kemPubkeyHex).toBe(k1);
+    expect(one({ mldsaPubkeyHex: m1, kemPubkeyHex: k1 }, { mldsaPubkeyHex: m1, kemPubkeyHex: k2 }).kemPubkeyHex).toBeUndefined();
+    expect(one({ mldsaPubkeyHex: m1, kemPubkeyHex: k1 }, { mldsaPubkeyHex: m2, kemPubkeyHex: k1 }).kemPubkeyHex).toBeUndefined();
+    expect(one({ kemPubkeyHex: k1 }).kemPubkeyHex, 'no ML-DSA key beside it').toBeUndefined();
+    expect(one({ mldsaPubkeyHex: m1, kemPubkeyHex: '33'.repeat(1215) }).kemPubkeyHex, 'malformed').toBeUndefined();
+  });
+});

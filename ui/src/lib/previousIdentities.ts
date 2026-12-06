@@ -34,6 +34,7 @@ import {
   addPreviousVaultKeys,
   deriveAppKey,
   decryptWithKey,
+  earlierVaultKeysV2,
   getPreviousVaultKeys,
   getSharingPrivateKey,
   setPreviousIdentityKeys,
@@ -48,11 +49,15 @@ interface PreviousIdentityResponse {
   identities?: Array<{
     key_version: number;
     app_sealed_private_key?: { nonce: string; ciphertext: string };
+    /** The identity's post-quantum root, sealed under a key from this account's
+     *  root: its vault key v2. */
+    app_sealed_pq_root?: { nonce: string; ciphertext: string };
   }>;
 }
 
-/** What one fetch opened: vault keys from the iOS shell, or private keys opened here. */
-type Opened = { vault: Uint8Array[] } | { priv: Uint8Array[] };
+/** What one fetch opened: vault keys from the iOS shell; or private keys opened
+ *  here (vault keys v1) and the vault keys v2 of the roots opened here. */
+type Opened = { vault: Uint8Array[] } | { priv: Uint8Array[]; v2: Uint8Array[] };
 
 /**
  * Bumped by resetPreviousIdentities(). A fetch or a shell read still out when
@@ -155,7 +160,11 @@ async function openRecovered(authApiUrl: string, signal?: AbortSignal): Promise<
       // nothing, so skipping it is right and saying so would be noise.
     }
   }
-  return { priv: privateKeys };
+  // Each identity's root as well, sealed under a key from this account's root,
+  // never under `wrap` (an X25519 key's): what that identity wrote under vault
+  // key v2, which its private key above cannot open.
+  const v2 = earlierVaultKeysV2(rows.flatMap((row) => (row.app_sealed_pq_root ? [row.app_sealed_pq_root] : [])));
+  return { priv: privateKeys, v2 };
 }
 
 /**
@@ -192,9 +201,11 @@ async function load(authApiUrl: string): Promise<number | null> {
     setPreviousVaultKeys(opened.vault);
     return opened.vault.length;
   }
-  if (opened.priv.length === 0) return 0;
+  if (opened.priv.length === 0 && opened.v2.length === 0) return 0;
   setPreviousIdentityKeys(opened.priv);
-  return opened.priv.length;
+  // Keys this load opened, as the shell's answer and a re-check count keys: a
+  // v2 opened since is growth, and makes the next sync pull everything once.
+  return opened.priv.length + addPreviousVaultKeys(opened.v2);
 }
 
 /**
@@ -230,7 +241,7 @@ export async function ensurePreviousIdentities(authApiUrl: string): Promise<numb
         return 0;
       }
       if (count > 0) {
-        console.info(`[crypto] ${count} recovered pre-reset identity(ies) available`);
+        console.info(`[crypto] ${count} key(s) from before a password reset available`);
       }
       return count;
     });
@@ -260,10 +271,10 @@ export async function recheckPreviousIdentities(authApiUrl: string): Promise<num
   answered = true;
   const added = 'vault' in opened
     ? addPreviousVaultKeys(opened.vault)
-    : addPreviousIdentityKeys(opened.priv);
+    : addPreviousIdentityKeys(opened.priv) + addPreviousVaultKeys(opened.v2);
   if (added > 0) {
     pending = Promise.resolve(getPreviousVaultKeys().length);
-    console.info(`[crypto] ${added} more pre-reset identity(ies) opened on a re-check`);
+    console.info(`[crypto] ${added} more key(s) from before a password reset opened on a re-check`);
   }
   return added;
 }

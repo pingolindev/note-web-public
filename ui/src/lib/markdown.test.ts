@@ -422,3 +422,31 @@ describe('horizontal rule', () => {
     expect(renderMarkdown('---')).toBe('<hr>');
   });
 });
+
+describe('images (lib/inlineImages)', () => {
+  const ID = '3f6c0b2a-1d4e-4c8b-9a7f-2e5d6c8b1a04';
+
+  it("leaves the note's own image in its text off the card", () => {
+    const html = renderMarkdown(`Before\n![photo.jpg](attachment:${ID})\nAfter`);
+    expect(html).toContain('Before');
+    expect(html).toContain('After');
+    expect(html).not.toContain('photo.jpg');
+    expect(html).not.toContain('attachment:');
+    expect(html).not.toContain('!');
+  });
+
+  it("shows an image from a URL as its name only: never fetched, never a link", () => {
+    const html = renderMarkdown('See ![a chart](https://example.com/x.png) here');
+    expect(html).toContain('a chart');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<a');
+    expect(html).not.toContain('example.com');
+    expect(html).not.toContain('!');
+  });
+
+  it('keeps a reference inside a code block as text', () => {
+    const html = renderMarkdown(`\`\`\`\n![photo.jpg](attachment:${ID})\n\`\`\``);
+    expect(html).toContain(`attachment:${ID}`);
+  });
+});
+

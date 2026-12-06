@@ -115,6 +115,9 @@ export interface EditorHandle {
   cycleHeading: () => void;
   /** Put a `---` thematic break on its own line below the caret. */
   insertDivider: () => void;
+  /** An empty two-column table on lines of its own, the caret in its first
+   *  header cell (lib/tablePaste). */
+  insertTable: () => void;
   /** Indent (1) or outdent (-1) the selected lines, as Tab / Shift-Tab do. */
   indent: (dir: 1 | -1) => void;
   /** Put the caret in the editor (a new note opens ready to type in). */
@@ -127,6 +130,11 @@ export interface EditorHandle {
    *  normal change, so onChange fires and, on a collab note, the edit
    *  propagates through the Yjs binding like any keystroke. */
   setContent: (text: string) => void;
+  /** Put one of the note's images in its text, on its own line below the
+   *  caret (lib/inlineImages). */
+  insertImage: (id: string, name: string) => void;
+  /** Take an attachment's images out of the text (the file was deleted). */
+  removeImage: (id: string) => void;
 }
 
 export type ActiveEditorStyles = ActiveInlineStyles & ActiveLinePrefixStyles & {
@@ -150,6 +158,10 @@ interface Props {
   yText?: import('yjs').Text;
   /** y-protocols/awareness instance for presence. Optional. */
   awareness?: any;
+  /** The note's images the text shows, by attachment id (lib/inlineImageField). */
+  inlineImages?: Record<string, InlineImageSource>;
+  /** An image in the text was tapped. */
+  onOpenImage?: (id: string) => void;
 }
 
 
@@ -158,9 +170,10 @@ interface Props {
 // tested, see the note at the top of that file.
 import {
   MathWidget, blockScanCache, blockScanOf, buildDecorations, atomicRangesOf, visibleCharsBetween, caretSnapAnchor,
-  revealLineExtension, revealLineOf,
+  revealLineExtension, revealLineOf, revealSelectedLinesFacet, sameSelectedLines,
 } from '../lib/markdownDecorations';
 import { selectionTheme } from '../lib/editorSelectionTheme';
+import { lineStartDrag } from '../lib/lineStartDrag';
 import { toggleInlineMarker, activeInlineStyles, pendingExitField, pendingExitEffect, type ActiveInlineStyles } from '../lib/inlineToggle';
 import { touchesMarkdownLink } from '../lib/blockToolbar';
 import {
@@ -173,6 +186,11 @@ import {
   type LinePrefixKind,
 } from '../lib/linePrefix';
 import { typedMarkerField } from '../lib/typedMarker';
+import { inlineImageExtension, inlineImageOpen, setInlineImageSources, type InlineImageSource } from '../lib/inlineImageField';
+import { tableEnterSpec, tableTabNext, tableTabPrev } from '../lib/tableEditing';
+import { atDrawnTableEdge, tableExtension } from '../lib/tableField';
+import { EMPTY_TABLE, insertTableSpec, tableFromPaste } from '../lib/tablePaste';
+import { INLINE_IMAGE_LINE, inlineImageRef } from '../lib/inlineImages';
 import { closingFenceDedupSpec } from '../lib/fenceDedup';
 import { previewBackspaceSpec, imeVisibleRemapSpec, misplacedInsertSpec, bulletFlipGuardSpec, newlineSplitGuardSpec, onlyHiddenBetween } from '../lib/previewBackspace';
 import { createValueSync } from '../lib/editorValueSync';
@@ -230,31 +248,6 @@ function activeEditorStyles(state: EditorState): ActiveEditorStyles {
   };
 }
 
-// --- Table helpers ---
-// A pipe-table row is a line that starts and ends with `|` once trimmed.
-// We don't try to validate the separator row: Tab/Enter just navigate
-// between `|` boundaries on whatever the user typed.
-function isTableRow(text: string): boolean {
-  const trimmed = text.trim();
-  return trimmed.length >= 2 && trimmed.startsWith('|') && trimmed.endsWith('|');
-}
-
-/** Index positions of `|` characters in a row. */
-function pipePositions(text: string): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < text.length; i++) if (text[i] === '|') out.push(i);
-  return out;
-}
-
-/** Build a blank row that matches `templateRow`'s column count, with a
- *  single space inside each cell so the cursor has somewhere to land. */
-function blankRowFor(templateRow: string): string {
-  const pipes = pipePositions(templateRow);
-  const cells = pipes.length - 1;
-  if (cells <= 0) return '|  |';
-  return '|' + ' '.repeat(2).repeat(0) + Array(cells).fill('  ').join('|') + '|';
-}
-
 // --- Commands ---
 
 /** Toggle the `[ ]`/`[x]` on the current line. If the line isn't already
@@ -283,64 +276,6 @@ function toggleCheckbox(view: EditorView): boolean {
     changes: { from: line.from + indent.length, to: line.from + indent.length, insert: '- [ ] ' },
     selection: { anchor: head + 6 },
   });
-  return true;
-}
-
-/** Tab in a table row jumps to the start of the next cell. At the last
- *  cell of the last row, inserts a new row and parks the cursor in its
- *  first cell. Returns false outside table context so Tab falls through
- *  to the indent (runIndent). */
-function tableTabNext(view: EditorView): boolean {
-  const { head } = view.state.selection.main;
-  const line = view.state.doc.lineAt(head);
-  if (!isTableRow(line.text)) return false;
-  const pipes = pipePositions(line.text);
-  const offset = head - line.from;
-  const next = pipes.find(p => p > offset);
-  if (next !== undefined && next !== pipes[pipes.length - 1]) {
-    // Land just inside the next cell (after `| `). If no space follows,
-    // land right after the pipe.
-    const after = line.text[next + 1] === ' ' ? next + 2 : next + 1;
-    view.dispatch({ selection: { anchor: line.from + after } });
-    return true;
-  }
-  // At/past the last pipe: move to next row's first cell, creating a
-  // new row if there isn't one.
-  if (line.number < view.state.doc.lines) {
-    const nextLine = view.state.doc.line(line.number + 1);
-    if (isTableRow(nextLine.text)) {
-      const nextPipes = pipePositions(nextLine.text);
-      const after = nextLine.text[nextPipes[0] + 1] === ' ' ? nextPipes[0] + 2 : nextPipes[0] + 1;
-      view.dispatch({ selection: { anchor: nextLine.from + after } });
-      return true;
-    }
-  }
-  const blank = blankRowFor(line.text);
-  view.dispatch({
-    changes: { from: line.to, insert: '\n' + blank },
-    selection: { anchor: line.to + 1 + (blank.indexOf('|') + (blank[1] === ' ' ? 2 : 1)) },
-  });
-  return true;
-}
-
-/** Shift-Tab in a table row jumps to the start of the previous cell. */
-function tableTabPrev(view: EditorView): boolean {
-  const { head } = view.state.selection.main;
-  const line = view.state.doc.lineAt(head);
-  if (!isTableRow(line.text)) return false;
-  const pipes = pipePositions(line.text);
-  const offset = head - line.from;
-  // Find the pipe that immediately precedes the cursor's cell, since we want
-  // the one *before* that.
-  let curIdx = -1;
-  for (let i = 0; i < pipes.length; i++) {
-    if (pipes[i] >= offset) break;
-    curIdx = i;
-  }
-  if (curIdx <= 0) return true; // already in first cell: swallow Tab
-  const target = pipes[curIdx - 1];
-  const after = line.text[target + 1] === ' ' ? target + 2 : target + 1;
-  view.dispatch({ selection: { anchor: line.from + after } });
   return true;
 }
 
@@ -538,12 +473,14 @@ const livePreviewPlugin = ViewPlugin.fromClass(
         this.rebuild(update.view);
         return;
       }
-      // A selection change only matters when it changes the line hybrid mode
-      // reveals (nextRevealLine), which a focus change does too. Nothing else
-      // here depends on where within that line the cursor sits. Rebuilding on
-      // every move along a line (every left/right arrow, every character
-      // typed) would redo the whole decoration set for no visible change.
-      if (revealLineOf(update.startState) !== revealLineOf(update.state)) {
+      // A selection change only matters when it changes the lines hybrid mode
+      // reveals (nextRevealLine, selectedLinesOf), which a focus change does
+      // too. Nothing else here depends on where within a line the cursor sits.
+      // Rebuilding on every move along a line (every left/right arrow, every
+      // character typed) would redo the whole decoration set for no visible
+      // change.
+      if (revealLineOf(update.startState) !== revealLineOf(update.state)
+        || !sameSelectedLines(update.startState, update.state)) {
         this.rebuild(update.view);
       }
     }
@@ -795,11 +732,21 @@ const NoteEditor: Component<Props> = (props) => {
         codeFolding(),
         // Fold carets on headings and code fences only (lib/foldGutter).
         foldCaretGutter(),
-        // Paste handler: when clipboard text is a URL and the user has a
-        // selection, wrap the selection in markdown link syntax.
+        // Paste handler: a range of spreadsheet cells becomes a pipe table
+        // (lib/tablePaste; not inside a code block); a URL pasted over a
+        // selection wraps it in markdown link syntax.
         EditorView.domEventHandlers({
           paste(e, view) {
             const clip = e.clipboardData?.getData('text/plain') ?? '';
+            const table = tableFromPaste(clip, e.clipboardData?.getData('text/html') ?? '');
+            if (table && !blockScanOf(view.state.doc).codeBlockLines.has(view.state.doc.lineAt(view.state.selection.main.from).number)) {
+              e.preventDefault();
+              // Excel puts a picture of the range beside the text: the note
+              // window would add it as an attachment too.
+              e.stopPropagation();
+              view.dispatch(insertTableSpec(view.state, table, { replace: true, caret: 'after' }));
+              return true;
+            }
             const trimmed = clip.trim();
             if (!trimmed) return false;
             if (!/^https?:\/\/\S+$/i.test(trimmed)) return false;
@@ -841,15 +788,12 @@ const NoteEditor: Component<Props> = (props) => {
               const line = view.state.doc.lineAt(head);
               const offset = head - line.from;
 
-              // Table row Enter: append a new row with the same column
-              // count and park the cursor in the first cell.
-              if (head === line.to && isTableRow(line.text)) {
-                const blank = blankRowFor(line.text);
-                const insertAt = line.to;
-                view.dispatch({
-                  changes: { from: insertAt, insert: '\n' + blank },
-                  selection: { anchor: insertAt + 1 + (blank[1] === ' ' ? 2 : 1) },
-                });
+              // Enter at a table row's end (lib/tableEditing): a new table's
+              // delimiter row, an empty row, or the table's end.
+              // At a drawn table's edge in Preview, Enter adds a line, not a row.
+              const tableEnter = atDrawnTableEdge(view.state, mode, head) ? null : tableEnterSpec(view.state);
+              if (tableEnter) {
+                view.dispatch(tableEnter);
                 return true;
               }
 
@@ -997,7 +941,18 @@ const NoteEditor: Component<Props> = (props) => {
         // CodeMirror forbids block decorations from plugin facets.
         // Which line hybrid mode shows raw: the caret's, while focused.
         revealLineExtension,
+        // And a selection's lines, phones included: a line shown as text keeps
+        // the text a selection's handles hold on to (asShownText).
+        revealSelectedLinesFacet.of(true),
+        // A drag from the start of a drawn line onto other lines takes in its
+        // hidden marker (lib/lineStartDrag).
+        lineStartDrag(s => s.field(editorModeField)),
         mathBlockDecorationsField,
+        // The note's own images in its text: block widgets too.
+        inlineImageExtension(s => s.field(editorModeField)),
+        // Pipe tables drawn as tables, as on the cards (lib/tableField).
+        tableExtension(s => s.field(editorModeField)),
+        inlineImageOpen.of((id) => props.onOpenImage?.(id)),
         livePreviewPlugin,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -1016,7 +971,22 @@ const NoteEditor: Component<Props> = (props) => {
         // typed. CM's cursor comes from coordsAtPos, which resolves marker
         // boundaries correctly. (Obsidian mobile ships this same setup.)
         drawSelection(),
-        EditorView.contentAttributes.of({ spellcheck: 'true' }),
+        // CodeMirror marks its content autocapitalize="off" (and spellcheck
+        // "false"), which tells a phone keyboard never to start a sentence or a
+        // line with a capital, though a new line's first letter should be a
+        // capital by default. With "sentences" the
+        // keyboard's shift is on at the start of a note, of a line, of a
+        // numbered item and after . ? !, and the person can still turn it off.
+        // Without it Samsung Keyboard starts everything in lowercase.
+        // Not on a bullet, checkbox, quote or heading line: there the keyboard
+        // reads the marker and CodeMirror's cursor buffers (<img
+        // class="cm-widgetBuffer">) before the caret, not a line start.
+        // It marks the content autocorrect="off" too. Keyboards that honor it
+        // (Pingolin Keyboard since 0.2.3, AOSP-based ones, iOS) then never
+        // correct a word in a note, and on Android and Mac CodeMirror turns a
+        // double-space period back into a space. Notes get
+        // autocorrect.
+        EditorView.contentAttributes.of({ spellcheck: 'true', autocapitalize: 'sentences', autocorrect: 'on' }),
         EditorView.theme({
           '&': { flex: '1', fontSize: '16px', fontFamily: 'inherit' },
           '.cm-content': { padding: '8px 0', minHeight: '120px', caretColor: 'var(--accent-color)' },
@@ -1037,6 +1007,8 @@ const NoteEditor: Component<Props> = (props) => {
     });
 
     view = new EditorView({ state, parent: containerRef });
+    // The note's images in its text: what the note window holds of them.
+    view.dispatch({ effects: setInlineImageSources.of(props.inlineImages ?? {}) });
     // The listener above reports changes, and a new editor has had none. Its
     // toolbar would go on showing the last editor's state, as the composer's
     // does after a Discard, and a note opening on a heading would show none.
@@ -1142,6 +1114,47 @@ const NoteEditor: Component<Props> = (props) => {
          * decorates the caret's line: it opens a new one below and leaves the
          * caret past the rule, ready to keep typing.
          */
+        insertImage(id: string, name: string) {
+          if (!view) return;
+          settleComposition();
+          const ref = inlineImageRef(id, name);
+          const { head } = view.state.selection.main;
+          const line = view.state.doc.lineAt(head);
+          const onBlankLine = line.text.trim() === '';
+          const insert = onBlankLine ? `${ref}\n` : `\n${ref}\n`;
+          const at = onBlankLine ? line.from : line.to;
+          view.dispatch({
+            changes: { from: at, to: onBlankLine ? line.to : at, insert },
+            selection: { anchor: at + insert.length },
+          });
+          view.focus();
+        },
+        removeImage(id: string) {
+          if (!view) return;
+          const doc = view.state.doc;
+          const want = id.toLowerCase();
+          // Each line with its break (the last one with the break before
+          // it), merged where they touch: one change, nothing overlapping.
+          const ranges: { from: number; to: number }[] = [];
+          for (let i = 1; i <= doc.lines; i++) {
+            const line = doc.line(i);
+            const m = INLINE_IMAGE_LINE.exec(line.text);
+            if (!m || m[2].toLowerCase() !== want) continue;
+            const range = line.to < doc.length
+              ? { from: line.from, to: line.to + 1 }
+              : { from: Math.max(0, line.from - 1), to: line.to };
+            const last = ranges[ranges.length - 1];
+            if (last && range.from <= last.to) last.to = Math.max(last.to, range.to);
+            else ranges.push(range);
+          }
+          if (ranges.length) view.dispatch({ changes: ranges });
+        },
+        insertTable() {
+          if (!view) return;
+          settleComposition();
+          view.dispatch(insertTableSpec(view.state, EMPTY_TABLE, { replace: false, caret: 'header' }));
+          view.focus();
+        },
         insertDivider() {
           if (!view) return;
           const { head } = view.state.selection.main;
@@ -1242,6 +1255,11 @@ const NoteEditor: Component<Props> = (props) => {
     defer: (fn) => queueMicrotask(fn),
   });
   createEffect(() => valueSync.changed(props.value));
+  // The images the text shows, as the note window gets them.
+  createEffect(() => {
+    const sources = props.inlineImages ?? {};
+    view?.dispatch({ effects: setInlineImageSources.of(sources) });
+  });
 
   // Sync editor mode setting
   createEffect(() => {

@@ -40,7 +40,11 @@ vi.mock('../lib/crypto', () => ({
   computeSafetyNumber: vi.fn(),
 }));
 const openSealedKeys = vi.fn();
-vi.mock('../lib/keyOps', () => ({ openSealedKeys: (...a: unknown[]) => openSealedKeys(...a) }));
+vi.mock('../lib/keyOps', () => ({
+  openSealedKeys: (...a: unknown[]) => openSealedKeys(...a),
+  canOpenShareSealsAlone: () => false,
+  openShareSeal: async () => null,
+}));
 vi.mock('./auth', () => ({ authStore: { user: () => ({ id: ME }) } }));
 vi.mock('./notes', () => ({ extrasFrom: () => ({}) }));
 

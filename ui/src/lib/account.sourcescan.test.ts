@@ -54,7 +54,6 @@ describe('the one door for requests', () => {
     const raw = uses(/(^|[^A-Za-z0-9_.])fetch\(/).filter(u => !/accountFetch\(/.test(u));
     const allowed = [
       /^lib\/account\.ts:\d+: const resp = await fetch\(input, \{ \.\.\.init, headers \}\);$/,
-      /^lib\/attachmentUpload\.ts:\d+: const uploadResp = await fetch\(uploadUrl, \{$/,
       /^lib\/attachmentUpload\.ts:\d+: resp = await fetch\(presign\.data\.url\);$/,
       /^lib\/attachmentUpload\.ts:\d+: const putResp = await fetch\(presign\.data\.url, \{$/,
     ];
@@ -64,7 +63,13 @@ describe('the one door for requests', () => {
   });
 
   it('no request channel the check does not cover', () => {
-    expect(uses(/sendBeacon\(|new EventSource\(|new XMLHttpRequest\(|\.fetchLater\(/)).toEqual([]);
+    // One XMLHttpRequest: the attachment upload's PUT to a presigned
+    // object-store URL, because fetch() cannot report upload progress
+    // (attachmentUpload.ts putWithProgress). Same standing as the presigned
+    // fetches above: another host, no cookie, no handler of ours.
+    expect(uses(/sendBeacon\(|new EventSource\(|new XMLHttpRequest\(|\.fetchLater\(/)).toEqual([
+      expect.stringMatching(/^lib\/attachmentUpload\.ts:\d+: const xhr = new XMLHttpRequest\(\);$/),
+    ]);
     expect(uses(/new WebSocket\(/)).toEqual([
       expect.stringMatching(/^lib\/collab\.ts:\d+: const ws = new WebSocket\(url\);$/),
     ]);

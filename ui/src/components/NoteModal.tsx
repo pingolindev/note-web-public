@@ -27,6 +27,19 @@ import { settingsStore, type EditorMode } from '../stores/settings';
 import { resolveMode, isPinned } from '../lib/editorModeOverrides';
 import { notebooksStore } from '../stores/notebooks';
 import AttachmentButton from './AttachmentButton';
+import AttachmentStrip, { stripMedia } from './AttachmentStrip';
+import AttachmentViewer from './AttachmentViewer';
+import PdfViewer from './PdfViewer';
+import AudioStrip from './AudioPlayer';
+import { inlineImageIds } from '../lib/inlineImages';
+import type { InlineImageSource } from '../lib/inlineImageField';
+import { isHeicType, notHereText } from '../lib/attachmentMedia';
+import { createAttachmentStore } from '../lib/attachmentStore';
+import { IMAGES_HIDDEN, isVisual } from '../lib/receivedImages';
+import { receivedImagesStore } from '../stores/receivedImages';
+import { isImage } from '../lib/attachmentMedia';
+import { coverStep, makeCover } from '../lib/noteCover';
+import { doneWithShared, readShared, skippedMessage, takeSharedFor } from '../lib/shellShared';
 import NoteToolDialog from './NoteToolDialog';
 import NotebookPicker from './NotebookPicker';
 import { confirmAction } from './ConfirmDialog';
@@ -35,7 +48,7 @@ import { remindersStore } from '../stores/reminders';
 import { formatReminder } from '../lib/reminderSchedule';
 import ChecklistNoteEditor, { type ChecklistHandle } from './ChecklistNoteEditor';
 import { dropTrailingEmptyItems, itemsToMarkdown, markdownToItems, type ChecklistItem } from '../lib/checklistItems';
-import { attachmentsResealed, filesFromClipboard, uploadFile } from '../lib/attachmentUpload';
+import { attachmentsResealed, filesFromClipboard, listNoteAttachments } from '../lib/attachmentUpload';
 import { acquireLock, peekLock, releaseLock, type LockRecord } from '../lib/editLock';
 import { authStore } from '../stores/auth';
 import { CollabSession } from '../lib/collab';
@@ -52,13 +65,16 @@ import { registerBackHandler } from '../lib/backHandlers';
  *
  * A hand-maintained mirror of this rule in index.css:
  *
- *     .note-modal.bottom-hidden .note-modal-tools { display: none; }
+ *     .note-modal.bottom-hidden .note-modal-tools,
+ *     .note-modal.bottom-hidden .attachment-strip { display: none; }
  *
- * It is one row. The colour/label controls live in dialogs and the action
- * icons on the footer's own line, so collapsing hides the tool row and nothing
- * else: the four actions, the mode button and Done stay put with the keyboard
- * up, which is where a person needs them. The save state is not in here at
- * all: it rides the title line, which never collapses.
+ * The tool row and the strip of images above the text. The colour/label
+ * controls live in dialogs and the action icons on the footer's own line, so
+ * collapsing hides those two and nothing else: the four actions, the mode
+ * button and Done stay put with the keyboard up, which is where a person needs
+ * them. The save state is not in here at all: it rides the title line, which
+ * never collapses. The strip holds no text field, so the guard below never
+ * fires for it.
  *
  * The keyboard watcher declines to collapse when focus is inside one of them,
  * because focusing a text field there raises the keyboard, and collapsing on
@@ -68,7 +84,7 @@ import { registerBackHandler } from '../lib/backHandlers';
  * follow, that failure returns. `lib/chromeCollapse.test.ts` is the binding:
  * it parses both and fails on a drift.
  */
-export const BOTTOM_HIDDEN_SECTIONS = '.note-modal-tools';
+export const BOTTOM_HIDDEN_SECTIONS = '.note-modal-tools, .attachment-strip';
 
 type Tool = null | 'colour' | 'labels' | 'attachments';
 
@@ -185,6 +201,151 @@ const NoteModal: Component<Props> = (props) => {
   // so attachments encrypt/decrypt with a shareable key. Null for legacy
   // vault-only notes / before crypto is ready → attachment UI is hidden.
   const attachmentContentKey = createMemo<Uint8Array | null>(() => resolveCollabSecret());
+
+  /** Set once the note's attachment list has been read: before that, "no
+   *  images" means "not known yet" and the cover must not be cleared. */
+  const [attachmentsListed, setAttachmentsListed] = createSignal(false);
+  /** List the note's attachments again; the card's paperclip follows. */
+  const refreshAttachments = async () => {
+    const listed = await listNoteAttachments(noteId);
+    if (!listed) return;
+    setAttachments(listed.rows);
+    // A list kept from before (offline) shows the files, and nothing is
+    // written on the strength of it: not the paperclip, not the cover.
+    if (listed.offline) return;
+    setAttachmentsListed(true);
+    notesStore.updateNote(noteId, { hasAttachments: listed.rows.length > 0 });
+  };
+  // One store for the Attachments dialog, the image strip above the text and
+  // the full-screen viewer (lib/attachmentStore.ts).
+  const attachmentStore = createAttachmentStore({
+    noteId,
+    rows: attachments,
+    contentKey: attachmentContentKey,
+    refresh: refreshAttachments,
+    // Adding a file to a note not made yet makes it first (as the tool does).
+    ensureNote: () => createNow(true),
+    // A deleted file's images leave the text (lib/inlineImages).
+    onRemoved: (id) => editorHandle?.removeImage(id),
+    // Someone else's note shows its pictures once the reader accepts them (lib/receivedImages).
+    imagesAllowed: () => receivedImagesStore.shown(props.note),
+  });
+  /** The note has pictures it may not show yet (lib/receivedImages): the strip and the dialog say so. */
+  const picturesHeld = createMemo(() => !attachmentStore.imagesAllowed()
+    && attachmentStore.items().some(a => isVisual(a.contentType)));
+  const showImages = () => receivedImagesStore.show(noteId);
+  // Files shared into the app from another app (lib/shellShared), for this new
+  // note: read from the app, then added as a pick is. Once the page has them,
+  // the app lets go of its copy.
+  const sharedBatch = takeSharedFor(noteId);
+  if (sharedBatch) {
+    onMount(() => {
+      void (async () => {
+        attachmentStore.busy(true);
+        const shared = await readShared(sharedBatch);
+        attachmentStore.busy(false);
+        if (!shared) {
+          attachmentStore.setError("Couldn't add the shared files.");
+          return;
+        }
+        doneWithShared(sharedBatch);
+        if (shared.files.length > 0) await attachmentStore.upload(shared.files);
+        const left = skippedMessage(shared.skipped);
+        if (left && !attachmentStore.error()) attachmentStore.setError(left);
+      })();
+    });
+  }
+
+  const stripItems = createMemo(() => stripMedia(attachmentStore.items()));
+  /** The viewer's place in stripItems; null while it is closed. */
+  const [viewerAt, setViewerAt] = createSignal<number | null>(null);
+  // The note's images shown in its text (lib/inlineImages): drawn there, so
+  // not in the strip too; still in the viewer, which steps through them all.
+  // (The note's type read here, not through isChecklist: that is declared below, and a memo runs at once.)
+  const inlineIds = createMemo(() => props.note.noteType === 'checklist' ? new Set<string>() : inlineImageIds(body()));
+  const stripShown = createMemo(() => stripItems().filter(a => !inlineIds().has(a.id.toLowerCase())));
+  /** What the editor draws for each image in the text. */
+  const inlineSources = createMemo(() => {
+    const out: Record<string, InlineImageSource> = {};
+    const items = attachmentStore.items();
+    for (const id of inlineIds()) {
+      const att = items.find(a => a.id.toLowerCase() === id);
+      if (!att) { out[id] = { state: 'Not found' }; continue; }
+      if (isVisual(att.contentType) && !attachmentStore.imagesAllowed()) { out[id] = { state: IMAGES_HIDDEN }; continue; }
+      // A HEIC kept as HEIC does not draw outside Safari: its name, as in the strip.
+      if (att.blobUrl && att.contentType.startsWith('image/') && !isHeicType(att.contentType)) {
+        out[id] = { url: att.blobUrl };
+        continue;
+      }
+      out[id] = {
+        state: attachmentStore.unavailable()[att.card] ? notHereText(navigator.onLine)
+          : attachmentStore.isLoading(att.card) ? 'Loading...' : '',
+      };
+    }
+    return out;
+  });
+  /** An image in the text was tapped: its viewer (or the PDF's, or a download). */
+  const openInline = (id: string) => {
+    const att = attachmentStore.items().find(a => a.id.toLowerCase() === id);
+    if (att && isVisual(att.contentType) && !attachmentStore.imagesAllowed()) return;
+    const at = stripItems().findIndex(a => a.id.toLowerCase() === id);
+    if (at >= 0) { setViewerAt(at); return; }
+    if (!att) return;
+    if (att.contentType === 'application/pdf') setPdfOpen(att.card);
+    else void attachmentStore.download(att);
+  };
+  /** The card of the PDF open in the PDF viewer; null while it is closed. */
+  const [pdfOpen, setPdfOpen] = createSignal<string | null>(null);
+
+  // The cover on the note's card follows its first image (lib/noteCover.ts):
+  // made from an image this window already holds, cleared when no image is
+  // left. Only on the owner's own note; on a shared one the owner's devices
+  // keep it. One save at a time, and the decision is taken again after each,
+  // since the images may have changed while it ran.
+  //
+  // It never races this window's typing: it waits while there is typing to
+  // save or a save under way, and saveNow waits for it (`coverSave`) before
+  // taking its base version. Nor does it write while someone else is in the
+  // note live, whose saves it would put a version behind.
+  const [coverRound, setCoverRound] = createSignal(0);
+  let coverBusy = false;
+  let coverSave: Promise<void> | null = null;
+  // What failed once in this window (an image that cannot be drawn, a save
+  // refused) is not tried again on every round.
+  const coverGaveUp = new Set<string>();
+  createEffect(on(
+    () => [stripItems(), attachmentsListed(), attachmentContentKey(), created(), coverRound(),
+      dirty(), saving(), collabPeers()] as const,
+    ([items, listed, key, exists, , typing, inFlight, peers]) => {
+      if (coverBusy || props.note.foreignOwner || !key || !exists) return;
+      if (typing || inFlight || peers > 0) return;
+      const current = untrack(() => notesStore.notes().find(n => n.id === noteId)?.cover ?? null);
+      const step = coverStep(current, listed,
+        items.filter(i => isImage(i.contentType)).map(i => ({ id: i.id, blobUrl: i.blobUrl })));
+      if (step.do === 'keep') return;
+      const attempt = step.do === 'clear' ? 'clear' : step.attachmentId;
+      if (coverGaveUp.has(attempt)) return;
+      coverBusy = true;
+      coverSave = (async () => {
+        let done = false;
+        try {
+          if (step.do === 'clear') {
+            done = await notesStore.updateNote(noteId, { cover: null });
+          } else {
+            const cover = await makeCover(step.blobUrl, step.attachmentId);
+            if (cover) done = await notesStore.updateNote(noteId, { cover });
+          }
+        } catch (e) {
+          console.warn('[note] cover update failed', e);
+        } finally {
+          if (!done) coverGaveUp.add(attempt);
+          coverBusy = false;
+          coverSave = null;
+          setCoverRound(n => n + 1);
+        }
+      })();
+    },
+  ));
 
   const isChecklist = () => props.note.noteType === 'checklist';
   const initialItems: ChecklistItem[] = isChecklist()
@@ -367,6 +528,9 @@ const NoteModal: Component<Props> = (props) => {
   };
 
   const saveNow = async () => {
+    // A cover write under way lands first, so the base version taken below is
+    // the one after it (see the cover effect).
+    if (coverSave) await coverSave;
     if (!dirty()) return;
     if (!created()) { await createNow(); return; }
     const tracked = !canHaveCollaborators();
@@ -519,27 +683,21 @@ const NoteModal: Component<Props> = (props) => {
     if (e.key === 'Escape') close();
   };
 
-  const handlePaste = async (e: ClipboardEvent) => {
+  // A pasted image or file is added to the note. Through the
+  // store, so its progress and any failure (too large, out
+  // of storage) show in the strip, not only in the console.
+  const handlePaste = (e: ClipboardEvent) => {
     const files = filesFromClipboard(e);
     if (files.length === 0) return;
     e.preventDefault();
-    const contentKey = attachmentContentKey();
-    if (!contentKey) {
-      console.warn('Paste upload skipped: no content key for note', noteId);
-      return;
-    }
-    for (const file of files) {
-      const result = await uploadFile(noteId, file, contentKey);
-      if (!result.success) {
-        console.warn('Paste upload failed:', result.error);
+    // Pasted into the text, an image goes where the caret is (lib/inlineImages).
+    const intoText = !isChecklist() && !!(e.target as Element | null)?.closest?.('.cm-content');
+    void attachmentStore.upload(files).then((added) => {
+      if (!intoText || !editorHandle) return;
+      for (const { id, file } of added) {
+        if (id && file.type.startsWith('image/')) editorHandle.insertImage(id, file.name);
       }
-    }
-    // Refresh attachments list + flip hasAttachments on the note.
-    const r = await apiRequest<any[]>(`/api/v1/items/${noteId}/attachments`);
-    if (r.success) {
-      setAttachments(r.data);
-      notesStore.updateNote(noteId, { hasAttachments: r.data.length > 0 });
-    }
+    });
   };
 
   // Identity captured at component scope so openCollabSession (declared
@@ -555,8 +713,8 @@ const NoteModal: Component<Props> = (props) => {
   // when this page re-sealed any of them.
   createEffect(on(attachmentsResealed, (r) => {
     if (!r || r.noteId.toLowerCase() !== noteId.toLowerCase()) return;
-    apiRequest<any[]>(`/api/v1/items/${noteId}/attachments`).then(res => {
-      if (res.success) setAttachments(res.data);
+    listNoteAttachments(noteId).then(listed => {
+      if (listed && !listed.offline) setAttachments(listed.rows);
     });
   }, { defer: true }));
 
@@ -640,9 +798,12 @@ const NoteModal: Component<Props> = (props) => {
       scheduleSave();
     });
     // Load attachments (a new note has none, and no row to ask about).
-    if (created()) apiRequest<any[]>(`/api/v1/items/${noteId}/attachments`).then(r => {
-      if (r.success) setAttachments(r.data);
+    if (created()) listNoteAttachments(noteId).then(listed => {
+      if (!listed) return;
+      setAttachments(listed.rows);
+      if (!listed.offline) setAttachmentsListed(true);
     });
+    else setAttachmentsListed(true);
 
     // Cooperative edit lock: acquire on open, heartbeat every 30s, and
     // poll every 5s to notice if someone else has taken over. Two rules
@@ -1036,6 +1197,9 @@ const NoteModal: Component<Props> = (props) => {
           <button class="fmt-btn" onClick={() => editorHandle?.insertDivider()} title="Divider">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/></svg>
           </button>
+          <button class="fmt-btn" onClick={() => editorHandle?.insertTable()} title="Table" aria-label="Table">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          </button>
           <button class="fmt-btn" classList={{ 'fmt-active': fmtActive().quote }} aria-pressed={fmtActive().quote} onClick={() => editorHandle?.toggleLinePrefix('quote')} title="Quote">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3z"/></svg>
           </button>
@@ -1063,6 +1227,28 @@ const NoteModal: Component<Props> = (props) => {
         </div>
         </Show>
 
+        {/* The note's images and videos, above its text (AttachmentStrip), and its recordings. */}
+        <AttachmentStrip
+          store={attachmentStore}
+          media={stripShown()}
+          onOpen={(i) => { const at = stripItems().indexOf(stripShown()[i]); if (at >= 0) setViewerAt(at); }}
+          held={picturesHeld()}
+          onShowImages={showImages}
+        />
+        <AudioStrip store={attachmentStore} />
+        <Show when={viewerAt() !== null && attachmentStore.imagesAllowed()}>
+          <AttachmentViewer
+            store={attachmentStore}
+            media={stripItems}
+            index={viewerAt()!}
+            onIndex={setViewerAt}
+            onClose={() => setViewerAt(null)}
+          />
+        </Show>
+        <Show when={attachmentStore.imagesAllowed() && pdfOpen()}>
+          {(card) => <PdfViewer store={attachmentStore} card={card()} onClose={() => setPdfOpen(null)} />}
+        </Show>
+
         {/* Editor: branch by note type */}
         <Show when={isChecklist()} fallback={
           <NoteEditor
@@ -1082,6 +1268,8 @@ const NoteModal: Component<Props> = (props) => {
             }}
             yText={collabSessionSig()?.yText}
             awareness={collabSessionSig()?.awareness}
+            inlineImages={inlineSources()}
+            onOpenImage={openInline}
           />
         }>
           <ChecklistNoteEditor
@@ -1266,20 +1454,21 @@ const NoteModal: Component<Props> = (props) => {
           <NoteToolDialog title="Attachments" onClose={() => setTool(null)}>
             {/* Attachments: encrypted with the per-note content key (shareable). */}
             <Show when={attachmentContentKey()}>
-              {(contentKey) => (
-                <AttachmentButton
-                  noteId={noteId}
-                  attachments={attachments()}
-                  contentKey={contentKey()}
-                  onAttachmentAdded={async () => {
-                    const r = await apiRequest<any[]>(`/api/v1/items/${noteId}/attachments`);
-                    if (r.success) {
-                      setAttachments(r.data);
-                      notesStore.updateNote(noteId, { hasAttachments: r.data.length > 0 });
-                    }
-                  }}
-                />
-              )}
+              <AttachmentButton
+                store={attachmentStore}
+                onOpen={(att) => {
+                  const i = stripItems().findIndex(m => m.card === att.card);
+                  if (i >= 0) setViewerAt(i);
+                }}
+                onOpenPdf={(att) => setPdfOpen(att.card)}
+                inText={inlineIds()}
+                imagesHeld={picturesHeld()}
+                onShowImages={showImages}
+                onPutInText={isChecklist() ? undefined : (att) => {
+                  editorHandle?.insertImage(att.id, att.filename);
+                  setTool(null);
+                }}
+              />
             </Show>
           </NoteToolDialog>
         </Show>

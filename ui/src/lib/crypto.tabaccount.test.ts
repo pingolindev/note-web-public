@@ -343,6 +343,36 @@ describe('the iOS key-bridge shell (public keys only)', () => {
     expect(session.getItem(K.account)).toBeNull();
   });
 
+  it('takes a handed-over vault key v2, and never a root (the shell keeps it)', async () => {
+    await load(bridge);
+    const me = identity();
+    handOff(me);
+    const v2 = sodium.randombytes_buf(32);
+    session.setItem('pingolin_note_vault_v2', b64(v2));
+    session.setItem('pingolin_note_pq_root', b64(sodium.randombytes_buf(32)));
+    confirm(ME, me);
+    expect(crypto.restoreFromSession()).toBe(true);
+    expect(crypto.readsVaultV2()).toBe(true);
+    expect(crypto.hasPqRoot()).toBe(false);
+    expect(session.getItem('pingolin_note_pq_root')).toBeNull();
+    const contentKey = sodium.randombytes_buf(32);
+    const nonce = sodium.randombytes_buf(24);
+    const wrapped = b64(sodium.crypto_secretbox_easy(contentKey, nonce, v2));
+    expect(crypto.unwrapContentKeyWithVault(wrapped, b64(nonce))).toEqual(contentKey);
+    expect(crypto.vaultKeyThatOpens(wrapped, b64(nonce))).toBe('current');
+  });
+
+  it('refuses a handed-over v2 that is not a 32-byte key', async () => {
+    await load(bridge);
+    const me = identity();
+    handOff(me);
+    session.setItem('pingolin_note_vault_v2', b64(sodium.randombytes_buf(31)));
+    confirm(ME, me);
+    expect(crypto.restoreFromSession()).toBe(true);
+    expect(crypto.readsVaultV2()).toBe(false);
+    expect(session.getItem('pingolin_note_vault_v2')).toBeNull();
+  });
+
   it("wipes a hand-off whose sharing key is not /me's", async () => {
     await load(bridge);
     const me = identity();

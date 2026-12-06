@@ -46,6 +46,8 @@ export interface NewNoteInit {
   labels?: string[];
   color?: string | null;
   notebookId?: string | null;
+  /** Files shared into the app, for the window to add (lib/shellShared). */
+  shared?: string;
 }
 
 /** The parts of a note a save writes that hold words. */

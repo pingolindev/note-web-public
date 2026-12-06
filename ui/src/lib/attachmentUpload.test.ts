@@ -58,7 +58,34 @@ const fromHex = (h: string): Uint8Array<ArrayBuffer> => new Uint8Array(h.match(/
 const pattern = (n: number) => new Uint8Array(n).map((_, i) => (i * 3 + 1) & 0xff);
 
 let fetchMock: ReturnType<typeof vi.fn>;
-const puts: Array<{ url: string; body: Uint8Array }> = [];
+const puts: Array<{ url: string; body: Uint8Array; method?: string; contentType?: string }> = [];
+
+/** The upload's PUT goes through XMLHttpRequest (it reports progress). This
+ *  stand-in records it like the fetch mock does and reports halfway, then all. */
+class FakeXHR {
+  static status = 200;
+  method = '';
+  url = '';
+  status = 0;
+  private headers: Record<string, string> = {};
+  upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
+  open(method: string, url: string) { this.method = method; this.url = url; }
+  setRequestHeader(name: string, value: string) { this.headers[name] = value; }
+  send(body: Blob) {
+    void (async () => {
+      const bytes = new Uint8Array(await body.arrayBuffer());
+      puts.push({ url: this.url, body: bytes, method: this.method, contentType: this.headers['Content-Type'] });
+      this.upload.onprogress?.({ lengthComputable: true, loaded: Math.floor(bytes.length / 2), total: bytes.length });
+      this.upload.onprogress?.({ lengthComputable: true, loaded: bytes.length, total: bytes.length });
+      this.status = FakeXHR.status;
+      this.onload?.();
+    })();
+  }
+}
 
 beforeAll(async () => {
   await sodiumInit.ready;
@@ -76,6 +103,8 @@ beforeEach(() => {
     return new Response(null, { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);
+  FakeXHR.status = 200;
+  vi.stubGlobal('XMLHttpRequest', FakeXHR);
 });
 
 afterEach(() => {
@@ -116,6 +145,40 @@ describe('uploadFile', () => {
     const register = apiRequest.mock.calls.find((c) => c[0] === '/api/v1/attachments')!;
     expect(register[1].body.size_bytes).toBe(body.length);
     expect(register[1].body.size_bytes).toBe(v2EncryptedSize(data.length));
+  });
+
+  it('reports sealing, then real sending progress, then registering, in that order', async () => {
+    const key = new Uint8Array(32).fill(7);
+    apiRequest.mockImplementation(async (url: string, opts?: { body?: Record<string, unknown> }) => {
+      if (url === '/api/v1/attachments/presign-upload') return { success: true, data: { url: 'https://r2/put', object_key: 'k1' } };
+      if (url === '/api/v1/attachments') return { success: true, data: opts?.body };
+      return { success: false, error: 'unexpected' };
+    });
+    const phases: string[] = [];
+    const fractions: number[] = [];
+    const res = await uploadFile('note-1', new File([pattern(50_000)], 'a.png', { type: 'image/png' }), key, (p) => {
+      phases.push(p.phase);
+      if (p.phase === 'upload') fractions.push(p.fraction);
+    });
+    expect(res.success).toBe(true);
+    expect(phases).toEqual(['encrypt', 'upload', 'upload', 'register']);
+    // Real bytes sent: about half, then all of the ciphertext.
+    expect(fractions[0]).toBeGreaterThan(0.49);
+    expect(fractions[0]).toBeLessThan(0.51);
+    expect(fractions[1]).toBe(1);
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({ url: 'https://r2/put', method: 'PUT', contentType: 'application/octet-stream' });
+  });
+
+  it('a refused PUT fails the upload and registers nothing', async () => {
+    FakeXHR.status = 403;
+    apiRequest.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/attachments/presign-upload') return { success: true, data: { url: 'https://r2/put', object_key: 'k1' } };
+      return { success: true, data: {} };
+    });
+    const res = await uploadFile('note-1', new File([pattern(1000)], 'a.png', { type: 'image/png' }), new Uint8Array(32));
+    expect(res).toMatchObject({ success: false, error: 'Upload failed' });
+    expect(apiRequest.mock.calls.some((c) => c[0] === '/api/v1/attachments')).toBe(false);
   });
 
   it('refuses a file whose ciphertext would exceed the cap before asking for an upload URL', async () => {

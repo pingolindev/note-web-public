@@ -16,6 +16,7 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { rewriteInlineIds } from '../inlineImages';
 import { apiRequest } from '../apiClient';
 import {
   encryptWithContentKey,
@@ -26,12 +27,26 @@ import {
 import { notesStore } from '../../stores/notes';
 import { getTabAccount, isAccountStop, tryCanonicalAccountId } from '../account';
 import { derivedRestoreId } from '../restoreIds';
+import { ALLOWED_TYPES, fitsUploadLimit, uploadFile } from '../attachmentUpload';
+import { makeCover, type NoteCover } from '../noteCover';
 import { sendWrite, writesForRun, type Writes } from './rateLimit';
-import type { ImportProgress, ImportState, ImportedNote } from './types';
+import type { ImportFiles, ImportProgress, ImportState, ImportedAttachment, ImportedNote } from './types';
+
+/** A note this run created: what its files are sealed under, and what it holds. */
+interface Created {
+  kind: 'created';
+  id: string;
+  contentKey: Uint8Array;
+  content: Record<string, unknown>;
+  version: number;
+}
 
 /** What became of one note. 'stopped': the tab is another account's now, and
  *  nothing more is sent (isAccountStop). */
-export type UploadOutcome = { kind: 'created' | 'present'; id: string } | { kind: 'failed' } | { kind: 'stopped' };
+export type UploadOutcome = Created | { kind: 'present'; id: string } | { kind: 'failed' } | { kind: 'stopped' };
+
+/** The files of a run. Once storage is full no more are tried. */
+type FileTally = ImportFiles;
 
 export interface IngestOptions {
   /** A restore's key for derived ids (restoreIds): a note whose own id another
@@ -70,6 +85,7 @@ export async function ingestProgress(
   let failed = 0;
   const finalIds = new Map<string, string>();
   const createdIds = new Set<string>();
+  const files: FileTally = { added: 0, skipped: 0, failed: 0, storageFull: false };
   for await (const ev of progress) {
     switch (ev.kind) {
       case 'parsing':
@@ -85,6 +101,11 @@ export async function ingestProgress(
         else failed++;
         if (out.kind !== 'failed' && ev.note.id) finalIds.set(ev.note.id, out.id);
         if (out.kind === 'created' && ev.note.id) createdIds.add(ev.note.id);
+        // Its files, into the note just made. A note that was already here
+        // keeps what it has: a second restore must not add its files again.
+        if (out.kind === 'created' && ev.note.attachments?.length) {
+          await addFiles(out, ev.note.attachments, writes, files);
+        }
         break;
       }
       case 'done':
@@ -98,7 +119,98 @@ export async function ingestProgress(
   // Pull in the freshly-imported items locally so the UI doesn't have
   // to wait for the next sync tick to show them.
   await notesStore.sync();
-  onState({ kind: 'complete', count: imported, present, failed, finalIds, createdIds });
+  onState({
+    kind: 'complete', count: imported, present, failed, finalIds, createdIds,
+    ...(files.added + files.skipped + files.failed > 0 ? { files } : {}),
+  });
+}
+
+/** The type a file goes up as (its own, or one guessed from its name), or null
+ *  for a kind of file Note does not take (a Keep voice note, a zip). */
+export function importType(name: string, given: string): string | null {
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
+  const byName: Record<string, string> = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+    svg: 'image/svg+xml', heic: 'image/heic', heif: 'image/heif', mp4: 'video/mp4', webm: 'video/webm',
+    pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown',
+  };
+  const said = given.toLowerCase().split(';')[0].trim();
+  const type = said && said !== 'application/octet-stream' ? said : (byName[ext] ?? '');
+  return (ALLOWED_TYPES as readonly string[]).includes(type) ? type : null;
+}
+
+/** Hex SHA-256 of a file's bytes. */
+async function sha256Hex(blob: Blob): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+  return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The files that came with a note, uploaded into it now that it exists, sealed
+ * under its content key as the note window seals a pick, and through the run's
+ * write budget. Then one write says the note has files, with its first image on
+ * its card (lib/noteCover). Once storage is full no more are tried; every file
+ * not added is counted, so the page can say so.
+ */
+async function addFiles(note: Created, attachments: ImportedAttachment[], writes: Writes, tally: FileTally): Promise<void> {
+  let added = 0;
+  let cover: NoteCover | null = null;
+  /** A backup's attachment ids, to the ids the files have now. */
+  const renamed = new Map<string, string>();
+  for (const a of attachments) {
+    const type = importType(a.name, a.type);
+    if (!type) {
+      tally.skipped++;
+      continue;
+    }
+    if (tally.storageFull) {
+      tally.failed++;
+      continue;
+    }
+    const blob = await a.read().catch(() => null);
+    if (!blob || !fitsUploadLimit(blob.size) || (a.sha256 && (await sha256Hex(blob)) !== a.sha256)) {
+      tally.failed++;
+      continue;
+    }
+    const file = new File([blob], a.name, { type });
+    const result = await uploadFile(note.id, file, note.contentKey, undefined, (call) => sendWrite(writes, call));
+    if (!result.success) {
+      if (result.status === 402 || result.errorCode === 'quota_storage_exceeded') tally.storageFull = true;
+      tally.failed++;
+      continue;
+    }
+    added++;
+    tally.added++;
+    if (a.id && result.id) renamed.set(a.id.toLowerCase(), result.id.toLowerCase());
+    if (!cover && result.id && type.startsWith('image/')) cover = await coverOf(file, result.id);
+  }
+  if (added === 0) return;
+  // The text's images (lib/inlineImages) point at the files' new ids.
+  const body = typeof note.content.body === 'string' ? rewriteInlineIds(note.content.body, renamed) : null;
+  const content = {
+    ...note.content,
+    ...(body !== null ? { body } : {}),
+    has_attachments: true,
+    ...(cover ? { cover } : {}),
+  };
+  const encrypted = encryptWithContentKey(JSON.stringify(content), note.contentKey, note.id);
+  await sendWrite(writes, () => apiRequest(`/api/v1/items/${note.id}`, {
+    method: 'PUT',
+    body: { encrypted_content: encrypted.ciphertext, content_nonce: encrypted.nonce, expected_version: note.version },
+  }));
+}
+
+/** The card's cover from an image (none where this browser cannot draw it). */
+async function coverOf(file: File, attachmentId: string): Promise<NoteCover | null> {
+  if (typeof URL.createObjectURL !== 'function') return null;
+  const url = URL.createObjectURL(file);
+  try {
+    return await makeCover(url, attachmentId);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /**
@@ -137,7 +249,7 @@ async function createItem(
   note: ImportedNote,
   itemId: string,
   writes: Writes,
-): Promise<{ kind: 'created'; id: string } | { kind: 'failed' } | { kind: 'stopped' } | { kind: 'taken'; id: string; notOurs: boolean }> {
+): Promise<Created | { kind: 'failed' } | { kind: 'stopped' } | { kind: 'taken'; id: string; notOurs: boolean }> {
   const content: Record<string, unknown> = {
     // A newer client's unknown keys go down first so the fields below always
     // win. Restoring extras over the top would let a stale duplicate key in the
@@ -177,8 +289,11 @@ async function createItem(
     wrapped_content_key_nonce: wrapped.nonce,
     ...(note.notebookId != null ? { notebook_id: note.notebookId } : {}),
   };
-  const resp = await sendWrite(writes, () => apiRequest<{ id: string }>('/api/v1/items', { method: 'POST', body }));
-  if (resp.success) return { kind: 'created', id: itemId };
+  const resp = await sendWrite(writes, () => apiRequest<{ id: string; version?: number }>('/api/v1/items', { method: 'POST', body }));
+  if (resp.success) {
+    const version = typeof resp.data?.version === 'number' ? resp.data.version : 1;
+    return { kind: 'created', id: itemId, contentKey, content, version };
+  }
   if (isAccountStop(resp)) return { kind: 'stopped' };
   if (!note.id) return { kind: 'failed' };
   if (resp.status === 403 && resp.error_code === 'item_not_owned') return { kind: 'taken', id: itemId, notOurs: true };

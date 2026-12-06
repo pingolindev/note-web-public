@@ -191,8 +191,9 @@ describe('notes held for an invitation not yet accepted', () => {
     expect(inbox).toContain('      return complete;\n    } finally {');
     // And the inbox is read to its end, with the server's own cursor, and
     // the end is where the server says it is (lib/inboxPage).
-    expect(inbox).toContain("let url = '/api/v1/shares/inbox?page_info=true';");
-    expect(inbox).toContain("url = `/api/v1/shares/inbox?page_info=true&before=${encodeURIComponent(last.created_at)}&before_id=${encodeURIComponent(last.share_id)}`;");
+    // (`asking` is `&seal_alone=1` for a page that opens a share sealed alone.)
+    expect(inbox).toContain("let url = `/api/v1/shares/inbox?page_info=true${asking}`;");
+    expect(inbox).toContain("url = `/api/v1/shares/inbox?page_info=true${asking}&before=${encodeURIComponent(last.created_at)}&before_id=${encodeURIComponent(last.share_id)}`;");
     expect(inbox).toContain('const answer = result.success ? readInboxAnswer<ServerShare>(result.data, INBOX_PAGE_LIMIT) : null;');
     expect(inbox).toContain('if (!answer.more) return { rows, complete: true, declined, offered };');
     // What the first page says of the inbox as a whole is read off the first page, and kept

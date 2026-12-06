@@ -17,76 +17,124 @@
  */
 
 /**
- * Hand a file to the Android shell for saving.
+ * Hand a file to the app shell (Android, iOS) for saving.
  *
  * A WebView cannot download a `blob:` URL: `<a download>` does nothing
  * (there is no download UI) and DownloadManager cannot fetch blob: schemes,
  * so attachment "Download" and the backup export would silently do nothing
- * in the app. The shell registers an origin-scoped WebMessageListener named
- * `pingolinSave` (WebViewCompat.addWebMessageListener), which injects a
- * `window.pingolinSave` object into documents on our origin only; the page
- * posts `{filename, mimeType, dataBase64}` and the shell writes it into the
- * device's Downloads via MediaStore.
+ * in the app. The shell gives the page a `window.pingolinSave` object (on
+ * Android an origin-scoped WebMessageListener, on iOS a script message
+ * handler behind the same surface), and writes what the page posts into the
+ * device's Downloads (Android) or offers it in the share sheet (iOS).
  *
- * Same additive-hook posture as `__pingolinNavigate`: in a browser (or an old
- * APK) the object is absent, [shellSaveAvailable] is false, and callers keep
- * the anchor-download path that works everywhere else.
+ * Two ways across, picked by what the shell says it takes:
  *
- * Base64 because WebMessageListener carries strings (and transferable
- * ArrayBuffers only on newer WebViews); chunked encoding because a single
- * `String.fromCharCode(...bytes)` overflows the argument limit long before a
- * real attachment does. The size cap exists because the message crosses the
- * bridge as one string: past ~24MB of base64 the copy itself becomes a jank
- * and OOM hazard, and a file that large deserves a streamed design rather
- * than a quiet failure; callers surface the limit instead.
+ * - In parts, when the shell sets `window.__pingolinSaveParts = 1` (Note
+ *   Android and iOS). `begin`, then `part` after `part` of
+ *   [SHELL_SAVE_PART_BYTES], then `end`, each answered on the object's
+ *   `onmessage` before the next goes. One part is on the bridge at a time, so a
+ *   100 MB video never sits in memory as one 133 MB string, and the answer to
+ *   `end` says the file was written.
+ * - One message, `{filename, mimeType, dataBase64}`, for a shell without
+ *   parts (an iOS app from before them: the page comes from the server, the
+ *   shell from the store). The message crosses as one string, so it stops at
+ *   [SHELL_SAVE_MAX_BYTES]; past that the copy itself is a jank and OOM
+ *   hazard. Nothing answers it: "handed" there is not "saved".
+ *
+ * In a browser the object is absent, [shellSaveAvailable] is false, and
+ * callers keep the anchor download that works everywhere else.
  */
 
 import { toB64Fast } from './fastBase64';
+import { askShell, shellHook, tellShell, type ShellAnswer, type ShellHook } from './shellChannel';
 
-type ShellSaveWindow = Window & {
-  pingolinSave?: { postMessage(message: string): void };
-};
+type ShellSaveWindow = Window & { __pingolinSaveParts?: unknown };
 
+/** The most one message may carry (a shell without parts). */
 export const SHELL_SAVE_MAX_BYTES = 18 * 1024 * 1024;
+/** One part's bytes: about 2.7 MB of base64 on the bridge. */
+export const SHELL_SAVE_PART_BYTES = 2 * 1024 * 1024;
+/** The most a save in parts may carry; attachments stop at 100 MB. */
+export const SHELL_SAVE_PARTS_MAX_BYTES = 512 * 1024 * 1024;
+/** How long the shell has to answer `begin` or a part. */
+export const SHELL_SAVE_ANSWER_MS = 30_000;
+/** How long it has to answer `end`: it writes the whole file then. */
+export const SHELL_SAVE_END_MS = 120_000;
 
 export function shellSaveAvailable(): boolean {
-  return typeof (window as ShellSaveWindow).pingolinSave?.postMessage === 'function';
+  return shellHook() !== null;
 }
 
-// Encoding lives in fastBase64.ts: a chunked String.fromCharCode loop is
-// 8x slower than even sodium's WASM at these sizes, and a save payload can
-// be 18MB, a third of a second of main-thread jank.
+/** Whether the shell takes a file in parts (and answers each). */
+export function shellSaveTakesParts(): boolean {
+  return shellSaveAvailable() && (window as ShellSaveWindow).__pingolinSaveParts === 1;
+}
 
 /**
- * Returns true when the file was handed to the shell, false when the shell
- * hook is unavailable or the payload exceeds [SHELL_SAVE_MAX_BYTES]; in
- * either case the caller decides the fallback (anchor download in a browser;
- * a visible "too large" message in the shell, never silence).
- *
- * Handed over is not saved. `true` here means `postMessage` returned,
- * which is the bridge accepting the string, not the file reaching disk. The
- * write happens after this resolves: on Android a MediaStore insert into
- * Downloads, on iOS a share sheet the user can dismiss. Either can fail (no
- * space, a revoked permission, a cancelled sheet) and the page is not told:
- * the WebMessageListener is one-way as used here, with no reply that carries
- * the outcome. So a caller can prove the file was offered and nothing more:
- * treat a `true` as "the shell has it", not "the user has it".
+ * - `saved`: in parts, the shell answered that the file is written (Android:
+ *   in Downloads; iOS: in the share sheet, which the user may still dismiss).
+ * - `handed`: one message, posted; nothing says whether it was written.
+ * - `too-large`: over the limit of the way across this shell takes.
+ * - `failed`: the shell said no, or did not answer in time.
+ * - `unavailable`: no shell (a browser).
  */
-export async function shellSave(
+export type ShellSaveResult = 'saved' | 'handed' | 'too-large' | 'failed' | 'unavailable';
+
+/** True when the file reached the shell, either way across. */
+export const shellSaveOk = (r: ShellSaveResult) => r === 'saved' || r === 'handed';
+
+// One save at a time: the shell keeps one file in parts open, and a second
+// `begin` ends the first.
+let queue: Promise<unknown> = Promise.resolve();
+
+export function shellSave(
   filename: string,
   mimeType: string,
   data: Blob | string,
-): Promise<boolean> {
-  const hook = (window as ShellSaveWindow).pingolinSave;
-  if (!hook) return false;
-  const bytes = typeof data === 'string'
-    ? new TextEncoder().encode(data)
-    : new Uint8Array(await data.arrayBuffer());
-  if (bytes.length > SHELL_SAVE_MAX_BYTES) return false;
+): Promise<ShellSaveResult> {
+  const run = queue.then(() => saveNow(filename, mimeType || 'application/octet-stream', data));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+async function saveNow(filename: string, mimeType: string, data: Blob | string): Promise<ShellSaveResult> {
+  const hook = shellHook();
+  if (!hook) return 'unavailable';
+  const blob = typeof data === 'string' ? new Blob([data], { type: mimeType }) : data;
+  if (shellSaveTakesParts()) {
+    if (blob.size > SHELL_SAVE_PARTS_MAX_BYTES) return 'too-large';
+    return sendInParts(hook, filename, mimeType, blob);
+  }
+  if (blob.size > SHELL_SAVE_MAX_BYTES) return 'too-large';
   hook.postMessage(JSON.stringify({
     filename,
-    mimeType: mimeType || 'application/octet-stream',
-    dataBase64: toB64Fast(bytes),
+    mimeType,
+    dataBase64: toB64Fast(new Uint8Array(await blob.arrayBuffer())),
   }));
-  return true;
+  return 'handed';
+}
+
+const yes = (answer: ShellAnswer | null) => answer !== null && answer.ok === true;
+
+async function sendInParts(hook: ShellHook, filename: string, mimeType: string, blob: Blob): Promise<ShellSaveResult> {
+  const id = crypto.randomUUID();
+  const parts = Math.max(1, Math.ceil(blob.size / SHELL_SAVE_PART_BYTES));
+  let ended = false;
+  try {
+    if (!yes(await askShell(hook, { op: 'begin', id, filename, mimeType, size: blob.size, parts }, SHELL_SAVE_ANSWER_MS))) {
+      return 'failed';
+    }
+    for (let index = 0; index < parts; index++) {
+      const start = index * SHELL_SAVE_PART_BYTES;
+      const bytes = new Uint8Array(await blob.slice(start, Math.min(blob.size, start + SHELL_SAVE_PART_BYTES)).arrayBuffer());
+      if (!yes(await askShell(hook, { op: 'part', id, index, dataBase64: toB64Fast(bytes) }, SHELL_SAVE_ANSWER_MS))) {
+        return 'failed';
+      }
+    }
+    ended = true;
+    return yes(await askShell(hook, { op: 'end', id }, SHELL_SAVE_END_MS)) ? 'saved' : 'failed';
+  } finally {
+    // A save that stopped half way: the shell drops what it has of it.
+    if (!ended) tellShell(hook, { op: 'abort', id });
+  }
 }

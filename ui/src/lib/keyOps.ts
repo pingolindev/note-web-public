@@ -35,9 +35,17 @@ import {
   signNoteShareWrap,
   ensureSigningKey,
   hasSigningKey,
+  sealShareContentKey,
+  getPinnedUserKeys,
+  kemIsThePinnedOne,
+  checkNoteShareXWingSeal,
+  openNoteShareXWingSeal,
+  hasPqRoot,
   type NoteShareWrapParams,
+  getPinnedUserMldsaKey,
 } from './crypto';
 import { bridgeMarker, callKeyBridge } from './keyBridge';
+import { halfRequired, noteVerifiedHalf } from './sharePairsAnchor';
 
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -110,6 +118,186 @@ export async function signShareWrap(params: NoteShareWrapParams): Promise<string
     throw new Error('key bridge returned no valid signature');
   }
   return sig;
+}
+
+/** Bytes → standard padded base64, without depending on libsodium (see fromBase64). */
+function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+/** What sealShareKey takes: crypto.sealShareContentKey's parameters. */
+export type ShareSealParams = Parameters<typeof sealShareContentKey>[0];
+
+/**
+ * Post-quantum writer: a share's content key sealed to the recipient's X-Wing key and signed,
+ * to send beside the classical box, or null. In a browser and the Android shell the page
+ * seals it itself (crypto.sealShareContentKey). In the iOS shell, which keeps the signing
+ * key, the bridge seals and signs, only to a key the recipient's account statement vouches for
+ * under the keys this page pinned for them. Never throws: a shell without the op, or one that
+ * fails, means no seal, and the box goes alone.
+ */
+export async function sealShareKey(
+  params: ShareSealParams,
+): Promise<{ pqWrappedKeyB64: string; pqWrapSignatureHex: string; pqWrapSignatureMldsaHex?: string } | null> {
+  if (!bridgeMarker()) return sealShareContentKey(params);
+  if (!hasSigningKey() || params.contentKey.length !== 32) return null;
+  if (!params.recipientKemHex || !params.kemStatementSignatureHex) return null;
+  try {
+    const pin = getPinnedUserKeys(params.recipientUserId);
+    if (!pin || pin.conflict) return null;
+    // Only to the X-Wing key the contact's pair-signed statement named, once one is pinned.
+    if (!kemIsThePinnedOne(params.recipientUserId, params.recipientKemHex)) return null;
+    const reply = await callKeyBridge<{ pqWrappedKey?: string | null; pqWrapSignature?: string; pqWrapSignatureMldsa?: string | null }>({
+      op: 'sealShareKey',
+      contentKey: toBase64(params.contentKey),
+      itemId: params.itemId,
+      generation: params.generation >>> 0,
+      senderUserId: params.senderUserId,
+      recipientUserId: params.recipientUserId,
+      recipientSharingPublicKey: pin.sharingPubkeyHex,
+      recipientSigningPublicKey: pin.signingPubkeyHex,
+      recipientKemPublicKey: params.recipientKemHex,
+      kemKeySignature: params.kemStatementSignatureHex,
+    });
+    const seal = reply?.pqWrappedKey;
+    const signature = reply?.pqWrapSignature;
+    if (typeof seal !== 'string' || !B64.test(seal) || typeof signature !== 'string' || !/^[0-9a-f]{128}$/.test(signature)) {
+      return null;
+    }
+    // The shell's ML-DSA half, when it made one (3309 bytes, hex); anything else goes unsent.
+    const half = reply?.pqWrapSignatureMldsa;
+    return {
+      pqWrappedKeyB64: seal,
+      pqWrapSignatureHex: signature,
+      ...(typeof half === 'string' && /^[0-9a-f]{6618}$/.test(half) ? { pqWrapSignatureMldsaHex: half } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** What checkShareSeal takes: crypto.checkNoteShareXWingSeal's parameters. */
+export type ShareSealCheckParams = Parameters<typeof checkNoteShareXWingSeal>[0];
+
+/**
+ * What a bridge check or open needs for the seal signature's ML-DSA half: the half, and
+ * the sender's ML-DSA key as this page pinned it (as it passes the signer it pinned). Nothing
+ * without a half or a pinned key: the shell's Ed25519 check then decides, as before.
+ */
+function mldsaBridgeFields(params: ShareSealCheckParams): { mldsaSignature?: string; signerMldsa?: string } {
+  if (!params.mldsaHex) return {};
+  const pinned = getPinnedUserMldsaKey(params.senderUserId);
+  return pinned ? { mldsaSignature: params.mldsaHex, signerMldsa: pinned } : {};
+}
+
+/**
+ * Post-quantum reader: what a share's X-Wing seal says about the key its classical box opened
+ * to: 'same', 'another' (the caller refuses the share like a bad signature) or 'aside' (the
+ * box stands). In a browser and the Android shell the page checks with the root it holds
+ * (crypto.checkNoteShareXWingSeal). In the iOS shell, which keeps the root, the bridge
+ * checks a seal addressed to the signed-in account. A shell without the op, or any failure,
+ * is 'aside', as for a tab without the root.
+ */
+export async function checkShareSeal(
+  params: ShareSealCheckParams,
+  contentKey: Uint8Array,
+): Promise<'same' | 'another' | 'aside'> {
+  // From the item's anchor on (lib/sharePairsAnchor), a seal needs its ML-DSA half.
+  if (!params.mldsaHex && halfRequired(params.itemId, params.generation)) return 'aside';
+  const halfChecked = halfIsChecked(params);
+  const verdict = await checkShareSealHere(params, contentKey);
+  if (verdict === 'same' && halfChecked) noteVerifiedHalf(params.itemId, params.generation);
+  return verdict;
+}
+
+/**
+ * Whether a seal's check verifies its ML-DSA half: one came, and an ML-DSA key is pinned for the
+ * sender (read before the check, as the check reads it), so a seal that stands had it verified.
+ */
+function halfIsChecked(params: ShareSealCheckParams): boolean {
+  return !!params.mldsaHex && !!getPinnedUserMldsaKey(params.senderUserId);
+}
+
+async function checkShareSealHere(
+  params: ShareSealCheckParams,
+  contentKey: Uint8Array,
+): Promise<'same' | 'another' | 'aside'> {
+  if (!bridgeMarker()) return checkNoteShareXWingSeal(params, contentKey);
+  if (contentKey.length !== 32) return 'aside';
+  try {
+    const reply = await callKeyBridge<{ verdict?: string }>({
+      op: 'checkShareSeal',
+      contentKey: toBase64(contentKey),
+      seal: params.sealB64,
+      signature: params.signatureHex,
+      signer: params.signerHex,
+      senderUserId: params.senderUserId,
+      itemId: params.itemId,
+      generation: params.generation >>> 0,
+      // The ML-DSA half, and the sender's ML-DSA key as this page pinned it, as with the signer.
+      ...mldsaBridgeFields(params),
+    });
+    const verdict = reply?.verdict;
+    return verdict === 'same' || verdict === 'another' ? verdict : 'aside';
+  } catch {
+    return 'aside';
+  }
+}
+
+/**
+ * Seals alone: whether this page opens a share whose key is a seal with no box,
+ * and so asks the inbox for such shares: it holds the root (a browser, the Android
+ * shell), or the iOS shell says it opens them.
+ */
+export function canOpenShareSealsAlone(): boolean {
+  const marker = bridgeMarker();
+  if (marker) return marker.sealsAlone;
+  try {
+    return hasPqRoot();
+  } catch {
+    // No crypto module to ask (a page still loading it): ask for nothing new.
+    return false;
+  }
+}
+
+/**
+ * Seals alone: a share's content key from its seal when the share has no box. In a browser
+ * and the Android shell the page opens it with the root it holds (crypto.openNoteShareXWingSeal);
+ * in the iOS shell, which keeps the root, the bridge opens one addressed to the signed-in account
+ * (op `openShareSeal`). Null for anything else, a shell without the op, or a bridge failure: the
+ * share reads as one this device cannot open yet.
+ */
+export async function openShareSeal(params: ShareSealCheckParams): Promise<Uint8Array | null> {
+  // From the item's anchor on (lib/sharePairsAnchor), a seal needs its ML-DSA half.
+  if (!params.mldsaHex && halfRequired(params.itemId, params.generation)) return null;
+  const halfChecked = halfIsChecked(params);
+  const key = await openShareSealHere(params);
+  if (key && halfChecked) noteVerifiedHalf(params.itemId, params.generation);
+  return key;
+}
+
+async function openShareSealHere(params: ShareSealCheckParams): Promise<Uint8Array | null> {
+  const marker = bridgeMarker();
+  if (!marker) return openNoteShareXWingSeal(params);
+  if (!marker.sealsAlone) return null;
+  try {
+    const reply = await callKeyBridge<{ key?: string }>({
+      op: 'openShareSeal',
+      seal: params.sealB64,
+      signature: params.signatureHex,
+      signer: params.signerHex,
+      senderUserId: params.senderUserId,
+      itemId: params.itemId,
+      generation: params.generation >>> 0,
+      ...mldsaBridgeFields(params),
+    });
+    const key = typeof reply?.key === 'string' && B64.test(reply.key) ? fromBase64(reply.key) : null;
+    return key && key.length === 32 ? key : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

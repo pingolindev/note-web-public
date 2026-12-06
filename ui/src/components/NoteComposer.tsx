@@ -29,7 +29,7 @@ interface Props {
    * Open a new note at once, prefilled. Set by the `/new` deep link, the
    * quick-capture widget and share-into-app on Android. Read once on mount.
    */
-  initial?: { mode?: Mode; title?: string; body?: string };
+  initial?: { mode?: Mode; title?: string; body?: string; shared?: string };
   /**
    * Hands the parent the openers. On phones the collapsed "Take a note..." row
    * is hidden and the compose triggers live outside this component, the
@@ -41,7 +41,7 @@ interface Props {
     expandList: () => void;
     expanded: () => boolean;
     /** Open a new note from a `/new` link that arrived after mount. */
-    openWith: (init: { mode?: Mode; title?: string; body?: string }) => Promise<void>;
+    openWith: (init: { mode?: Mode; title?: string; body?: string; shared?: string }) => Promise<void>;
   } | null) => void;
 }
 
@@ -55,7 +55,7 @@ interface Props {
 const NoteComposer: Component<Props> = (props) => {
   const expandText = () => props.onNew({ mode: 'text' });
   const expandList = () => props.onNew({ mode: 'checklist' });
-  const openWith = async (init: { mode?: Mode; title?: string; body?: string }) => props.onNew(init);
+  const openWith = async (init: { mode?: Mode; title?: string; body?: string; shared?: string }) => props.onNew(init);
 
   // The draft the old composer kept while a note was being written in it,
   // left behind by a crash: opened as a new note, which makes it at once

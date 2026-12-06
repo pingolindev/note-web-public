@@ -37,8 +37,10 @@ import {
   approveUserKeyChange,
   computeSafetyNumber,
 } from '../lib/crypto';
+import * as pinCrypto from '../lib/crypto';
+import { pinContactsMldsaKeys, type ContactMlDsaPassDeps, type ListedMlDsaUser } from '../lib/mldsaPinPass';
 import { authStore } from './auth';
-import { openSealedKeys } from '../lib/keyOps';
+import { canOpenShareSealsAlone, checkShareSeal, openSealedKeys, openShareSeal } from '../lib/keyOps';
 import { extrasFrom, type NoteItem } from './notes';
 // Pure + dependency-free, so it lives in lib/ and needs no stub in tests that
 // mock './notes' to break the store import cycle.
@@ -66,6 +68,13 @@ interface ServerShare {
   owner_email: string | null;
   /** Hex-encoded Ed25519 signature over the wrap, NULL on a legacy wrap. */
   wrap_signature: string | null;
+  /** Post-quantum: the same content key sealed to this account's X-Wing key (base64),
+   * and the sender's signature over it (hex). Beside the classical box, never instead of
+   * it; absent until a writer adds one. */
+  pq_wrapped_key?: string | null;
+  pq_wrap_signature?: string | null;
+  /** That signature's ML-DSA half (hex), when the sender made one. */
+  pq_wrap_signature_mldsa?: string | null;
   /** The sender's directory keys, inlined by the server so this client does
    * not have to POST /users/public-keys to get them; that call cannot
    * start until this response arrives, so it would sit as a whole round trip
@@ -328,6 +337,30 @@ export const INBOX_MAX_PAGES = 20;
 export const KEY_LOOKUP_MAX = 100;
 
 /**
+ * What the contacts' ML-DSA pin pass reads and writes (lib/mldsaPinPass). The crypto functions
+ * are read when a pass runs, not when this module loads (tests mock lib/crypto by name).
+ */
+const contactMldsaDeps: ContactMlDsaPassDeps = {
+  lookup: async (emails) => {
+    const r = await apiRequest<{ users: ListedMlDsaUser[] }>('/api/v1/users/public-keys', {
+      method: 'POST', body: { emails, include_mldsa: true },
+    });
+    if (!r.success) throw new Error('public keys not listed');
+    return r.data.users;
+  },
+  batch: KEY_LOOKUP_MAX,
+  isPinned: (id) => {
+    const pin = pinCrypto.getPinnedUserKeys(id);
+    return !!pin && !pin.conflict;
+  },
+  pinnedKey: (id) => pinCrypto.getPinnedUserMldsaKey(id),
+  pin: (id, served) => pinCrypto.pinUserMldsaKey(id, served),
+  canonical: (id) => tryCanonicalAccountId(id),
+  now: () => Date.now(),
+  asked: new Map(),
+};
+
+/**
  * Refreshes are numbered as they start, and `lastApplied` is the number of
  * the last one whose answer went on screen. Refreshes overlap (a sync's, a
  * decline's own, a key approval's) and a multi-page one is long: if each
@@ -365,7 +398,9 @@ async function fetchInbox(onPage: () => void = () => {}): Promise<{
   const seen = new Set<string>();
   let declined: DeclinedNotebook[] | null = null;
   let offered: string[] | null = null;
-  let url = '/api/v1/shares/inbox?page_info=true';
+  // Seals alone: a page that opens a share whose key is a seal with no box asks for such shares.
+  const asking = canOpenShareSealsAlone() ? '&seal_alone=1' : '';
+  let url = `/api/v1/shares/inbox?page_info=true${asking}`;
   for (let page = 0; page < INBOX_MAX_PAGES; page++) {
     // A page is five hundred rows with their notes' text: on a slow link it
     // arrives for a while, and each piece of it is a sign of life.
@@ -390,7 +425,7 @@ async function fetchInbox(onPage: () => void = () => {}): Promise<{
     // worth asking again.
     if (fresh.length === 0) break;
     const last = answer.rows[answer.rows.length - 1];
-    url = `/api/v1/shares/inbox?page_info=true&before=${encodeURIComponent(last.created_at)}&before_id=${encodeURIComponent(last.share_id)}`;
+    url = `/api/v1/shares/inbox?page_info=true${asking}&before=${encodeURIComponent(last.created_at)}&before_id=${encodeURIComponent(last.share_id)}`;
   }
   console.warn(`[note] the inbox was not read to its end (${rows.length} shares read): nothing is pruned, forgotten or evicted on it`);
   return { rows, complete: false, declined, offered };
@@ -716,6 +751,16 @@ export const sharesInboxStore = {
       }
       // A row this page dismissed is an older answer's (see `dismissedHere`).
       const result = { data: served.rows.filter(s => !dismissedHere.has(s.share_id)) };
+      // A seal signature's ML-DSA half is checked by code loaded on demand; load it before
+      // the seals are read. Should it not load, a half from a sender whose ML-DSA key is pinned
+      // is refused (the reader never skips one), and the next refresh tries again.
+      if (result.data.some(s => s.pq_wrap_signature_mldsa)) {
+        try {
+          await pinCrypto.ensureMlDsa();
+        } catch (e) {
+          console.warn('[sharesInbox] ML-DSA code not loaded:', e);
+        }
+      }
 
       // Best-effort one-shot lookup for all senders' directory
       // (sharing+signing) public keys at once. These server-supplied keys
@@ -804,6 +849,8 @@ export const sharesInboxStore = {
         error: string | null;
         pinned: ReturnType<typeof getPinnedUserKeys>;
         senderInfo: { userId: string; signingPub: string; sharingPub: string } | undefined;
+        /** Seals alone: the key is only the seal, opened below, not a box. */
+        sealAlone?: boolean;
       }
       const grades: Grade[] = result.data.map((s) => {
         let error: string | null = null;
@@ -867,6 +914,13 @@ export const sharesInboxStore = {
           return { item, owner, wrapTrust: 'invalid', error: null, pinned: null, senderInfo: undefined };
         }
 
+        if (!s.wrapped_key && s.pq_wrapped_key && s.pq_wrap_signature) {
+          // Seals alone: the key only as the seal, opened below under the sender's PIN, or at a
+          // first contact under the directory's key for this owner (the box's first-use grace). A
+          // pin in conflict verifies nothing until the person approves a key.
+          if (pinned?.conflict) return { item, owner, wrapTrust: 'invalid', error: null, pinned, senderInfo };
+          return { item, owner, wrapTrust: pinned ? 'verified' : 'unverified', error: null, pinned, senderInfo, sealAlone: true };
+        }
         if (!s.wrapped_key) {
           wrapTrust = 'no-key';
           error = "Shared before your account existed. It opens once the sender's Note has finished sharing it.";
@@ -995,7 +1049,7 @@ export const sharesInboxStore = {
       saveFloors(floorBumps);
       const opens = (g: Grade) => g.wrapTrust === 'verified' || g.wrapTrust === 'unverified';
 
-      const toOpen = result.data.filter((_, i) => opens(grades[i])).map(s => s.wrapped_key as string);
+      const toOpen = result.data.filter((_, i) => opens(grades[i]) && !grades[i].sealAlone).map(s => s.wrapped_key as string);
       let opened: (Uint8Array | null)[];
       try {
         opened = await openSealedKeys(toOpen, onAnswer);
@@ -1006,7 +1060,84 @@ export const sharesInboxStore = {
       }
       const openedByIndex = new Map<number, Uint8Array | null>();
       let cursor = 0;
-      grades.forEach((g, i) => { if (opens(g)) openedByIndex.set(i, opened[cursor++]); });
+      grades.forEach((g, i) => { if (opens(g) && !g.sealAlone) openedByIndex.set(i, opened[cursor++]); });
+
+      // Seals alone: a share whose key is only the seal, opened under the sender's pinned key,
+      // or at a first contact under the directory's key for this owner. One from a pinned sender
+      // that does not open is refused like a bad signature, and one below this item's generation
+      // floor like a replayed box; at a first contact it reads as one this device cannot open yet.
+      const sealFloorBumps = new Map<string, number>();
+      for (const [i, g] of grades.entries()) {
+        if (!g.sealAlone || g.item === null || g.owner === null) continue;
+        const s = result.data[i];
+        const generation = s.content_key_generation ?? 1;
+        const signer = g.pinned?.signingPubkeyHex ?? g.senderInfo?.signingPub ?? null;
+        const floor = floors[g.item] ?? 0;
+        let key: Uint8Array | null = null;
+        if (signer && myUserId && !(g.pinned && generation < floor)) {
+          key = await openShareSeal({
+            sealB64: s.pq_wrapped_key as string,
+            signatureHex: s.pq_wrap_signature as string,
+            signerHex: signer,
+            senderUserId: g.owner,
+            recipientUserId: myUserId,
+            itemId: g.item,
+            generation,
+            mldsaHex: s.pq_wrap_signature_mldsa,
+          });
+          onAnswer();
+        }
+        if (key) {
+          openedByIndex.set(i, key);
+          if (g.pinned) {
+            if (owners[g.item] === undefined) binds.set(g.item, g.owner);
+            if (generation > floor) {
+              floors[g.item] = generation;
+              sealFloorBumps.set(g.item, generation);
+            }
+          }
+        } else if (g.pinned) {
+          console.warn('[note] REFUSED: a share sealed alone did not open under the sender\'s pinned key', { itemId: g.item, ownerId: g.owner });
+          g.wrapTrust = 'invalid';
+        } else {
+          g.wrapTrust = 'no-key';
+          g.error = "This share can't be opened on this device yet.";
+        }
+      }
+      saveFloors(sealFloorBumps);
+
+      // Post-quantum: a seal of the same content key to this account's X-Wing key, beside
+      // the classical box. Checked only where the classical wrap verified against a pin,
+      // and under that pinned key. Another key inside is a tampered row, refused like a bad
+      // signature; a seal that does not verify or open, or a tab without the root, is set
+      // aside and the classical box stands.
+      // In the iOS shell the check goes over the key bridge (keyOps.checkShareSeal), one answer per
+      // seal, each counted like the opens above.
+      for (const [i, g] of grades.entries()) {
+        const s = result.data[i];
+        const key = openedByIndex.get(i);
+        if (g.wrapTrust !== 'verified' || !key || !g.pinned || g.item === null || g.owner === null || !myUserId) continue;
+        if (g.sealAlone || !s.pq_wrapped_key || !s.pq_wrap_signature) continue;
+        const verdict = await checkShareSeal({
+          sealB64: s.pq_wrapped_key,
+          signatureHex: s.pq_wrap_signature,
+          signerHex: g.pinned.signingPubkeyHex,
+          senderUserId: g.owner,
+          recipientUserId: myUserId,
+          itemId: g.item,
+          generation: s.content_key_generation ?? 1,
+          mldsaHex: s.pq_wrap_signature_mldsa,
+        }, key);
+        onAnswer();
+        if (verdict === 'another') {
+          console.warn('[note] REFUSED: the X-Wing seal beside this share holds another content key', { itemId: g.item, ownerId: g.owner });
+          key.fill(0);
+          openedByIndex.set(i, null);
+          g.wrapTrust = 'invalid';
+        } else if (verdict === 'aside') {
+          console.warn('[note] X-Wing seal set aside (no root, or it does not verify or open)', { itemId: g.item });
+        }
+      }
 
       // Collect sender key-change alarms across the batch so the recipient
       // can review + approve rotated keys instead of silently losing shares.
@@ -1145,6 +1276,17 @@ export const sharesInboxStore = {
       answeredHere = true;
       saveBindings(binds);
       setKeyChangeAlarms(Array.from(alarmsByUser.values()));
+      // Post-quantum signatures: the senders' ML-DSA keys beside the keys pinned
+      // for them, in the background; nothing here waits for it (lib/mldsaPinPass).
+      // Only the senders of shares this load accepted: they are the ones pinned.
+      void pinContactsMldsaKeys(
+        result.data.flatMap((s, i) => {
+          const owner = grades[i]?.owner;
+          const accepted = out[i]?.wrapTrust === 'verified' || out[i]?.wrapTrust === 'unverified';
+          return accepted && owner && s.owner_email ? [{ userId: owner, email: s.owner_email }] : [];
+        }),
+        contactMldsaDeps,
+      ).catch((e) => console.warn('[note] ML-DSA pin pass failed:', e));
       // Once more, now that the answer is about to go on screen: a share
       // dismissed while this answer was being opened (a decline that went
       // through meanwhile) is in it, and was not in `dismissedHere` when the

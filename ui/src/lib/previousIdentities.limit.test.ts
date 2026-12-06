@@ -42,6 +42,8 @@ vi.mock('./crypto', () => ({
   addPreviousIdentityKeys: (keys: Uint8Array[]) => { held.priv = [...held.priv, ...keys]; return keys.length; },
   addPreviousVaultKeys: (keys: Uint8Array[]) => { held.vault = [...held.vault, ...keys]; return keys.length; },
   getPreviousVaultKeys: () => held.vault,
+  // Earlier identities' roots (vault key v2): none in these answers.
+  earlierVaultKeysV2: () => [],
 }));
 const CURRENT = new Uint8Array(32).fill(1);
 

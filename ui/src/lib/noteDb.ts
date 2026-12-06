@@ -62,6 +62,7 @@ import { deleteDB, openDB, type IDBPDatabase } from 'idb';
 import type { NoteItem } from '../stores/notes';
 import type { RekeyJob } from './rekeyQueue';
 import { getTabAccount, isStopped, tryCanonicalAccountId } from './account';
+import { deleteFileCaches, forgetNoteFiles } from './fileCache';
 
 /** The single database older builds kept for whoever was signed in. Adopted or
  *  deleted at the first sign-in after the upgrade (adoptLegacyCache). */
@@ -306,7 +307,10 @@ export async function adoptLegacyCache(account: string, ownerKnown: boolean): Pr
 /** An erased account (lib/forgetAccount.ts): delete its database, and only its. */
 export async function forgetAccountCache(account: string): Promise<void> {
   if (dbName === cacheDbName(account)) resetDb();
-  await deleteCacheDb(cacheDbName(account), () => unregister(account));
+  await Promise.all([
+    deleteCacheDb(cacheDbName(account), () => unregister(account)),
+    deleteFileCaches({ only: [account] }),
+  ]);
 }
 
 /** The older builds' one database: an erased account's only when the browser
@@ -317,11 +321,13 @@ export async function forgetLegacyCache(): Promise<void> {
 
 /** A different account signed in: delete every other account's database. */
 export async function keepOnlyAccountCache(account: string): Promise<void> {
-  await Promise.all(
-    (await cacheAccounts())
+  const accounts = await cacheAccounts();
+  await Promise.all([
+    ...accounts
       .filter(id => id !== account)
       .map(id => deleteCacheDb(cacheDbName(id), () => unregister(id))),
-  );
+    deleteFileCaches({ allBut: account, known: accounts }),
+  ]);
 }
 
 export async function loadNotes(): Promise<NoteItem[]> {
@@ -378,6 +384,8 @@ export async function removeNote(id: string): Promise<void> {
     const instance = await db();
     await instance.delete(STORE_NOTES, id);
   } catch { /* ignore */ }
+  // Its files kept for offline (lib/fileCache) go with it.
+  await forgetNoteFiles(id);
 }
 
 export async function clearNotes(): Promise<void> {
@@ -404,9 +412,12 @@ export async function clearLocalCache(): Promise<void> {
   // re-key job left behind would try to rotate the previous account's notes
   // under the next one's keys; drafts are plaintext by definition.
   resetDb();
+  const accounts = await cacheAccounts();
   await Promise.all([
     deleteCacheDb(LEGACY_DB_NAME),
-    ...(await cacheAccounts()).map(id => deleteCacheDb(cacheDbName(id), () => unregister(id))),
+    ...accounts.map(id => deleteCacheDb(cacheDbName(id), () => unregister(id))),
+    // The files kept for offline (lib/fileCache): ciphertext, but the account's.
+    deleteFileCaches({ allBut: null, known: accounts }),
   ]);
   // NOT the offline shell's asset caches. They hold only public content-hashed
   // assets (never a note, never an API response) and the worker fills them

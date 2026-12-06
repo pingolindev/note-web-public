@@ -45,7 +45,28 @@ export interface StoredPin {
   userApprovedChangeAt?: number;
   /** Two records with different keys were found for this contact. */
   conflict?: true;
+  /**
+   * The contact's ML-DSA-65 public key (hex, 1952 bytes), pinned beside the
+   * classical keys once their account statement verified under the pinned
+   * signing key (post-quantum signatures). Absent until then, and
+   * after an approved key change.
+   */
+  mldsaPubkeyHex?: string;
+  /**
+   * The X-Wing public key (hex, 1216 bytes) the same account statement named, which both its
+   * halves vouch for (the account's key statements): pinned and cleared with
+   * `mldsaPubkeyHex`. A share is sealed only to this key once it is pinned.
+   */
+  kemPubkeyHex?: string;
 }
+
+/** A stored ML-DSA key as it is kept: 3904 hex characters, lower case; anything else is none. */
+const mldsaOf = (v: unknown): string | undefined =>
+  (typeof v === 'string' && /^[0-9a-fA-F]{3904}$/.test(v) ? v.toLowerCase() : undefined);
+
+/** A stored X-Wing key as it is kept: 2432 hex characters, lower case; anything else is none. */
+const kemOf = (v: unknown): string | undefined =>
+  (typeof v === 'string' && /^[0-9a-fA-F]{2432}$/.test(v) ? v.toLowerCase() : undefined);
 
 /** The keys a conflict holds. No real key is all zero, so an older build
  *  reading this store sees a changed key too. */
@@ -74,12 +95,17 @@ const earliest = (a: number, b: number): number => (a && b ? Math.min(a, b) : a 
 function normalized(r: StoredPin): StoredPin {
   if (r.conflict === true) return conflictPin(time(r.firstPinnedAt), time(r.lastVerifiedAt));
   const approved = time(r.userApprovedChangeAt);
+  const mldsa = mldsaOf(r.mldsaPubkeyHex);
+  // The X-Wing key goes only with the ML-DSA key it was pinned beside.
+  const kem = mldsa ? kemOf(r.kemPubkeyHex) : undefined;
   return {
     sharingPubkeyHex: r.sharingPubkeyHex.toLowerCase(),
     signingPubkeyHex: r.signingPubkeyHex.toLowerCase(),
     firstPinnedAt: time(r.firstPinnedAt),
     lastVerifiedAt: time(r.lastVerifiedAt),
     ...(approved ? { userApprovedChangeAt: approved } : {}),
+    ...(mldsa ? { mldsaPubkeyHex: mldsa } : {}),
+    ...(kem ? { kemPubkeyHex: kem } : {}),
   };
 }
 
@@ -91,12 +117,23 @@ function combined(a: StoredPin, b: StoredPin): StoredPin {
     return conflictPin(first, last);
   }
   const approved = Math.max(a.userApprovedChangeAt ?? 0, b.userApprovedChangeAt ?? 0);
+  // One ML-DSA key from the two, or none when they disagree: it is pinned again
+  // from the contact's statement, which only their signing key signs.
+  const mldsa = a.mldsaPubkeyHex && b.mldsaPubkeyHex && a.mldsaPubkeyHex !== b.mldsaPubkeyHex
+    ? undefined
+    : a.mldsaPubkeyHex ?? b.mldsaPubkeyHex;
+  // The X-Wing key named beside it goes with it: none without it, none when the two disagree.
+  const kem = !mldsa || (a.kemPubkeyHex && b.kemPubkeyHex && a.kemPubkeyHex !== b.kemPubkeyHex)
+    ? undefined
+    : a.kemPubkeyHex ?? b.kemPubkeyHex;
   return {
     sharingPubkeyHex: a.sharingPubkeyHex,
     signingPubkeyHex: a.signingPubkeyHex,
     firstPinnedAt: first,
     lastVerifiedAt: last,
     ...(approved ? { userApprovedChangeAt: approved } : {}),
+    ...(mldsa ? { mldsaPubkeyHex: mldsa } : {}),
+    ...(kem ? { kemPubkeyHex: kem } : {}),
   };
 }
 

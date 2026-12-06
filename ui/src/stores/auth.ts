@@ -40,6 +40,7 @@ import {
   accountKeysFrom,
   sameAccountKeys,
   wipeTabState,
+  hasPqRoot,
   type StoredKeyProbe,
 } from '../lib/crypto';
 import { adoptLegacyCache, clearLocalCache, keepOnlyAccountCache } from '../lib/noteDb';
@@ -55,7 +56,10 @@ import type { KeysUnavailableReason } from '../lib/lockedCopy';
 import { inBridgeMode } from '../lib/keyBridge';
 import { adoptKeptTrust } from '../lib/keptTrust';
 import { isAndroidShell, isIosShell } from '../lib/offlineShell';
+import { awaitingParent, mayRegisterPush, minorOf, sameMinor, type Minor } from '../lib/family';
 import { resetPreviousIdentities } from '../lib/previousIdentities';
+import { forgetNoteReads, noteReadsFrom, setNoteReadsRefresher } from '../lib/vaultWriter';
+import { pqReadsToReport } from '../lib/pqWriters';
 import {
   accountFetch,
   AccountMismatchError,
@@ -137,12 +141,59 @@ interface User {
    *  sharer by it (auth hands Note's server nobody's name), and a note's edit
    *  lock shows it to the others editing. */
   display_name?: string | null;
+  /** `minor` of /auth/me (lib/family.ts): null for an adult. A child's account
+   *  awaiting a parent shows only the awaiting screen (App.tsx). */
+  minor?: Minor | null;
 }
 
 const [user, setUser] = createSignal<User | null>(null);
 const [isLoggedIn, setIsLoggedIn] = createSignal(false);
 const [isReady, setIsReady] = createSignal(false);
-const [keysLoaded, setKeysLoaded] = createSignal(false);
+const [keysLoaded, setKeysLoadedSignal] = createSignal(false);
+
+/** The tab's keys are loaded, or not. When they are, a browser tab that holds
+ *  the account root says what it reads (post-quantum readiness). */
+function setKeysLoaded(loaded: boolean): void {
+  setKeysLoadedSignal(loaded);
+  if (loaded) void reportPqReadsOnce();
+}
+
+// Post-quantum readiness: a browser tab that holds the account root reads
+// vault key v2 (bits 1 | 2) and says so for its session, once a page load and
+// account. The web UI inside a native shell never reports: the shell's session
+// is the app's, and the app reports.
+// The vault writer's readiness, read again when it has aged: only for the account this tab is
+// signed in as (lib/vaultWriter).
+setNoteReadsRefresher(async () => {
+  const account = expectedAccount()?.id ?? null;
+  const r = await accountFetch(`${API_URL}/auth/me`, { credentials: 'include' });
+  if (!r.ok) return;
+  const body = await r.json();
+  if (account && tryCanonicalAccountId(body?.data?.id) === account) noteReadsFrom(body?.data);
+});
+
+let pqReadsReportedFor: string | null = null;
+async function reportPqReadsOnce(): Promise<void> {
+  const account = expectedAccount()?.id ?? null;
+  if (!account || pqReadsReportedFor === account) return;
+  if (inBridgeMode() || isAndroidShell() || isIosShell() || !hasPqRoot()) return;
+  pqReadsReportedFor = account;
+  try {
+    const response = await accountFetch(`${API_URL}/auth/session/pq-reads`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      // 1 root | 2 vault key v2 | 16 a share's seal alone, which the inbox opens and asks for,
+      // and 32 where this page writes seals, each with its ML-DSA half (lib/pqWriters).
+      body: JSON.stringify({ reads: pqReadsToReport(), client: 'web' }),
+    });
+    // Read the answer: a fetch whose body nobody reads stays open in the browser (DevTools never
+    // sees it finish), and a page with a request open never goes network-idle.
+    await response.text();
+  } catch {
+    // Not reported: the next page load tries again.
+  }
+}
 
 /**
  * Why this tab is signed in but holds no E2EE keys, or null when it has them
@@ -317,6 +368,39 @@ function adoptPlan(answer: { id?: unknown; entitled_products?: unknown } | undef
   if (cached?.id !== u.id) return;
   try {
     localStorage.setItem(SESSION_KEY_NAME, JSON.stringify({ ...cached, entitled_products: entitled }));
+  } catch { /* non-fatal */ }
+}
+
+/**
+ * Take `minor` from an /auth/me this tab already made, for this account, or
+ * from auth's answer to a code or to "I'm 18 now": a parent's approval (or its
+ * withdrawal) changes it under an open page, and the awaiting screen comes and
+ * goes with it.
+ */
+function adoptMinor(answer: { id?: unknown; minor?: unknown } | undefined): void {
+  const u = user();
+  if (!u || !answer || tryCanonicalAccountId(answer.id) !== u.id) return;
+  setMinor(minorOf(answer.minor));
+}
+
+/** Set this account's `minor` (and its cached copy). */
+function setMinor(minor: Minor | null): void {
+  const u = user();
+  if (!u || sameMinor(u.minor ?? null, minor)) return;
+  setUser({ ...u, minor });
+  // Push follows the approval: none while the account waits for a parent,
+  // back once a parent approves (lib/family mayRegisterPush).
+  const allowedBefore = mayRegisterPush(u.minor);
+  const allowed = mayRegisterPush(minor);
+  if (allowedBefore && !allowed) {
+    void unsubscribePush();
+  } else if (!allowedBefore && allowed && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    void ensurePushSubscription();
+  }
+  const cached = readCachedSession();
+  if (cached?.id !== u.id) return;
+  try {
+    localStorage.setItem(SESSION_KEY_NAME, JSON.stringify({ ...cached, minor }));
   } catch { /* non-fatal */ }
 }
 
@@ -598,6 +682,7 @@ function writeCachedSession(
       guardian_managed: u.guardian_managed,
       display_name: u.display_name ?? null,
       entitled_products: u.entitled_products,
+      minor: u.minor ?? null,
       sharing_public_key: keys.sharing_public_key,
       signing_public_key: keys.signing_public_key,
       verifiedAt: nowMs,
@@ -645,6 +730,7 @@ async function resumeFromCache(): Promise<boolean> {
     registration_status: s.registration_status,
     guardian_managed: s.guardian_managed,
     display_name: s.display_name ?? null,
+    minor: minorOf(s.minor),
   });
   setIsLoggedIn(true);
   setIsOffline(true);
@@ -685,6 +771,7 @@ function setCachedOwner(id: string): void {
  */
 async function wipeLocalUserData(): Promise<void> {
   clearKeys();
+  forgetNoteReads();
   clearRetainedKeys();
   // The previous account's recovered pre-reset keys, its count and the
   // re-check's pending flag must not carry over to the next account.
@@ -710,6 +797,14 @@ export const authStore = {
   // the <PendingReview/> gate; Note is blocked server-side anyway (the JWT
   // audience excludes "note" until approval). Cleared once an admin approves.
   isPending: () => user()?.registration_status === 'pending',
+
+  /** `minor` of /auth/me: null for an adult (lib/family.ts). */
+  minor: (): Minor | null => user()?.minor ?? null,
+  /** A child's account no parent has approved yet: the app shows only the
+   *  awaiting screen (App.tsx, components/AwaitingParent.tsx). */
+  isAwaitingParent: () => awaitingParent(user()?.minor),
+  /** Take auth's answer to a code or to "I'm 18 now". */
+  setMinor,
 
   isReady: () => isReady(),
   keysLoaded: () => keysLoaded(),
@@ -803,6 +898,7 @@ export const authStore = {
         sharing_public_key?: string | null;
         signing_public_key?: string | null;
         entitled_products?: unknown;
+        minor?: unknown;
       };
     };
     try {
@@ -819,6 +915,7 @@ export const authStore = {
       return;
     }
     adoptPlan(body.data);
+    adoptMinor(body.data);
   },
 
   async checkAuth() {
@@ -910,6 +1007,8 @@ export const authStore = {
         setIsReady(true);
         return;
       }
+      // Whether every Note session of the account reads vault key v2 (lib/vaultWriter).
+      noteReadsFrom(userData?.data);
       // Before hydrating anything: if the authenticated user differs
       // from the last one we cached decrypted notes for, run the full logout
       // wipe so account B never renders account A's cache. First login (no prior
@@ -936,6 +1035,7 @@ export const authStore = {
       setTabAccount(accountId);
       expectAccount(accountKeysFrom(
         accountId, userData.data.sharing_public_key, userData.data.signing_public_key,
+        userData.data.kem_public_key,
       ));
 
       const confirmed: User = {
@@ -945,14 +1045,19 @@ export const authStore = {
         registration_status: userData.data.registration_status,
         guardian_managed: userData.data.guardian_managed,
         display_name: typeof userData.data.display_name === 'string' ? userData.data.display_name : null,
+        minor: minorOf(userData.data.minor),
       };
       setUser(confirmed);
       setIsLoggedIn(true);
       // Re-arm push for this account. Sign-out unsubscribes (above), and the
-      // only other subscribe lives inside the reminder picker; without this,
+      // only other subscribe lives inside the reminder picker. Without this,
       // after a re-login reminders would stay silent on this browser until the
       // next reminder was set. Runs only if permission was granted earlier.
-      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      // An account waiting for a parent registers none, and drops any this
+      // browser holds (lib/family mayRegisterPush).
+      if (!mayRegisterPush(confirmed.minor)) {
+        void unsubscribePush();
+      } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         void ensurePushSubscription();
       }
       // The server just confirmed this session, so any earlier offline resume

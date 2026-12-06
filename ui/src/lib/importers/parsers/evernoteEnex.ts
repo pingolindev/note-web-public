@@ -77,12 +77,51 @@ export async function* parseEvernoteEnex(file: Blob): AsyncGenerator<ImportProgr
 }
 
 /**
+ * One ENML table as a pipe table: the first row is the header, short rows
+ * are padded, a cell's markup goes (its lines joined by spaces) and its pipes
+ * are escaped, as typed ones and as `&#124;` (the entities are decoded later,
+ * with the rest of the note).
+ */
+function tableToPipes(inner: string): string {
+  const cell = (html: string) => html
+    .replace(/<br\s*\/?>|<\/(p|div|li)>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&#124;|&#x7c;|&verbar;/gi, '|')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\|/g, '\\|');
+  const rows = [...inner.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+    .map((tr) => [...tr[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((td) => cell(td[1])))
+    .filter((cells) => cells.length > 0);
+  if (rows.length === 0) return cell(inner);
+  const cols = Math.max(...rows.map((r) => r.length));
+  const line = (cells: string[]) => '| ' + Array.from({ length: cols }, (_, k) => cells[k] ?? '').join(' | ') + ' |';
+  return [line(rows[0]), '|' + Array(cols).fill(' --- ').join('|') + '|', ...rows.slice(1).map(line)].join('\n');
+}
+
+/**
+ * ENML's tables as pipe tables. The tag strip below would otherwise
+ * run a row's cells together into one word. Innermost first: a
+ * table inside another one's cell ends up as text in that cell.
+ */
+function tablesToPipes(enml: string): string {
+  let out = enml;
+  for (let guard = 0; guard < 200; guard++) {
+    const m = /<table\b[^>]*>((?:(?!<table\b)[\s\S])*?)<\/table>/i.exec(out);
+    if (!m) break;
+    out = out.slice(0, m.index) + '\n' + tableToPipes(m[1]) + '\n' + out.slice(m.index + m[0].length);
+  }
+  return out;
+}
+
+/**
  * Crude ENML → plain-text. ENML is a subset of XHTML; we strip
  * tags and decode the common entities so the user sees readable
- * content. There is no HTML→Markdown conversion.
+ * content. Tables become pipe tables (tablesToPipes); there is no other
+ * HTML→Markdown conversion.
  */
-function enmlToText(enml: string): string {
-  return enml
+export function enmlToText(enml: string): string {
+  return tablesToPipes(enml)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/?(p|div|li)>/gi, '\n')
     .replace(/<[^>]+>/g, '')

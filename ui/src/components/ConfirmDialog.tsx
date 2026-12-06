@@ -60,6 +60,8 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** Paints the confirm button as destructive and focuses Cancel instead. */
   destructive?: boolean;
+  /** A page the question is about, one tap away under the detail (opens in a new tab). */
+  link?: { label: string; href: string };
 }
 
 interface Pending extends ConfirmOptions {
@@ -175,6 +177,13 @@ export const ConfirmHost: Component = () => {
               <h2 id="confirm-dialog-message">{p().message}</h2>
               <Show when={p().detail}>
                 <p id="confirm-dialog-detail">{p().detail}</p>
+              </Show>
+              <Show when={p().link}>
+                {(link) => (
+                  <p class="confirm-link">
+                    <a href={link().href} target="_blank" rel="noopener noreferrer">{link().label}</a>
+                  </p>
+                )}
               </Show>
             </div>
             <div class="modal-actions confirm-actions">

@@ -46,6 +46,8 @@ let currentVault: Uint8Array | null = null;
 vi.mock('./crypto', () => ({
   isCryptoReady: () => true,
   getVaultKey: () => currentVault,
+  // The store's keys as crypto gives them before new writes go under v2: the vault key alone.
+  localStoreVaultKeys: () => (currentVault ? { seal: currentVault, alsoOpens: [] } : null),
   getPreviousVaultKeys: () => [],
   generateContentKey: () => new Uint8Array(32).fill(7),
   wrapContentKeyWithVault: () => ({ wrappedKey: 'wrap-1', nonce: 'wrapn-1' }),

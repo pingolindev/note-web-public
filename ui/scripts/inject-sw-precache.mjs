@@ -62,7 +62,15 @@ function walk(dir, prefix) {
   return out;
 }
 const assetsDir = join(DIST, 'assets');
-const assets = existsSync(assetsDir) ? walk(assetsDir, '/assets').sort() : [];
+/**
+ * pdf.js's data (scripts/copy-pdfjs-data.mjs): only its decoders and ICC
+ * profile are precached. The character maps and standard fonts are 2.5 MB that
+ * few documents read; offline, text in such a document's fonts may not show.
+ */
+const PDFJS_DATA = /^\/assets\/pdfjs-[^/]+\//;
+const PDFJS_OFFLINE = /^\/assets\/pdfjs-[^/]+\/(wasm\/[^/]+\.wasm|iccs\/[^/]+\.icc)$/;
+const assets = (existsSync(assetsDir) ? walk(assetsDir, '/assets').sort() : [])
+  .filter((url) => !PDFJS_DATA.test(url) || PDFJS_OFFLINE.test(url));
 
 if (!assets.length) {
   console.error('inject-sw-precache: no assets found — refusing to ship an empty precache');

@@ -149,37 +149,73 @@ function deriveKey(sodium: Sodium, passphrase: string, salt: Uint8Array, memoryK
   );
 }
 
-/** Seal a backup document under a passphrase. */
-export async function sealBackup(payload: unknown, passphrase: string, product: string): Promise<EncryptedContainer> {
+/**
+ * The key a sealed backup's files are sealed under (a backup with attachments,
+ * lib/backupFiles.ts): derived from the passphrase key, so one passphrase opens
+ * the document and its files, while the document's own key seals nothing else.
+ */
+function filesKeyFrom(sodium: Sodium, key: Uint8Array): Uint8Array {
+  return sodium.crypto_kdf_derive_from_key(32, 1, 'pgnfiles', key);
+}
+
+/** One sealed backup in the making: the passphrase key derived once (Argon2id
+ *  is the slow part), the files key beside it, then the document sealed last,
+ *  since it lists the files. `dispose` forgets both keys. */
+export interface BackupSealer {
+  filesKey: Uint8Array;
+  seal(payload: unknown): EncryptedContainer;
+  dispose(): void;
+}
+
+export async function backupSealer(passphrase: string, product: string): Promise<BackupSealer> {
   if (!passphrase) throw new Error('A passphrase is required to encrypt a backup.');
   const sodium = await loadSodium();
 
   const salt = sodium.randombytes_buf(SALT_BYTES);
-  const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
   const key = deriveKey(sodium, passphrase, salt, KDF_MEMORY_KIB, KDF_ITERATIONS);
+  const filesKey = filesKeyFrom(sodium, key);
 
-  const header: Omit<EncryptedContainer, 'ciphertext'> = {
-    format: CONTAINER_FORMAT,
-    formatVersion: CONTAINER_VERSION,
-    product,
-    createdAt: new Date().toISOString(),
-    kdf: { algorithm: 'argon2id', memoryKib: KDF_MEMORY_KIB, iterations: KDF_ITERATIONS, salt: b64(sodium, salt) },
-    cipher: 'xchacha20poly1305-ietf',
-    nonce: b64(sodium, nonce),
+  return {
+    filesKey,
+    seal(payload: unknown): EncryptedContainer {
+      const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+      const header: Omit<EncryptedContainer, 'ciphertext'> = {
+        format: CONTAINER_FORMAT,
+        formatVersion: CONTAINER_VERSION,
+        product,
+        createdAt: new Date().toISOString(),
+        kdf: { algorithm: 'argon2id', memoryKib: KDF_MEMORY_KIB, iterations: KDF_ITERATIONS, salt: b64(sodium, salt) },
+        cipher: 'xchacha20poly1305-ietf',
+        nonce: b64(sodium, nonce),
+      };
+
+      const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+        sodium.from_string(JSON.stringify(payload)),
+        headerAad(sodium, header),
+        null,
+        nonce,
+        key,
+      );
+
+      // The container blob is the whole vault, the one payload here that is
+      // large enough for the codec to matter (see lib/fastBase64.ts).
+      return { ...header, ciphertext: toB64Fast(ciphertext, (v) => b64(sodium, v)) };
+    },
+    dispose() {
+      sodium.memzero(key);
+      sodium.memzero(filesKey);
+    },
   };
+}
 
-  const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-    sodium.from_string(JSON.stringify(payload)),
-    headerAad(sodium, header),
-    null,
-    nonce,
-    key,
-  );
-  sodium.memzero(key);
-
-  // The container blob is the whole vault, the one payload here that is
-  // large enough for the codec to matter (see lib/fastBase64.ts).
-  return { ...header, ciphertext: toB64Fast(ciphertext, (v) => b64(sodium, v)) };
+/** Seal a backup document under a passphrase. */
+export async function sealBackup(payload: unknown, passphrase: string, product: string): Promise<EncryptedContainer> {
+  const sealer = await backupSealer(passphrase, product);
+  try {
+    return sealer.seal(payload);
+  } finally {
+    sealer.dispose();
+  }
 }
 
 /** Does this parsed JSON look like a sealed container rather than a plain backup? */
@@ -190,7 +226,8 @@ export function isEncryptedContainer(parsed: unknown): parsed is EncryptedContai
 }
 
 export type OpenResult =
-  | { ok: true; payload: unknown }
+  /** `filesKey`: asked for, the key the backup's files are sealed under. */
+  | { ok: true; payload: unknown; filesKey?: Uint8Array }
   | { ok: false; error: string; wrongPassphrase?: boolean };
 
 /**
@@ -200,7 +237,11 @@ export type OpenResult =
  * always is, but note it is also what a tampered file looks like, and the
  * message says so rather than implying the file is fine and the user is wrong.
  */
-export async function openBackup(container: unknown, passphrase: string): Promise<OpenResult> {
+export async function openBackup(
+  container: unknown,
+  passphrase: string,
+  opts: { filesKey?: boolean } = {},
+): Promise<OpenResult> {
   if (!isEncryptedContainer(container)) {
     return { ok: false, error: 'That file is not an encrypted Pingolin backup.' };
   }
@@ -240,8 +281,9 @@ export async function openBackup(container: unknown, passphrase: string): Promis
       nonce,
       key,
     );
+    const filesKey = opts.filesKey ? filesKeyFrom(sodium, key) : undefined;
     sodium.memzero(key);
-    return { ok: true, payload: JSON.parse(sodium.to_string(plain)) };
+    return { ok: true, payload: JSON.parse(sodium.to_string(plain)), ...(filesKey ? { filesKey } : {}) };
   } catch {
     return {
       ok: false,

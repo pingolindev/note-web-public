@@ -31,7 +31,7 @@ import {
   encryptWithContentKey, decryptWithContentKey, opensBoundToItem, vaultKeyThatOpens,
 } from '../lib/crypto';
 import { ensurePreviousIdentities, previousIdentitiesAnswered } from '../lib/previousIdentities';
-import { notebooksStore } from './notebooks';
+import { notebooksStore, type NotebookShareRecipient } from './notebooks';
 import { sharesInboxStore } from './sharesInbox';
 import { authStore, getCachedOwner } from './auth';
 import {
@@ -57,12 +57,14 @@ import { awaitsInvitation, pendingNotebookIds, unansweredFrom, type InvitationSt
 import { matchesSearch } from '../lib/noteSearch';
 import { moveOfPeople, sameNotebook, serverNotebook, settled, withChange, type Addressed } from '../lib/notebookMove';
 import { noteDocument } from '../lib/noteDocument';
+import { parseCover, type NoteCover } from '../lib/noteCover';
 import { askTwice } from '../lib/askTwice';
 import { positivelyOwn, rescuePlan, type RescueOutcome } from '../lib/noteRescue';
 import {
   placeNote, shouldShowQueued, editsIn, hasEdits, foldIntoCreate, createFromCard, afterCreate, afterLanding, carriesText,
 } from '../lib/pendingNotes';
 import { isAccountStop, isStopped, scopedGetItem, scopedRemoveItem, scopedSetItem, tryCanonicalAccountId } from '../lib/account';
+import { awaitingParentRefusal } from '../lib/family';
 import { registerOwnNoteCheck } from '../lib/ownNotes';
 import { firstByKey } from '../lib/listIndex';
 import { oneAtATime, type RunControl } from '../lib/oneAtATime';
@@ -110,7 +112,7 @@ export function ownsSharedCache(): boolean {
 const KNOWN_CONTENT_KEYS = new Set([
   'title', 'body', 'note_type', 'color', 'is_pinned', 'is_archived',
   'labels', 'checklist_items', 'sort_order', 'edit_mode', 'notebook_id',
-  'has_attachments',
+  'has_attachments', 'cover',
 ]);
 
 /** Everything in the decrypted JSON that isn't ours, kept verbatim. */
@@ -158,6 +160,9 @@ export interface NoteItem {
    */
   ownerNotebookId?: string | null;
   hasAttachments: boolean;
+  /** A small copy of the note's first image, for its card (lib/noteCover.ts).
+   *  Absent or null: none. */
+  cover?: NoteCover | null;
   /**
    * True when WE have shared this note with someone. Comes from the server
    * (`shared_by_me` on the sync row) rather than from the encrypted content,
@@ -357,6 +362,17 @@ interface ServerItem {
    * item (see the create path), so a hint beside the payload's own notebook
    * id, never instead of it. */
   notebook_id?: string | null;
+}
+
+/** notesStore.readOwnNotes: what "Save my notes" saves of an account. */
+export interface OwnNotesRead {
+  notes: NoteItem[];
+  /** The account's notes this browser couldn't open, sorted. */
+  undecryptableNoteIds: string[];
+  notebooks: { id: string; name: string }[];
+  labelColors: Record<string, string>;
+  editorModes: Record<string, string>;
+  notebookShares: Record<string, NotebookShareRecipient[]>;
 }
 
 interface SyncResponse {
@@ -1194,6 +1210,7 @@ function decryptServerItem(item: ServerItem, myUserId: string | null): NoteItem 
       editMode: parsed.edit_mode || 'rich',
       ...receiveNotebookId(parsed.notebook_id, fromIncomingShare),
       hasAttachments: parsed.has_attachments || false,
+      cover: parseCover(parsed.cover),
       isShared: item.shared_by_me === true,
       sharedWithCount: typeof item.shared_with_count === 'number'
         ? item.shared_with_count
@@ -1927,6 +1944,20 @@ async function notebookNoteRecipients(notebookId: string) {
 
 const syncOneAtATime = oneAtATime((run) => notesStore.syncOnce(run));
 
+/**
+ * A write refused because the account waits for a parent (lib/family
+ * `awaitingParentRefusal`): what was written stays queued, and the page asks
+ * auth again who it is, so the waiting screen takes the notes' place
+ * (App.tsx). At most once a minute.
+ */
+let parentRecheckAt = 0;
+function askAgainForParent(): void {
+  const now = Date.now();
+  if (now - parentRecheckAt < 60_000) return;
+  parentRecheckAt = now;
+  void authStore.recheckAccount();
+}
+
 export const notesStore = {
   notes,
   syncing,
@@ -2087,6 +2118,87 @@ export const notesStore = {
    */
   sync(): Promise<void> {
     return syncOneAtATime();
+  },
+
+  /**
+   * Every note this account owns, and its notebook list, read from the server
+   * and opened here, for "Save my notes" on the waiting screen
+   * (components/AwaitingParent.tsx). A child's account whose approval was
+   * withdrawn, or ran out, waits for a parent again and is deleted after 60
+   * days: saving them is how the child keeps their notes, and while it waits
+   * the child may only read.
+   *
+   * Read only: the pages are read and opened, and nothing is written, here or
+   * on the server. Not `sync`, which also finishes invitations, sends notes
+   * again and takes back moves; the list is opened by
+   * notebooksStore.openListOf, not adopted by loadFromSyncedItems, which can
+   * write it again. Nothing is kept: the notes go into the file. Null when the
+   * server couldn't be read to the end.
+   */
+  async readOwnNotes(): Promise<OwnNotesRead | null> {
+    if (!isCryptoReady()) return null;
+    const me = tryCanonicalAccountId(authStore.user()?.id ?? null);
+    if (!me) return null;
+    // As a sync does first: notes from before a password reset open with the
+    // identities it recovers.
+    await ensurePreviousIdentities('/api/v1').catch(() => {});
+    const own: NoteItem[] = [];
+    const unreadable = new Set<string>();
+    const lists: ServerItem[] = [];
+    let cursor = '1970-01-01T00:00:00Z';
+    let cursorId: string | null = null;
+    // 100,000 rows; past that, a server that never says it is done.
+    for (let page = 0; page < 1000; page++) {
+      let url = `/api/v1/sync/pull?since=${encodeURIComponent(cursor)}&limit=100`;
+      if (cursorId) url += `&since_id=${encodeURIComponent(cursorId)}`;
+      const result = await apiRequest<SyncResponse>(url);
+      if (!result.success) return null;
+      const { items, cursor: nextCursor, cursor_id: nextCursorId, has_more } = result.data;
+      for (const item of items) {
+        if (tryCanonicalAccountId(item.user_id) !== me) continue;
+        if (item.item_type !== 1) { lists.push(item); continue; }
+        if (item.deleted) continue;
+        const note = decryptServerItem(item, me);
+        if (note) own.push(note);
+        else unreadable.add(item.id);
+      }
+      if (!has_more) {
+        const list = notebooksStore.openListOf(lists);
+        return {
+          notes: own,
+          undecryptableNoteIds: [...unreadable].sort(),
+          notebooks: list?.notebooks ?? [],
+          labelColors: list?.labelColors ?? {},
+          editorModes: list?.editorModes ?? {},
+          notebookShares: list?.notebookShares ?? {},
+        };
+      }
+      // A page that doesn't move on would be read again for ever.
+      if (!nextCursor || (nextCursor === cursor && (nextCursorId ?? null) === cursorId)) return null;
+      cursor = nextCursor;
+      cursorId = nextCursorId ?? null;
+    }
+    return null;
+  },
+
+  /**
+   * What this browser wrote and couldn't send yet: the latest copy of each of
+   * the account's own notes still waiting in the send queue, for "Save my
+   * notes" (lib/saveMyNotes.ts). A refusal until a parent approves keeps a
+   * write queued (lib/family `awaitingParentRefusal`). Read only, like
+   * readOwnNotes.
+   */
+  async unsentOwnNotes(): Promise<NoteItem[]> {
+    const unsent: NoteItem[] = [];
+    for (const entry of await noteDb.listPending()) {
+      // Only a move's sharing is owed: its words are on the server.
+      if (entry.sharingOnly) continue;
+      // A create carries what was changed on its card while it waited.
+      const note = entry.op === 'create' && entry.edits ? { ...entry.note, ...entry.edits } : entry.note;
+      if (note.deleted || note.foreignOwner === true) continue;
+      unsent.push(note);
+    }
+    return unsent;
   },
 
   /** One sync, started now whatever else is running. For `sync` alone to call. */
@@ -2622,7 +2734,7 @@ export const notesStore = {
       // fan-out below instead. Left as a refusal, a note written offline would
       // be shown as saved and then dropped at its replay.
       let placementRefused = false;
-      if (!result.success && result.status === 403 && notebookIdForServer !== null) {
+      if (!result.success && result.status === 403 && notebookIdForServer !== null && !awaitingParentRefusal(result)) {
         placementRefused = true;
         result = await post(null);
       }
@@ -2794,7 +2906,9 @@ export const notesStore = {
         // IDB only if this tab still owns it (see ownsSharedCache); a stale
         // post-account-switch tab must not seed B's queue with A's plaintext.
         // flushPending replays this via createNote(note, id).
-        if (result.status === undefined || result.status >= 500 || result.status === 429) {
+        // A refusal until a parent approves is kept the same way.
+        if (result.status === undefined || result.status >= 500 || result.status === 429 || awaitingParentRefusal(result)) {
+          if (awaitingParentRefusal(result)) askAgainForParent();
           return waitForReplay();
         }
         return refusedForGood();
@@ -3014,9 +3128,10 @@ export const notesStore = {
           // the owner branch. On next flushPending, updateNote runs again
           // and hits this same shared-note branch (inbox content key is
           // restored by the preceding sharesInboxStore.load() in sync).
-          // 429 (rate-limited) is transient too: queue it rather than drop
-          // the edit on the floor.
-          if (result.status === undefined || result.status >= 500 || result.status === 429) {
+          // 429 (rate-limited) is transient too, so queue it rather than drop
+          // the edit on the floor. So is a refusal until a parent approves.
+          if (result.status === undefined || result.status >= 500 || result.status === 429 || awaitingParentRefusal(result)) {
+            if (awaitingParentRefusal(result)) askAgainForParent();
             const snapshot: NoteItem = { ...existing, ...content };
             sharesInboxStore.applyLocalEdit(id, snapshot, new Date().toISOString());
             if (cached) {
@@ -3308,8 +3423,10 @@ export const notesStore = {
         // Offline or server error: queue for later if no cached version
         // exists. 429 (rate-limited) is transient too, so queue it instead of
         // losing the edit (the 4xx floor would otherwise drop a rate-limited
-        // save silently).
-        if (result.status === undefined || result.status >= 500 || result.status === 429) {
+        // save silently). So is a refusal until a parent approves: dropped,
+        // a queued edit would be lost at the next pull.
+        if (result.status === undefined || result.status >= 500 || result.status === 429 || awaitingParentRefusal(result)) {
+          if (awaitingParentRefusal(result)) askAgainForParent();
           const snapshot: NoteItem = waiting();
           // Still update local state so the UI reflects the user's intent.
           setNotes(prev => prev.map(n => n.id === id ? snapshot : n));

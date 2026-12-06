@@ -30,10 +30,12 @@
  *   and nothing else.
  *
  * What it deliberately does not carry
- *   - Attachment bytes. They live in object storage, up to 100MB a user, and
- *     embedding them turns a text file into something a browser cannot build.
- *     The manifest below names them instead, so a restore can say what it could
- *     not bring back rather than silently dropping it.
+ *   - Attachment bytes, in the JSON. They live in object storage, and embedding
+ *     them turns a text file into something a browser cannot build. The
+ *     manifest below names them, so a restore can say what it could not bring
+ *     back rather than silently dropping it. An export with attachments is a
+ *     .zip instead (lib/backupFiles.ts): this JSON as `backup.json`, the files
+ *     beside it, and each manifest entry lists the files it carries (`files`).
  *   - Cached key material for notebook share recipients (their public keys and
  *     user ids). A restore must look those up fresh: reusing a cached key
  *     wraps a note for whoever held that key, which after a rotation is the
@@ -98,11 +100,30 @@ export interface BackupShareRecipient {
   permission: 'edit' | 'view';
 }
 
-/** Named, not carried. See the header. */
+/** A file a .zip backup carries (lib/backupFiles.ts). */
+export interface BackupFile {
+  name: string;
+  type: string;
+  /** Bytes of the file itself. */
+  size: number;
+  /** Hex SHA-256 of the file itself: a restore adds only a file that matches. */
+  sha256: string;
+  /** Where it is in the zip (sealed in a sealed backup, under a name that says nothing). */
+  path: string;
+  /** Its attachment id when the backup was made: the note's text refers to it
+   *  where the image is shown in the text (lib/inlineImages), and a restore,
+   *  which gives the file a new id, rewrites the text to match. */
+  id?: string;
+}
+
+/** Named, and in a .zip backup carried. See the header. */
 export interface BackupAttachmentRef {
   noteId: string;
   /** Null when the client could not read the attachment list for that note. */
   filenames: string[] | null;
+  /** In a .zip backup, the files it carries: those sealed under the note's own
+   *  key (a file flagged as opened only under an old key is named, not carried). */
+  files?: BackupFile[];
 }
 
 export interface NoteBackup {

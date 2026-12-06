@@ -24,8 +24,10 @@ import { join, relative } from 'node:path';
  * Wiring, read from the source (the repo has no DOM tests; the rules
  * themselves are unit-tested in attachmentTrust.test.ts and
  * attachmentUpload.test.ts). What must not drift:
- *  - a blob opens only under blobKeysFor (the page) or the previous key alone
- *    (the re-key), never under a list that adds the retired keys;
+ *  - a blob opens only under blobKeysFor (the page, and a backup's export of
+ *    the files whose metadata opened under the note's own key) or the previous
+ *    key alone (the re-key), never under a list that adds the retired keys; a
+ *    sealed backup's files open under that backup's own files key;
  *  - the retired store is read only by the page's lazy opener and the export's
  *    filename list;
  *  - "seen" is marked only by an image's load, a video's play, and a download
@@ -60,17 +62,25 @@ const read = (file: string) => readFileSync(join(SRC, file), 'utf8');
 describe('which keys open an attachment', () => {
   it('a blob opens only under blobKeysFor on the page, and the previous key alone in the re-key', () => {
     expect(uses(/decryptResponse\(/).filter((u) => !/export async function decryptResponse\(/.test(u))).toEqual([
-      'components/AttachmentButton.tsx: const dec = await decryptResponse(',
+      'lib/attachmentStore.ts: const dec = await decryptResponse(',
       'lib/attachmentUpload.ts: const dec = await decryptResponse([oldKey], resp);',
+      "lib/backupFiles.ts: const dec = resp ? await decryptResponse(blobKeysFor(c.opened, c.key), resp, c.type || 'application/octet-stream') : null;",
+      "lib/backupFiles.ts: const dec = await decryptResponse([filesKey], new Response(blob), file.type || 'application/octet-stream');",
     ]);
-    expect(read('components/AttachmentButton.tsx'))
-      .toMatch(/const dec = await decryptResponse\(\n\s*blobKeysFor\(att\.opened, props\.contentKey\),\n/);
+    // The backup export carries only files whose metadata opened under the
+    // note's own key: opened with NO retired keys, and a flagged one skipped.
+    const backup = read('lib/backupFiles.ts');
+    expect(backup).toMatch(/const opened = openAttachmentMeta\(att, note\.id, note\.key, \(\) => \[\]\);\n\s*if \(!opened \|\| opened\.unconfirmed\) continue;/);
+    const store = read('lib/attachmentStore.ts');
+    expect(store).toMatch(/const dec = await decryptResponse\(\n\s*blobKeysFor\(att\.opened, key\),\n/);
+    // …where `key` is the note's CURRENT content key, read as the load starts.
+    expect(store).toMatch(/const load = async \(att: ShownAttachment\) => \{\n\s*const key = opts\.contentKey\(\);/);
   });
 
   it('the retired store is read only by the page’s lazy opener and the export’s filename list', () => {
     expect(uses(/getRetained\(/).filter((u) => !/export function getRetained\(/.test(u))).toEqual([
-      'components/AttachmentButton.tsx: const retired = () => (retained ??= getRetained(props.noteId));',
-      'components/SettingsPanel.tsx: if (retained === null) retained = getRetained(n.id);',
+      'lib/attachmentStore.ts: const retired = () => (retained ??= getRetained(opts.noteId));',
+      'lib/backupExport.ts: if (retained === null) retained = getRetained(n.id);',
     ]);
     // …and the re-key module does not even import it.
     expect(read('lib/attachmentUpload.ts')).not.toMatch(/retainedKeys/);
@@ -79,10 +89,11 @@ describe('which keys open an attachment', () => {
 
 describe('the flag', () => {
   it('a card is flagged exactly when its metadata opened only under a retired key, and shows the notice', () => {
-    const src = read('components/AttachmentButton.tsx');
-    expect(src).toMatch(/const opened = openAttachmentMeta\(att, props\.noteId, props\.contentKey, retired\);/);
-    expect(src).toMatch(/blobUrl: blobs\[card\],\n\s*opened,\n\s*unconfirmed: opened\.unconfirmed,\n/);
-    expect(src).toMatch(
+    const store = read('lib/attachmentStore.ts');
+    expect(store).toMatch(/const key = opts\.contentKey\(\);\n\s*if \(!key\) return \[\];/);
+    expect(store).toMatch(/const opened = openAttachmentMeta\(att, opts\.noteId, key, retired\);/);
+    expect(store).toMatch(/blobUrl: blobs\[card\],\n\s*opened,\n\s*unconfirmed: opened\.unconfirmed,\n/);
+    expect(read('components/AttachmentButton.tsx')).toMatch(
       /<Show when=\{att\.unconfirmed\}>\n\s*<div class="notice-warning attachment-unconfirmed">\n\s*<div class="attachment-unconfirmed-title">\{UNCONFIRMED_ATTACHMENT_TITLE\}<\/div>\n\s*<div>\{UNCONFIRMED_ATTACHMENT_BODY\}<\/div>/,
     );
   });
@@ -90,32 +101,37 @@ describe('the flag', () => {
 
 describe('"seen" and "Keep file"', () => {
   it('seen is marked by an image load, a video play, a shell save handed over, and a download started — only', () => {
-    // (sharesInbox has an unrelated markSeen of its own.)
-    expect(uses(/markSeen\(/).filter((u) => /^components\/AttachmentButton/.test(u))).toEqual([
-      'components/AttachmentButton.tsx: if (handed) { markSeen(att.card); return; }',
-      'components/AttachmentButton.tsx: markSeen(att.card);',
-      'components/AttachmentButton.tsx: onLoad={() => markSeen(att.card)}',
-      'components/AttachmentButton.tsx: onPlay={() => markSeen(att.card)}',
+    // (sharesInbox has an unrelated markSeen of its own.) The image strip and
+    // the viewer show only files that opened under the current key, so they
+    // never mark anything seen; they are in the filter to pin exactly that.
+    const attachmentFiles = /^(components\/Attachment(Button|Strip|Viewer)\.tsx|lib\/attachmentStore\.ts)/;
+    expect(uses(/markSeen\(/).filter((u) => attachmentFiles.test(u)).sort()).toEqual([
+      'components/AttachmentButton.tsx: onLoad={() => store.markSeen(att.card)}',
+      'components/AttachmentButton.tsx: onPlay={() => store.markSeen(att.card)}',
+      'lib/attachmentStore.ts: if (shellSaveOk(result)) { markSeen(att.card); return; }',
+      'lib/attachmentStore.ts: markSeen(att.card);',
     ]);
+    expect(read('lib/attachmentStore.ts')).toMatch(/a\.click\(\);\n\s*markSeen\(att\.card\);\n/);
     const src = read('components/AttachmentButton.tsx');
-    expect(src).toMatch(/a\.click\(\);\n\s*markSeen\(att\.card\);\n/);
-    expect(src).toMatch(/<img\n\s*class="attachment-preview-img"[^\n]*\n\s*onLoad=\{\(\) => markSeen\(att\.card\)\}/);
-    expect(src).toMatch(/<video\n\s*class="attachment-preview-video"[^\n]*\n\s*onPlay=\{\(\) => markSeen\(att\.card\)\}/);
+    expect(src).toMatch(/<img\n\s*class="attachment-preview-img"[^\n]*\n\s*onLoad=\{\(\) => store\.markSeen\(att\.card\)\}/);
+    expect(src).toMatch(/<video\n\s*class="attachment-preview-video"[^\n]*\n\s*onPlay=\{\(\) => store\.markSeen\(att\.card\)\}/);
   });
 
   it('Keep is offered from keepOffered on a flagged card, and hands over the held pair and the CURRENT key', () => {
-    const src = read('components/AttachmentButton.tsx');
+    const src = read('lib/attachmentStore.ts');
     expect(uses(/keepOffered\(/).filter((u) => /AttachmentButton/.test(u))).toEqual([
-      'components/AttachmentButton.tsx: <Show when={keepOffered({ unconfirmed: att.unconfirmed, held: !!att.blobUrl, seen: !!seen()[att.card] })}>',
+      'components/AttachmentButton.tsx: <Show when={keepOffered({ unconfirmed: att.unconfirmed, held: !!att.blobUrl, seen: !!store.seen()[att.card] })}>',
     ]);
-    expect(uses(/handleKeep\(/)).toEqual([
-      'components/AttachmentButton.tsx: <button class="btn" disabled={keeping() === att.card} onClick={() => handleKeep(att)}>',
+    expect(uses(/\.keep\(att\)/)).toEqual([
+      'components/AttachmentButton.tsx: <button class="btn" disabled={store.keeping() === att.card} onClick={() => void store.keep(att)}>',
     ]);
     expect(uses(/keepAttachment\(/).filter((u) => !/export async function keepAttachment\(/.test(u))).toEqual([
-      'components/AttachmentButton.tsx: const ok = await keepAttachment({',
+      'lib/attachmentStore.ts: const ok = await keepAttachment({',
     ]);
+    // The CURRENT key, read as Keep starts.
+    expect(src).toMatch(/const keep = async \(att: ShownAttachment\) => \{\n\s*const key = opts\.contentKey\(\);/);
     expect(src).toMatch(
-      /const blob = blobObjects\[att\.card\];\n\s*const opened = heldMeta\[att\.card\];\n\s*const ok = await keepAttachment\(\{\n\s*noteId: props\.noteId,\n\s*attachmentId: att\.id,\n\s*seen: !!seen\(\)\[att\.card\],\n\s*held: blob && opened \? \{ blob, opened \} : undefined,\n\s*currentKey: props\.contentKey,\n\s*\}\);/,
+      /const blob = blobObjects\[att\.card\];\n\s*const opened = heldMeta\[att\.card\];\n\s*const ok = await keepAttachment\(\{\n\s*noteId: opts\.noteId,\n\s*attachmentId: att\.id,\n\s*seen: !!seen\(\)\[att\.card\],\n\s*held: blob && opened \? \{ blob, opened \} : undefined,\n\s*currentKey: key,\n\s*\}\);/,
     );
     // The pair is held together, from the load that opened those bytes.
     expect(src).toMatch(/blobObjects\[att\.card\] = blob;\n\s*if \(att\.opened\) heldMeta\[att\.card\] = att\.opened;/);
@@ -135,9 +151,11 @@ describe('"seen" and "Keep file"', () => {
 });
 
 describe('after a re-seal', () => {
-  it('the open note re-reads its attachment list', () => {
+  it('the open note re-reads its attachment list, from the server only', () => {
+    // A list kept for offline (lib/fileCache) holds the rows from before the
+    // re-seal, so it must not answer here.
     expect(read('components/NoteModal.tsx')).toMatch(
-      /createEffect\(on\(attachmentsResealed, \(r\) => \{\n\s*if \(!r \|\| r\.noteId\.toLowerCase\(\) !== noteId\.toLowerCase\(\)\) return;\n\s*apiRequest<any\[\]>\(`\/api\/v1\/items\/\$\{noteId\}\/attachments`\)\.then\(res => \{\n\s*if \(res\.success\) setAttachments\(res\.data\);/,
+      /createEffect\(on\(attachmentsResealed, \(r\) => \{\n\s*if \(!r \|\| r\.noteId\.toLowerCase\(\) !== noteId\.toLowerCase\(\)\) return;\n\s*listNoteAttachments\(noteId\)\.then\(listed => \{\n\s*if \(listed && !listed\.offline\) setAttachments\(listed\.rows\);/,
     );
   });
 });

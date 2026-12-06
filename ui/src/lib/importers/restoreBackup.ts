@@ -22,13 +22,15 @@ import { notesStore } from '../../stores/notes';
 import { remindersStore } from '../../stores/reminders';
 import { validateBackup, type NoteBackup } from '../backupFormat';
 import { isEncryptedContainer, openBackup } from '../backupContainer';
+import { backupFileSource, openBackupZip, type BackupFileSource } from '../backupFiles';
+import { looksLikeZip } from '../backupZip';
 import { isAccountStop } from '../account';
 import { getVaultKey } from '../crypto';
 import { derivedRestoreId, restoreIdKeyFrom } from '../restoreIds';
 import { ingestProgress } from './pipeline';
 import { sendWrite, writesForRun, type Writes } from './rateLimit';
 import { parseBackupNotes } from './parsers/pingolinBackup';
-import type { ImportState } from './types';
+import { importFileLines, type ImportState } from './types';
 
 /**
  * The half of a restore that is NOT notes.
@@ -62,29 +64,38 @@ export interface RestoreSummary {
  * Read and validate a backup file without applying any of it.
  *
  * A sealed and a plain backup are both JSON chosen from the same file dialog,
- * so this branches on the content rather than the file name. `needsPassphrase`
- * lets the caller prompt and try again instead of reporting a failure the user
- * cannot act on.
+ * and a backup with attachments is a .zip holding that JSON and the files
+ * (lib/backupFiles.ts), so this branches on the content rather than the file
+ * name. `needsPassphrase` lets the caller prompt and try again instead of
+ * reporting a failure the user cannot act on. `files` is where a zip's files
+ * are read from, opened with the passphrase's files key when it is sealed.
  */
 export async function readBackupFile(file: Blob, passphrase?: string): Promise<
-  { ok: true; backup: NoteBackup } | { ok: false; error: string; needsPassphrase?: boolean }
+  { ok: true; backup: NoteBackup; files?: BackupFileSource } | { ok: false; error: string; needsPassphrase?: boolean }
 > {
+  const isZip = await looksLikeZip(file);
+  const zip = isZip ? await openBackupZip(file) : null;
+  if (isZip && !zip) return { ok: false, error: "That file isn't a Pingolin backup." };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await file.text());
+    parsed = JSON.parse(zip ? zip.json : await file.text());
   } catch (e) {
     return { ok: false, error: `Couldn't read that file: ${(e as Error).message}` };
   }
 
+  let filesKey: Uint8Array | undefined;
   if (isEncryptedContainer(parsed)) {
-    const opened = await openBackup(parsed, passphrase ?? '');
+    const opened = await openBackup(parsed, passphrase ?? '', { filesKey: !!zip });
     if (!opened.ok) {
       return { ok: false, error: opened.error, needsPassphrase: true };
     }
     parsed = opened.payload;
+    filesKey = opened.filesKey;
   }
 
-  return validateBackup(parsed);
+  const valid = validateBackup(parsed);
+  if (!valid.ok || !zip) return valid;
+  return { ok: true, backup: valid.backup, files: backupFileSource(zip, filesKey) };
 }
 
 /** This account's key for derived ids (restoreIds), or null without a vault key. */
@@ -316,6 +327,7 @@ export async function restoreBackupReminders(
 export async function runRestore(
   backup: NoteBackup,
   onState: (s: ImportState) => void,
+  files?: BackupFileSource,
 ): Promise<{ summary: string; warnings: string[] } | null> {
   const reIdKey = await restoreIdKey();
   // One budget under the server's write limit for the whole restore (rateLimit).
@@ -327,7 +339,7 @@ export async function runRestore(
   let done: Extract<ImportState, { kind: 'complete' }> | null = null;
   // The already-unsealed, already-validated backup, not the file, which may
   // still be a sealed container this generator cannot open.
-  await ingestProgress(parseBackupNotes(planBackup(backup, plan)), (s) => {
+  await ingestProgress(parseBackupNotes(planBackup(backup, plan), files), (s) => {
     if (s.kind === 'error') failedWith = s.message;
     if (s.kind === 'complete') done = s;
     onState(s);
@@ -351,17 +363,25 @@ export async function runRestore(
   });
   return {
     summary,
-    warnings: [...backupWarnings(backup), ...(rem.blockedReason ? [rem.blockedReason] : []), ...lines],
+    warnings: [
+      ...backupWarnings(backup),
+      ...(rem.blockedReason ? [rem.blockedReason] : []),
+      ...lines,
+      ...importFileLines(outcome.files),
+    ],
   };
 }
 
 /** What the file says it could not bring, for the user to see before starting. */
 export function backupWarnings(backup: NoteBackup): string[] {
   const warnings: string[] = [...(backup.incompleteReasons ?? [])];
-  const missingAttachments = backup.attachments.length;
+  // Notes with files this backup names but does not carry: a backup made
+  // without attachments, or a file it could not take (one flagged in the app).
+  const missingAttachments = backup.attachments
+    .filter(a => (a.files?.length ?? 0) < (a.filenames?.length ?? 1)).length;
   if (missingAttachments > 0 && !warnings.some(w => /attachment/i.test(w))) {
     warnings.push(
-      `${missingAttachments} note(s) had attachments. Backups list attachments but do not contain the files, so those notes restore without them.`,
+      `${missingAttachments} note(s) had attachments this backup doesn't contain, so those notes restore without them.`,
     );
   }
   return warnings;

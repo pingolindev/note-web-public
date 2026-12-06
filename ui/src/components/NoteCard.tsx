@@ -16,7 +16,8 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Component, createMemo, For, Show } from 'solid-js';
+import { Component, createEffect, createMemo, For, onCleanup, Show } from 'solid-js';
+import { coverObjectUrl } from '../lib/noteCover';
 import { NoteItem, notesStore } from '../stores/notes';
 import { notebooksStore } from '../stores/notebooks';
 import { remindersStore } from '../stores/reminders';
@@ -28,6 +29,7 @@ import { sharesInboxStore } from '../stores/sharesInbox';
 import { canWriteNote } from '../lib/dropOrder';
 import { noteColorValue } from '../lib/noteColor';
 import { openNoteLabel } from '../lib/noteCardLabel';
+import { receivedImagesStore } from '../stores/receivedImages';
 
 export type ViewMode = 'active' | 'archived' | 'trash' | 'reminders' | 'inbox';
 
@@ -52,6 +54,19 @@ interface Props {
 }
 
 const NoteCard: Component<Props> = (props) => {
+  // The cover's image as an object URL, made again only when the picture
+  // changes (not when a sync brings the note back as a new object with the
+  // same picture), and let go of when it does or the card goes.
+  // Someone else's note shows no cover until the reader accepts its images (lib/receivedImages).
+  const coverData = createMemo(() => (receivedImagesStore.shown(props.note) ? props.note.cover?.data ?? null : null));
+  const coverUrl = createMemo(() => {
+    const data = coverData();
+    return data ? coverObjectUrl(data) : null;
+  });
+  createEffect(() => {
+    const url = coverUrl();
+    if (url) onCleanup(() => URL.revokeObjectURL(url));
+  });
   const previewHtml = createMemo(() => {
     // Subscribe to the KaTeX chunk so a card whose math rendered as source text
     // upgrades itself once the typesetter lands. Cheap, and the alternative is
@@ -237,6 +252,18 @@ const NoteCard: Component<Props> = (props) => {
       </Show>
       <Show when={props.note.color}>
         <div class="note-color-bar" style={{ background: noteColorValue(props.note.color)! }} />
+      </Show>
+      {/* The note's first image (lib/noteCover.ts), sized before it decodes so
+          the grid does not jump when it appears. Not on a note with no files
+          left: an older app that deleted the last one did not clear it. */}
+      <Show when={props.note.cover && props.note.hasAttachments && receivedImagesStore.shown(props.note) && coverUrl()}>
+        <img
+          class="note-card-cover"
+          src={coverUrl()!}
+          alt=""
+          draggable={false}
+          style={{ 'aspect-ratio': `${props.note.cover!.w} / ${props.note.cover!.h}` }}
+        />
       </Show>
       <Show when={props.note.isPinned && props.viewMode !== 'trash'}>
         <span class="pin-badge" title="Pinned">

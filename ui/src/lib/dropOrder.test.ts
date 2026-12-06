@@ -173,6 +173,15 @@ describe('isPositionOnly — what may NOT fork a conflict copy', () => {
     expect(isPositionOnly({ sortOrder: -33.5 })).toBe(true);
   });
 
+  it('nor do the cover and paperclip the note window writes on its own', () => {
+    expect(isPositionOnly({ cover: null })).toBe(true);
+    expect(isPositionOnly({ cover: { attachment_id: 'a', mime: 'image/jpeg', data: 'AAAA', w: 1, h: 1 } })).toBe(true);
+    expect(isPositionOnly({ hasAttachments: true })).toBe(true);
+    // With typed text it is content again.
+    expect(isPositionOnly({ cover: null, title: 'hi' })).toBe(false);
+    expect(isPositionOnly({ hasAttachments: false, body: 'text' })).toBe(false);
+  });
+
   it('anything the user typed forks as before', () => {
     expect(isPositionOnly({ title: 'hi' })).toBe(false);
     expect(isPositionOnly({ body: 'text' })).toBe(false);

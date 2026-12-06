@@ -29,6 +29,7 @@ import {
   displayName, inviteGrantText, invitesFrom, type NotebookInvite,
 } from '../lib/notebookInvites';
 import { noteIsInNotebook } from '../lib/notebookId';
+import { REPORT_COPY } from '../lib/reportCopy';
 
 interface Props {
   selectedNotebook: string | null;
@@ -324,11 +325,12 @@ const SharedNotebooks: Component<Props> = (props) => {
                     <Show when={reference()}>
                       {(ref) => (
                         <div class="share-report-done" role="status">
-                          <p><strong>Report received.</strong> Your reference is <code>{ref()}</code>.</p>
+                          <p><strong>{REPORT_COPY.received}</strong> {REPORT_COPY.reference} <code>{ref()}</code>.</p>
+                          <p>{REPORT_COPY.next}</p>
+                          <p>{REPORT_COPY.timeframe}</p>
                           <p>
-                            We can't read what was shared with you, so we don't judge its contents.
-                            We decide what to do about the account. If you gave us an email
-                            address, we'll tell you what we decided and how to challenge it.
+                            {REPORT_COPY.support}{' '}
+                            <a href={REPORT_COPY.supportUrl} target="_blank" rel="noopener noreferrer">{REPORT_COPY.supportLink}</a>.
                           </p>
                         </div>
                       )}

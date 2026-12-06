@@ -16,23 +16,25 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { shellSave, shellSaveAvailable } from '../lib/shellSave';
 import { Component, createEffect, createMemo, createSignal, on, onMount, onCleanup, For, Match, Show, Switch } from 'solid-js';
 import ExportDialog from './ExportDialog';
 import { buildInfo } from '../lib/buildInfo';
+import { isAndroidShell, isIosShell } from '../lib/offlineShell';
 import ImportDialog from './ImportDialog';
 import { settingsStore, Theme, EditorMode, NoteLayout } from '../stores/settings';
 import { apiRequest } from '../lib/apiClient';
 import { notesStore } from '../stores/notes';
 import { notebooksStore } from '../stores/notebooks';
-import { remindersStore } from '../stores/reminders';
 import { authStore, getBillingUrl, getAccountUrl } from '../stores/auth';
+import { FAMILY_COPY, SCANNER_ROW, aboutPagePath, approvedMinor, googleScannerBarred, growUp, mayGrowUp } from '../lib/family';
+import { PRIVACY_POLICY_URL, US_PRIVACY_NOTICE_URL } from '../lib/legalLinks';
+import { confirmAction } from './ConfirmDialog';
 import { sharesInboxStore, type BlockedSender } from '../stores/sharesInbox';
 import { BLOCKED_PEOPLE, addressToBlock, blockedListView, inListOrder, listAsKnown, readAfterAction, type BlockedListRead, type Settled } from '../lib/blockedPeople';
-import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, type NoteBackup } from '../lib/backupFormat';
-import { sealBackup } from '../lib/backupContainer';
-import { decryptWithContentKey, unwrapContentKeyWithVault } from '../lib/crypto';
-import { getRetained } from '../lib/retainedKeys';
+import { sizeText } from '../lib/backupFiles';
+import { clearKeptFiles, keptBytes } from '../lib/fileCache';
+import { exportBackup } from '../lib/backupExport';
+import { remindersStore } from '../stores/reminders';
 
 interface Props {
   onClose: () => void;
@@ -72,6 +74,8 @@ const SettingsPanel: Component<Props> = (props) => {
   // Constant for the life of the bundle: read once, not per render.
   const build = buildInfo();
   const [displayName, setDisplayName] = createSignal('');
+  /** What auth said to "I'm 18 now", when it refused. */
+  const [growUpLine, setGrowUpLine] = createSignal<string | null>(null);
   const [recoveryEmail, setRecoveryEmail] = createSignal<string | null>(null);
   const [recoveryVerified, setRecoveryVerified] = createSignal(false);
   const [prefs, setPrefs] = createSignal<NotificationPrefs | null>(null);
@@ -79,11 +83,22 @@ const SettingsPanel: Component<Props> = (props) => {
   const [saving, setSaving] = createSignal(false);
   const [saved, setSaved] = createSignal(false);
   const [exporting, setExporting] = createSignal(false);
-  // Why a signal and not an alert(): see the shellSave branch in exportData().
+  // Why a signal and not an alert(): see the shellSave branch in lib/backupExport.ts.
   const [exportError, setExportError] = createSignal('');
   // Opt-in: a blank passphrase keeps the readable file, which is what you want
   // when another app has to import it.
   const [backupPassphrase, setBackupPassphrase] = createSignal('');
+  /** Export with the files, as a .zip (lib/backupFiles.ts). */
+  const [exportFiles, setExportFiles] = createSignal(true);
+  /** How far packing the files has got, while it runs. */
+  const [exportProgress, setExportProgress] = createSignal('');
+  /** What the files kept for offline come to (lib/fileCache). */
+  const [keptSize, setKeptSize] = createSignal(0);
+  onMount(() => { void keptBytes().then(setKeptSize); });
+  const clearKept = async () => {
+    await clearKeptFiles();
+    setKeptSize(await keptBytes());
+  };
   // Export and import each open a dialog rather than living inline: a
   // permanent passphrase field in the Data section would ask a question
   // nobody had asked yet, and import would navigate away to a whole page.
@@ -197,7 +212,10 @@ const SettingsPanel: Component<Props> = (props) => {
    * same handler, correct heading: `account` goes to the Account section
    * below, everything else stays here.
    */
-  const deviceOnlyRows = () => deviceRows().filter(r => r.section !== 'account');
+  const deviceOnlyRows = () => deviceRows().filter(r => r.section !== 'account'
+    // Google's scanner is not offered to a Child Account under 13 (lib/family),
+    // so neither is its setting.
+    && !(r.id === SCANNER_ROW && googleScannerBarred(authStore.minor())));
   const accountDeviceRows = () => deviceRows().filter(r => r.section === 'account');
   /**
    * The shell's `account` row is account deletion. The page names it, because
@@ -300,6 +318,26 @@ const SettingsPanel: Component<Props> = (props) => {
   const pct = (current: number, max: number) =>
     max > 0 ? Math.min(100, Math.round((current / max) * 100)) : 0;
 
+  /**
+   * "I'm 18 now": the person accepts the Terms themselves, so the Terms are one
+   * tap away in the question, and the approval ends.
+   */
+  const growUpNow = async () => {
+    if (!(await confirmAction({
+      message: FAMILY_COPY.grownUp,
+      detail: FAMILY_COPY.grownUpDetail,
+      link: { label: FAMILY_COPY.terms, href: 'https://pingolin.com/terms' },
+      confirmLabel: FAMILY_COPY.grownUpConfirm,
+    }))) return;
+    setGrowUpLine(null);
+    const result = await growUp();
+    if (result.ok) {
+      authStore.setMinor(null);
+      return;
+    }
+    setGrowUpLine(result.message);
+  };
+
   const saveDisplayName = async () => {
     if (displayName() === originalName()) return;
     setSaving(true);
@@ -316,209 +354,39 @@ const SettingsPanel: Component<Props> = (props) => {
   };
 
   /**
-   * Name the files a backup cannot carry.
+   * Write a backup this app can read back (lib/backupExport.ts).
    *
-   * The bytes stay out (object storage, 100MB a user on the free tier alone),
-   * but "3 notes lost their attachments" is not enough to act on; the point of
-   * the manifest is to tell someone what to go and find. Filenames live in each
-   * attachment's `encrypted_meta`, sealed under the note's content key, so this
-   * is a fetch plus a decrypt per note rather than a field we already had.
+   * `foreignOwner !== true`, not just `!deleted`. The notes store holds the
+   * notes somebody has shared with you as well as your own (sync returns
+   * them, and ingestion stamps `foreignOwner` from the row's user_id), and
+   * they must not go into the backup file. That would be another account's
+   * note content sitting in a document offered as an export of yours, and
+   * restoring it does nothing useful either: the pipeline re-POSTs the
+   * original id, and the server leaves an existing id with its real owner.
    *
-   * Best-effort per note and per attachment: a note whose list won't load, or a
-   * blob whose metadata won't open, contributes `null` rather than failing the
-   * export. A backup missing a filename is a smaller loss than no backup.
+   * `!== true` rather than `=== false` on purpose: ownership is `undefined`
+   * when the app has not yet learned who it is, and dropping your notes on
+   * an unknown self would be much worse than keeping a shared one.
+   *
+   * Resolves true when the file reached the user (or the shell took it).
    */
-  const attachmentManifest = async (notes: { id: string }[]) => {
-    return Promise.all(notes.map(async (n) => {
-      try {
-        const res = await apiRequest<any[]>(`/api/v1/items/${n.id}/attachments`);
-        if (!res.success || !Array.isArray(res.data)) return { noteId: n.id, filenames: null };
-
-        const key = contentKeyFor(n.id);
-        if (!key) return { noteId: n.id, filenames: null };
-
-        // Mirrors AttachmentButton's decrypt, including the owner fallback to
-        // retired keys: a blob sealed before a re-key still has its metadata
-        // under the old key, and the owner can always open their own.
-        let retained: Uint8Array[] | null = null;
-        const filenames = res.data.map((att) => {
-          try {
-            let metaJson = decryptWithContentKey(
-              { ciphertext: att.encrypted_meta, nonce: att.meta_nonce }, key, n.id,
-            );
-            if (!metaJson) {
-              if (retained === null) retained = getRetained(n.id);
-              for (const rk of retained) {
-                metaJson = decryptWithContentKey(
-                  { ciphertext: att.encrypted_meta, nonce: att.meta_nonce }, rk, n.id,
-                );
-                if (metaJson) break;
-              }
-            }
-            if (!metaJson) return null;
-            return JSON.parse(metaJson).filename ?? null;
-          } catch {
-            return null;
-          }
-        }).filter((f): f is string => typeof f === 'string' && f.length > 0);
-
-        return { noteId: n.id, filenames };
-      } catch {
-        return { noteId: n.id, filenames: null };
-      }
-    }));
-  };
-
-  /** The note's content key, unwrapped from its vault-wrapped copy. */
-  const contentKeyFor = (noteId: string): Uint8Array | null => {
-    const note = notesStore.notes().find(n => n.id === noteId);
-    if (!note?.wrappedContentKey || !note?.wrappedContentKeyNonce) return null;
-    try {
-      return unwrapContentKeyWithVault(note.wrappedContentKey, note.wrappedContentKeyNonce);
-    } catch {
-      return null;
-    }
-  };
-
-  /**
-   * Write a backup this app can read back, see lib/backupFormat.
-   *
-   * A handful of fields off `NoteItem` is not enough: a checklist note would
-   * come out empty (its items live in `checklistItems`, not `body`), every note
-   * would come out unfiled (no `notebookId`) and nothing could be matched on
-   * re-import (no `id`). This writes the whole note plus the organisation that
-   * lives outside notes (notebooks, label colours, editor-mode pins,
-   * reminders) and says what it could not bring.
-   */
-  /** Resolves true when the file reached the user (or the shell took it). */
   const exportData = async (): Promise<boolean> => {
     setExporting(true);
     setExportError('');
     try {
-      // `foreignOwner !== true`, not just `!deleted`. The notes store holds the
-      // notes somebody has shared with you as well as your own (sync returns
-      // them, and ingestion stamps `foreignOwner` from the row's user_id), and
-      // they must not go into the backup file. That would be another account's
-      // note content sitting in a document offered as an export of yours, and
-      // restoring it does nothing useful either: the pipeline re-POSTs the
-      // original id, and the server leaves an existing id with its real owner.
-      //
-      // `!== true` rather than `=== false` on purpose: ownership is `undefined`
-      // when the app has not yet learned who it is, and dropping your notes on
-      // an unknown self would be much worse than keeping a shared one.
-      const notes = notesStore.notes().filter(n => !n.deleted && n.foreignOwner !== true);
-      const incompleteReasons: string[] = [];
-
-      // Notes this client could not open are not in `notes` at all (the sync
-      // loop skips a row it cannot decrypt), so without the count below they
-      // would leave the file silently short while `isComplete` covered only
-      // attachments. A backup that omits notes without saying so is the one
-      // failure this whole envelope exists to prevent.
-      const undecryptableNoteIds = [...notesStore.undecryptableIds()].sort();
-      const unreadable = undecryptableNoteIds.length;
-      if (unreadable > 0) {
-        // Says may, not will. The confident version ("signing in where the key
-        // lives … will include them") is wrong whenever no key exists anywhere:
-        // notes wrapped under a superseded vault key, with
-        // /auth/previous-identities returning an empty list, can never be
-        // opened. Telling somebody their notes are retrievable when they are
-        // not is worse than saying it is uncertain.
-        incompleteReasons.push(
-          `${unreadable} note(s) couldn't be opened in this browser and are not in this file. ` +
-          `Another device that can open them, or restoring your data from before a password reset, may be able to export them.`
-        );
-      }
-
-      const withAttachments = notes.filter(n => n.hasAttachments);
-      if (withAttachments.length > 0) {
-        incompleteReasons.push(
-          `${withAttachments.length} note(s) have attachments. Backups list attachments but do not contain the files themselves.`
-        );
-      }
-
-      // Strip the cached recipient keys. They are a wrapping shortcut, and a key
-      // that has since rotated wraps future notes for the wrong party, so a
-      // restore must look recipients up fresh.
-      const notebookShares: Record<string, { email: string; permission: 'edit' | 'view' }[]> = {};
-      for (const [notebookId, recipients] of Object.entries(notebooksStore.notebookShares())) {
-        notebookShares[notebookId] = recipients.map(r => ({ email: r.email, permission: r.permission }));
-      }
-
-      const backup: NoteBackup = {
-        format: BACKUP_FORMAT,
-        formatVersion: BACKUP_FORMAT_VERSION,
-        client: 'web',
-        generatedAt: new Date().toISOString(),
-        isComplete: incompleteReasons.length === 0,
-        ...(incompleteReasons.length > 0 ? { incompleteReasons } : {}),
-        ...(undecryptableNoteIds.length > 0 ? { undecryptableNoteIds } : {}),
-        counts: {
-          notes: notes.length,
-          notebooks: notebooksStore.notebooks().length,
-          reminders: remindersStore.reminders().length,
-          notesWithAttachments: withAttachments.length,
-        },
-        notebooks: notebooksStore.notebooks().map(nb => ({ id: nb.id, name: nb.name })),
+      const result = await exportBackup({
+        notes: notesStore.notes().filter(n => !n.deleted && n.foreignOwner !== true),
+        undecryptableNoteIds: [...notesStore.undecryptableIds()].sort(),
+        notebooks: notebooksStore.notebooks(),
         labelColors: notebooksStore.labelColors(),
         editorModes: notebooksStore.editorModes() as Record<string, string>,
-        notebookShares,
-        notes: notes.map(n => ({
-          id: n.id,
-          title: n.title,
-          body: n.body,
-          noteType: n.noteType,
-          color: n.color,
-          isPinned: n.isPinned,
-          isArchived: n.isArchived,
-          labels: n.labels,
-          ...(n.checklistItems ? { checklistItems: n.checklistItems } : {}),
-          sortOrder: n.sortOrder,
-          editMode: n.editMode,
-          notebookId: n.notebookId,
-          hasAttachments: n.hasAttachments,
-          createdAt: n.createdAt,
-          updatedAt: n.updatedAt,
-          ...(n.extras ? { extras: n.extras } : {}),
-        })),
-        reminders: remindersStore.reminders()
-          .filter(r => !r.dismissed)
-          .map(r => ({ id: r.id, itemId: r.itemId, triggerAt: r.triggerAt, repeatRule: r.repeatRule })),
-        attachments: await attachmentManifest(withAttachments),
-      };
-
-      // Seal it if the user gave a passphrase. Without one this stays the
-      // readable file another app can import.
-      const pass = backupPassphrase();
-      const body = pass
-        ? JSON.stringify(await sealBackup(backup, pass, 'pingolin-note'), null, 2)
-        : JSON.stringify(backup, null, 2);
-      const exportName = `pingolin-notes-${new Date().toISOString().slice(0, 10)}.json`;
-      // In the Android shell, hand the bytes over (blob: anchors are inert in
-      // a WebView); in a browser, the anchor download works as usual.
-      if (shellSaveAvailable()) {
-        const handed = await shellSave(exportName, 'application/json', body);
-        if (!handed) {
-          // Reported through the dialog that asked for the export, not
-          // `alert()`. This branch only runs inside a shell, and a shell is
-          // the one place `alert()` cannot work: iOS implements no
-          // WKUIDelegate panel method so it is a silent no-op, and Android
-          // draws the browser's own `The page at "https://…" says:` box.
-          // Returning false keeps the dialog open so the message has
-          // somewhere to appear.
-          setExportError('This backup is too large to save from the app. Use the web app to export it.');
-          return false;
-        }
-        return true;
-      }
-      const blob = new Blob([body], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = exportName;
-      a.click();
-      URL.revokeObjectURL(url);
-      return true;
+        notebookShares: notebooksStore.notebookShares(),
+        reminders: remindersStore.reminders(),
+      }, { passphrase: backupPassphrase(), includeFiles: exportFiles(), onProgress: setExportProgress });
+      if (!result.ok) setExportError(result.error);
+      return result.ok;
     } finally {
+      setExportProgress('');
       setExporting(false);
     }
   };
@@ -670,6 +538,33 @@ const SettingsPanel: Component<Props> = (props) => {
                 <a href="mailto:abuse@mail.pingolin.com">abuse@mail.pingolin.com</a>.
               </p>
             </div>
+          </Show>
+
+          {/* A child's account a parent approved: who approved it, the age
+              group's page, and "I'm 18 now". */}
+          <Show when={approvedMinor(authStore.minor()) && authStore.minor()}>
+            {(minor) => (
+              <div class="form-group family-approval">
+                <Show when={minor().approved_by}>
+                  {(name) => <p class="account-email">{FAMILY_COPY.approvedBy(name())}</p>}
+                </Show>
+                <Show when={aboutPagePath(minor().age_group)}>
+                  {(path) => (
+                    <a href={`${getAccountUrl()}${path()}`} target="_blank" rel="noopener noreferrer">
+                      {FAMILY_COPY.aboutLocation}
+                    </a>
+                  )}
+                </Show>
+                <Show when={mayGrowUp(minor())}>
+                  <div>
+                    <button class="btn btn-sm btn-secondary" onClick={growUpNow}>{FAMILY_COPY.grownUp}</button>
+                  </div>
+                </Show>
+                <Show when={growUpLine()}>
+                  <p class="hint-text" role="status">{growUpLine()}</p>
+                </Show>
+              </div>
+            )}
           </Show>
 
           {/* No tier badge beside the address: the Plan section below states the
@@ -934,7 +829,9 @@ const SettingsPanel: Component<Props> = (props) => {
               </button>
             </div>
           </Show>
-          <div class="form-group">
+          {/* Hidden on phones (index.css, max-width 600px): a note is
+              full-screen there whichever is chosen. */}
+          <div class="form-group settings-note-size">
             <label>Default note size</label>
             <div class="editor-mode-options">
               <button
@@ -981,10 +878,18 @@ const SettingsPanel: Component<Props> = (props) => {
             </button>
           </div>
           <p class="hint-text">
-            Export writes a backup of your notes, notebooks, labels and reminders.
+            Export writes a backup of your notes, notebooks, labels and reminders,
+            and can include your files.
             Import brings in notes from Google Keep, Evernote, Standard Notes or
             text and Markdown files, and restores a Pingolin backup.
           </p>
+          {/* The files seen here, kept for offline (lib/fileCache). */}
+          <Show when={keptSize() > 0}>
+            <div class="settings-kept">
+              <span>Files kept for offline: {sizeText(keptSize())}</span>
+              <button class="btn btn-sm btn-secondary" onClick={() => void clearKept()}>Clear</button>
+            </div>
+          </Show>
         </div>
 
         {/* Blocked people. ALWAYS shown, with a field to add an address, so
@@ -1055,6 +960,25 @@ const SettingsPanel: Component<Props> = (props) => {
             <span class="settings-about-label">Build</span>
             <span class="settings-about-value" title={build.commit ?? 'not built by CI'}>{build.label}</span>
           </div>
+          {/* The Privacy Policy, and its US notice at collection straight from
+              the settings, as California's rules ask of an app (lib/legalLinks).
+              Everywhere: the apps open pingolin.com in the browser. */}
+          <a class="settings-about-link" href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
+            Privacy Policy
+          </a>
+          <a class="settings-about-link" href={US_PRIVACY_NOTICE_URL} target="_blank" rel="noopener noreferrer">
+            US privacy notice
+          </a>
+          {/* The build's own list (vite-licenses.ts). Browsers only: the apps
+              have a licences screen of their own that opens it, and in them a
+              page with no way back would strand the user (iOS has no back
+              button; Android's back leaves the app from a page without
+              __pingolinBack). */}
+          <Show when={!isAndroidShell() && !isIosShell()}>
+            <a class="settings-about-link" href="/licenses.html" target="_blank" rel="noopener noreferrer">
+              Open source licenses
+            </a>
+          </Show>
         </div>
       </div>
 
@@ -1064,6 +988,10 @@ const SettingsPanel: Component<Props> = (props) => {
           passphrase={backupPassphrase()}
           onPassphrase={setBackupPassphrase}
           error={exportError()}
+          hasFiles={notesStore.notes().some(n => !n.deleted && n.foreignOwner !== true && n.hasAttachments)}
+          includeFiles={exportFiles()}
+          onIncludeFiles={setExportFiles}
+          progress={exportProgress()}
           onCancel={() => { setExportError(''); setExportOpen(false); }}
           onExport={async () => {
             // Only close on success: a failure has a message to show, and

@@ -42,6 +42,15 @@ describe('parseNewNoteLink', () => {
     expect(r.body).toBe('Milk\nand eggs');
   });
 
+  it('reads files shared into the app, by an id as the shells make them only', () => {
+    const id = '0b8e2f5c-3a7d-4c1e-9f60-2d4b8a1c7e93';
+    expect(parseNewNoteLink(`#shared=${id}&title=Trip`)).toMatchObject({ shared: id, title: 'Trip' });
+    expect(parseNewNoteLink(`#shared=${id}`).body).toBe('');
+    for (const bad of ['../../etc', 'ABCDEF', id.toUpperCase(), `${id}x`, '']) {
+      expect(parseNewNoteLink(`#shared=${encodeURIComponent(bad)}`).shared, bad).toBeUndefined();
+    }
+  });
+
   /**
    * Share-into-app text is arbitrary: ampersands, plus signs, emoji and
    * newlines all arrive routinely, and each is a way to lose or corrupt the

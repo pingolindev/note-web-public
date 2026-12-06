@@ -184,6 +184,7 @@ export const ACCOUNT_SCOPED_STORES = [
   'pingolin_note_item_owner',
   'pingolin_note_seen_accepted',
   'pingolin_note_only_mine',
+  'pingolin_note_pairs_from',
 ] as const;
 
 /**
@@ -194,7 +195,12 @@ export const ACCOUNT_SCOPED_STORES = [
  * typed-e-mail rule never lets it delete another account's. Only an erasure
  * deletes them, and only the erased account's (forgetAccountStores).
  */
-const KEPT_TRUST_STORES: readonly string[] = ['pingolin_note_gen_floor', 'pingolin_note_item_owner'];
+const KEPT_TRUST_STORES: readonly string[] = [
+  'pingolin_note_gen_floor',
+  'pingolin_note_item_owner',
+  // The per-item ML-DSA anchor (lib/sharePairsAnchor): the same kind of trust as the floors.
+  'pingolin_note_pairs_from',
+];
 
 /** The storage key of a per-account store for this tab's account, or null. */
 export function accountStorageKey(base: string, account: string | null = tabAccount): string | null {

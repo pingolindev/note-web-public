@@ -20,9 +20,14 @@ import { defineConfig } from 'vite';
 import solidPlugin from 'vite-plugin-solid';
 import path from 'path';
 import { woff2Only } from './vite-woff2-only';
+import { licencePage } from './vite-licenses';
+
+// dist/licenses.html: the components this build ships (vite-licenses.ts).
+// Worker builds report theirs to the same page.
+const licences = licencePage();
 
 export default defineConfig({
-  plugins: [solidPlugin(), woff2Only()],
+  plugins: [solidPlugin(), woff2Only(), licences.page],
   server: {
     port: 3003,
     headers: {
@@ -67,6 +72,7 @@ export default defineConfig({
   // falls back to the synchronous main-thread AEAD where Worker is unavailable.
   worker: {
     format: 'es',
+    plugins: () => [licences.worker()],
   },
   optimizeDeps: {
     include: ['libsodium-wrappers', 'libsodium-wrappers-sumo'],

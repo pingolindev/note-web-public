@@ -33,16 +33,20 @@
  * does, so it does not linger in history.
  */
 
+import { isSharedBatch } from './shellShared';
+
 export type NewNoteMode = 'text' | 'checklist';
 
 export interface NewNoteRequest {
   mode: NewNoteMode;
   title: string;
   body: string;
+  /** Files shared into the app, kept by the shell under this id (lib/shellShared). */
+  shared?: string;
 }
 
 /**
- * Reads `#type=checklist&title=…&body=…`.
+ * Reads `#type=checklist&title=…&body=…&shared=…`.
  *
  * Always returns a usable request: a malformed or hostile fragment degrades to
  * an empty text note rather than throwing, because the alternative is a share
@@ -100,10 +104,13 @@ export function parseNewNoteLink(fragment: string | null | undefined): NewNoteRe
     // Anything other than the one alternate mode is text. An unrecognised type
     // must not produce a third state.
     const mode: NewNoteMode = params.get('type') === 'checklist' ? 'checklist' : 'text';
+    const shared = params.get('shared');
     return {
       mode,
       title: params.get('title') ?? '',
       body: params.get('body') ?? '',
+      // Only an id as the shells make them: it names a folder on their side.
+      ...(isSharedBatch(shared) ? { shared } : {}),
     };
   } catch {
     return empty;

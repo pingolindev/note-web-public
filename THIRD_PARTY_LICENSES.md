@@ -34,12 +34,13 @@ Everything else in this inventory is MIT, Apache-2.0, BSD-2/3-Clause, ISC,
 
 | Licence | Packages |
 | --- | --- |
-| `MIT` | 81 |
+| `MIT` | 88 |
 | `ISC` | 7 |
 | `OFL-1.1` | 2 |
 | `(MIT AND Zlib)` | 1 |
 | `(MIT OR GPL-3.0-or-later)` | 1 |
 | `(MPL-2.0 OR Apache-2.0)` | 1 |
+| `Apache-2.0` | 1 |
 | `BSD-3-Clause` | 1 |
 
 ### Packages
@@ -100,7 +101,14 @@ Everything else in this inventory is MIT, Apache-2.0, BSD-2/3-Clause, ISC,
 | `@lezer/xml` 1.0.6 | `MIT` | [repo](https://github.com/lezer-parser/xml) |
 | `@lezer/yaml` 1.0.4 | `MIT` | [repo](https://github.com/lezer-parser/yaml) |
 | `@marijn/find-cluster-break` 1.0.2 | `MIT` | [repo](https://github.com/marijnh/find-cluster-break) |
+| `@napi-rs/canvas-linux-x64-gnu` 1.2.1 | `MIT` | [repo](https://github.com/Brooooooklyn/canvas) |
+| `@napi-rs/canvas-linux-x64-musl` 1.2.1 | `MIT` | [repo](https://github.com/Brooooooklyn/canvas) |
+| `@napi-rs/canvas` 1.2.1 | `MIT` | [repo](https://github.com/Brooooooklyn/canvas) |
+| `@noble/ciphers` 2.4.0 | `MIT` | [repo](https://github.com/paulmillr/noble-ciphers) |
+| `@noble/curves` 2.4.0 | `MIT` | [repo](https://github.com/paulmillr/noble-curves) |
 | `@noble/hashes` 1.8.0 | `MIT` | [repo](https://github.com/paulmillr/noble-hashes) |
+| `@noble/hashes` 2.4.0 | `MIT` | [repo](https://github.com/paulmillr/noble-hashes) |
+| `@noble/post-quantum` 0.7.1 | `MIT` | [repo](https://github.com/paulmillr/noble-post-quantum) |
 | `@solidjs/router` 0.15.4 | `MIT` | [repo](https://github.com/solidjs/solid-router) |
 | `@types/dompurify` 3.0.5 | `MIT` | [repo](https://github.com/DefinitelyTyped/DefinitelyTyped) |
 | `@types/libsodium-wrappers` 0.7.14 | `MIT` | [repo](https://github.com/DefinitelyTyped/DefinitelyTyped) |
@@ -110,7 +118,7 @@ Everything else in this inventory is MIT, Apache-2.0, BSD-2/3-Clause, ISC,
 | `core-util-is` 1.0.3 | `MIT` | [repo](https://github.com/isaacs/core-util-is) |
 | `crelt` 1.0.6 | `MIT` | [repo](https://github.com/marijnh/crelt) |
 | `csstype` 3.2.3 | `MIT` | [repo](https://github.com/frenic/csstype) |
-| `dompurify` 3.4.17 | `(MPL-2.0 OR Apache-2.0)` | [repo](https://github.com/cure53/DOMPurify) |
+| `dompurify` 3.5.1 | `(MPL-2.0 OR Apache-2.0)` | [repo](https://github.com/cure53/DOMPurify) |
 | `idb` 8.0.3 | `ISC` | [repo](https://github.com/jakearchibald/idb) |
 | `immediate` 3.0.6 | `MIT` | [repo](https://github.com/calvinmetcalf/immediate) |
 | `inherits` 2.0.4 | `ISC` | [repo](https://github.com/isaacs/inherits) |
@@ -126,6 +134,7 @@ Everything else in this inventory is MIT, Apache-2.0, BSD-2/3-Clause, ISC,
 | `libsodium` 0.8.4 | `ISC` | [repo](https://github.com/jedisct1/libsodium.js) |
 | `lie` 3.3.0 | `MIT` | [repo](https://github.com/calvinmetcalf/lie) |
 | `pako` 1.0.11 | `(MIT AND Zlib)` | [repo](https://github.com/nodeca/pako) |
+| `pdfjs-dist` 6.5.438 | `Apache-2.0` | [repo](https://github.com/mozilla/pdf.js) |
 | `process-nextick-args` 2.0.1 | `MIT` | [repo](https://github.com/calvinmetcalf/process-nextick-args) |
 | `readable-stream` 2.3.8 | `MIT` | [repo](https://github.com/nodejs/readable-stream) |
 | `safe-buffer` 5.1.2 | `MIT` | [repo](https://github.com/feross/safe-buffer) |

@@ -46,6 +46,7 @@ import { notebookGrantFrom, type NotebookPermission } from '../lib/notebookItem'
 import { cancelNotebookRemoval, removeNotebookMember } from '../lib/removeNotebookMember';
 import { repairNotebookNow } from '../lib/notebookRepairRun';
 import { authStore } from '../stores/auth';
+import { pqSealFieldsFor } from '../lib/pqWriters';
 import { invitationNote, noAccountAction } from '../lib/invitationLabels';
 import UpgradePrompt from './UpgradePrompt';
 
@@ -199,6 +200,9 @@ const SharePanel: Component<Props> = (props) => {
       return { success: false, error: `"${note.title || 'Untitled'}" needs one save to upgrade before sharing.` };
     }
     let wrappedForRecipient: string | null = null;
+    // Post-quantum: the same content key sealed to the recipient's X-Wing key, beside
+    // the classical box (lib/pqWriters; none when writers are off or the key doesn't verify).
+    let pqFields: { pq_wrapped_key?: string; pq_wrap_signature?: string; pq_wrap_signature_mldsa?: string; alone?: boolean } = {};
     if (recipientPubKey) {
       // Send-side TOFU pin gate: refuse to seal the content key to a
       // directory key that no longer matches the recipient's pinned key: a
@@ -220,6 +224,10 @@ const SharePanel: Component<Props> = (props) => {
         return { success: false, error: "This note can't be shared from here right now. Try again once it has finished syncing." };
       }
       wrappedForRecipient = wrapContentKeyForRecipient(contentKey, recipientPubKey);
+      pqFields = await pqSealFieldsFor(
+        contentKey, note.id, note.contentKeyGeneration ?? 1, { email: recipientEmail, userId: recipientUserId },
+        authStore.user()?.id,
+      );
     }
     // Fail closed on the send side. An unsigned wrap is a dead letter: every
     // recipient that already holds a TOFU pin for us drops it (web, android
@@ -265,8 +273,15 @@ const SharePanel: Component<Props> = (props) => {
       body: {
         email: recipientEmail,
         permission: perm,
-        wrapped_key: wrappedForRecipient,
-        wrap_signature: wrapSignature,
+        // Seals alone: to an account every Note session of which reads one, no box.
+        ...(wrappedForRecipient && pqFields.alone ? {} : { wrapped_key: wrappedForRecipient, wrap_signature: wrapSignature }),
+        ...(wrappedForRecipient
+          ? {
+            pq_wrapped_key: pqFields.pq_wrapped_key,
+            pq_wrap_signature: pqFields.pq_wrap_signature,
+            ...(pqFields.pq_wrap_signature_mldsa ? { pq_wrap_signature_mldsa: pqFields.pq_wrap_signature_mldsa } : {}),
+          }
+          : {}),
         sharer_public_key: getSharingPublicKeyHex(),
         // Nothing sealed: the address has no account, and the server e-mails it
         // an invitation, which says who it is from. Auth gives Note nobody's

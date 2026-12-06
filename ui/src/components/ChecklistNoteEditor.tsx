@@ -161,8 +161,10 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
       const nextItems = [...withoutIdx.slice(0, insertAt), target, ...withoutIdx.slice(insertAt)];
       const nextIds = [...idsWithout.slice(0, insertAt), ids[index], ...idsWithout.slice(insertAt)];
       update(nextItems, nextIds);
-      // Expand the completed section so the user sees where it went
-      if (!completedOpen()) setCompletedOpen(true);
+      // The completed section stays as the person left it: only its header
+      // opens and closes it. Opening it here un-hid completed items every time
+      // a box was checked, even when the person had hidden them. The header's
+      // count going up shows where the item went.
     } else {
       // insert at end of unchecked run
       const firstCheckedAt = withoutIdx.findIndex(it => it.checked);

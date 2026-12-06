@@ -168,3 +168,25 @@ describe('a [current, previous] key list', () => {
     expect(verifyErasureReceipt(sodium, big, keysOf(v.public_keys_hex), v.verify_at)).toEqual({ ok: false, refused: 'format: too long' });
   });
 });
+
+describe("erasure receipt v1's ML-DSA half", () => {
+  const FILE_M = join(__dirname, 'testdata', 'erasure_receipt_mldsa_v1.json');
+  it('the vectors are the pinned file; their half verifies with noble under its key, and nothing else does', async () => {
+    const bytes = readFileSync(FILE_M);
+    const { createHash } = await import('node:crypto');
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe('165e4d089ff906f16c2f87ab80b43b4bc50235b827b85c198ae6a90b3985091f');
+    const M = JSON.parse(bytes.toString('utf8')) as { public_key_hex: string; other_public_key_hex: string; receipt: string; half: string };
+    const sodium = (await import('libsodium-wrappers')).default;
+    await sodium.ready;
+    const { mlDsaVerify } = await import('./pqSign');
+    const { verifyErasureReceiptHalf } = await import('./erasureReceipt');
+    const key = sodium.from_hex(M.public_key_hex);
+    const other = sodium.from_hex(M.other_public_key_hex);
+    expect(verifyErasureReceiptHalf(sodium, M.receipt, M.half, [key], mlDsaVerify)).toEqual({ ok: true });
+    expect(verifyErasureReceiptHalf(sodium, M.receipt, M.half, [other, key], mlDsaVerify)).toEqual({ ok: true });
+    expect(verifyErasureReceiptHalf(sodium, M.receipt, M.half, [other], mlDsaVerify)).toEqual({ ok: false, refused: 'mldsa: no key in the list' });
+    expect(verifyErasureReceiptHalf(sodium, M.receipt, null, [key], mlDsaVerify)).toEqual({ ok: false, refused: 'mldsa: no half' });
+    expect(verifyErasureReceiptHalf(sodium, M.receipt, M.half.slice(1), [key], mlDsaVerify)).toEqual({ ok: false, refused: 'mldsa: format' });
+    expect(verifyErasureReceiptHalf(sodium, M.receipt, null, [], mlDsaVerify)).toEqual({ ok: true });
+  });
+});

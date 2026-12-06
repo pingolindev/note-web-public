@@ -29,7 +29,7 @@
  * See markdownDecorations.complexity.test.ts, which asserts the shape of the
  * work (operations per line) rather than its duration.
  */
-import { EditorState, RangeSetBuilder, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
+import { EditorState, Facet, type Range, RangeSetBuilder, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
 import { pairDelimiterRuns } from './delimiterPairs';
 import { escapedBlockMarkerOffset } from './blockEscape';
 import { EditorView, Decoration, DecorationSet, WidgetType, ViewUpdate } from '@codemirror/view';
@@ -234,7 +234,9 @@ export const editorFocusField = StateField.define<boolean>({
  * a line from rendered to raw replaces its DOM, and on a phone a highlight made
  * by a long press lives in that DOM: the page puts the selection back by script,
  * and the phone drops the handles that adjust it. So a word long-pressed on a
- * checkbox line stays on the rendered line, handles and all.
+ * checkbox line stays on the rendered line, handles and all. The selection's own
+ * lines show as markdown through selectedLinesOf instead, which a phone's
+ * handles survive since a line shown as text keeps its text (asShownText).
  */
 export function nextRevealLine(prev: number | null, tr: Transaction): number | null {
   if (!tr.state.field(editorFocusField, false)) return null;
@@ -257,6 +259,51 @@ export const revealLineField = StateField.define<number | null>({
 export function revealLineOf(state: EditorState): number | null {
   const line = state.field(revealLineField, false);
   return line === undefined ? state.doc.lineAt(state.selection.main.head).number : line;
+}
+
+/**
+ * Whether Hybrid shows the markdown of every line a selection covers, as
+ * Obsidian does.
+ *
+ * In Obsidian, every highlighted line shows its
+ * markdown. Without that, a selection that starts
+ * on a drawn line would start after its hidden
+ * `# ` or `- [ ] `, which nothing on screen lets
+ * anyone select, and a copy would lose it.
+ *
+ * On phones too, as in Obsidian: a line
+ * shown as text keeps the text a phone's selection handles hold on to
+ * (asShownText), so they stay. NoteEditor turns it on; off when nothing does,
+ * as in the tests of nextRevealLine alone.
+ */
+export const revealSelectedLinesFacet = Facet.define<boolean, boolean>({
+  combine: values => values.some(Boolean),
+});
+
+/** First and last line numbers of a span of lines. */
+export interface LineSpan { from: number; to: number }
+
+/**
+ * The lines of the selection Hybrid shows as raw markdown, or null for none:
+ * a range, in an editor that has focus, where revealSelectedLinesFacet is on.
+ * A selection that ends at the start of a line selects nothing on that line,
+ * which stays drawn.
+ */
+export function selectedLinesOf(state: EditorState): LineSpan | null {
+  if (!state.facet(revealSelectedLinesFacet)) return null;
+  if (!state.field(editorFocusField, false)) return null;
+  const sel = state.selection.main;
+  if (sel.empty) return null;
+  const from = state.doc.lineAt(sel.from).number;
+  const end = state.doc.lineAt(sel.to);
+  return { from, to: sel.to === end.from && end.number > from ? end.number - 1 : end.number };
+}
+
+/** Whether two states show the same selected lines as raw markdown. */
+export function sameSelectedLines(a: EditorState, b: EditorState): boolean {
+  const x = selectedLinesOf(a);
+  const y = selectedLinesOf(b);
+  return x === null || y === null ? x === y : x.from === y.from && x.to === y.to;
 }
 
 /** The fields above, fed by the view's focus changes. */
@@ -400,6 +447,29 @@ export function atomicRangesOf(decorations: DecorationSet): DecorationSet {
   });
 }
 
+/**
+ * Where the hidden start of a drawn line ends (`# `, `> `, a list's or a
+ * checkbox's marker, an escaping backslash), or null when nothing at the
+ * line's start is hidden. Read from what Preview draws, which hides the syntax
+ * of every line.
+ */
+export function hiddenLineStartEnd(doc: Text, lineNumber: number): number | null {
+  const line = doc.line(lineNumber);
+  const fake = {
+    state: EditorState.create({ doc }),
+    visibleRanges: [{ from: line.from, to: line.to }],
+  } as unknown as EditorView;
+  let end: number | null = null;
+  atomicRangesOf(buildDecorations(fake, 'preview')).between(line.from, line.to, (from, to) => {
+    if (from === line.from && to > from) {
+      end = to;
+      return false;
+    }
+    return undefined;
+  });
+  return end;
+}
+
 /** Where a caret at `head` must sit after an edit: null if legal, else the
  * nearest edge of the atomic range it landed inside. Runs on a real
  * EditorState built from the (possibly partial-view) doc: buildDecorations
@@ -428,6 +498,31 @@ export function caretSnapAnchor(doc: Text, head: number): number | null {
   return snapped;
 }
 
+/** Markdown syntax on a line shown as text: visible, dimmed. */
+const syntaxDeco = Decoration.mark({ class: 'cm-md-syntax' });
+
+/**
+ * A line's decoration as it stands on a line shown as text (the caret's, a
+ * selection's in hybrid mode), or null for none there.
+ *
+ * The line keeps its marks and line styles, and each hidden marker or widget
+ * standing in for text (`# `, a checkbox, `**`, a link's `](url)`) becomes
+ * that text, dimmed. So turning a line to text changes only those ranges, and
+ * the browser keeps the line's other text where it was: a phone's selection
+ * handles live in that text and went when the whole line was redrawn
+ * (Obsidian, which solved this on phones, shows a line the
+ * same way). A widget at a point (a code block's copy button) goes, and so do
+ * the line styles that hide their line's text (a rule's, a fence's).
+ */
+function asShownText(r: Range<Decoration>): Range<Decoration> | null {
+  const kind = (r.value as Decoration & { isReplace?: boolean }).isReplace;
+  if (kind === true) return r.from < r.to ? syntaxDeco.range(r.from, r.to) : null;
+  if (kind === false) return null;
+  const cls = r.value.spec?.class;
+  if (cls === 'cm-md-hr' || cls === 'cm-md-codefence') return null;
+  return r;
+}
+
 export function buildDecorations(view: EditorView, mode: EditorMode): DecorationSet {
   // Markdown mode: show all raw syntax, no decorations
   if (mode === 'markdown') return Decoration.none;
@@ -436,10 +531,13 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
   const doc = view.state.doc;
   // In preview mode, never reveal raw syntax (even on cursor line).
   // In hybrid mode, reveal raw syntax on the line being edited, if any
-  // (see nextRevealLine).
+  // (see nextRevealLine), and on the lines of a selection (selectedLinesOf).
   const revealed = revealLineOf(view.state);
   const cursorLine = revealed ?? -1;
   const revealCursorLine = mode === 'hybrid' && revealed !== null;
+  const selected = mode === 'hybrid' ? selectedLinesOf(view.state) : null;
+  const shownRaw = (i: number) => (revealCursorLine && i === cursorLine)
+    || (selected !== null && i >= selected.from && i <= selected.to);
 
   // First pass: find code block, math block, and callout ranges.
   // Code blocks and math blocks are mutually exclusive (the first fence
@@ -453,13 +551,16 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
   // movement lag on a long note.
   const { codeBlockLines, codeBlockRanges, mathBlockLines, mathBlockRanges, calloutLines } = blockScanOf(doc);
 
-  // Is the cursor inside a code block? If so, reveal that block's fences
-  const cursorInCodeBlock = revealCursorLine ? codeBlockRanges.find(
-    r => cursorLine >= r.start && cursorLine <= r.end
-  ) : undefined;
-  const revealedFenceLines = cursorInCodeBlock
-    ? new Set([cursorInCodeBlock.start, cursorInCodeBlock.end])
-    : new Set<number>();
+  // Is the cursor inside a code block, or does the selection reach into one?
+  // If so, reveal that block's fences.
+  const revealedFenceLines = new Set<number>();
+  for (const r of codeBlockRanges) {
+    if ((revealCursorLine && cursorLine >= r.start && cursorLine <= r.end)
+      || (selected !== null && r.start <= selected.to && r.end >= selected.from)) {
+      revealedFenceLines.add(r.start);
+      revealedFenceLines.add(r.end);
+    }
+  }
 
   // Math block ranges are scanned above so we can skip interior
   // math-block lines (see the `if (isInMathBlock) continue;` branch
@@ -513,14 +614,15 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
       continue;
     }
 
-    // In regular mode: skip cursor line to show raw markdown
-    // In preview mode: never skip, always render decorations
-    if (revealCursorLine && i === cursorLine) {
-      if (isInCodeBlock && !/^```/.test(text)) {
-        builder.add(line.from, line.from, codeBlockDeco);
-      }
-      continue;
-    }
+    // The cursor's line and the selection's lines (hybrid mode) show their
+    // markdown: decorated as any line, then each hidden marker turned back
+    // into text (asShownText). The `finally` runs on every `continue` below.
+    const shown = shownRaw(i);
+    const collected: Range<Decoration>[] = [];
+    const sink = shown
+      ? { add: (f: number, t: number, d: Decoration) => { collected.push(d.range(f, t)); } }
+      : builder;
+    try {
 
     // Code block fences
     if (/^```/.test(text)) {
@@ -528,9 +630,9 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
       const range = codeBlockRanges.find(r => r.start === i);
 
       if (revealedFenceLines.has(i)) {
-        builder.add(line.from, line.from, codeBlockDeco);
+        sink.add(line.from, line.from, codeBlockDeco);
       } else {
-        builder.add(line.from, line.from, Decoration.line({ class: 'cm-md-codefence' }));
+        sink.add(line.from, line.from, Decoration.line({ class: 'cm-md-codefence' }));
       }
 
       // Add copy button on opening fence lines
@@ -542,7 +644,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
         }
         const codeContent = contentLines.join('\n');
         if (codeContent.trim()) {
-          builder.add(line.to, line.to, Decoration.widget({
+          sink.add(line.to, line.to, Decoration.widget({
             widget: new CopyButtonWidget(codeContent),
             side: 1,
           }));
@@ -551,7 +653,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
       continue;
     }
     if (isInCodeBlock) {
-      builder.add(line.from, line.from, codeBlockDeco);
+      sink.add(line.from, line.from, codeBlockDeco);
       continue;
     }
 
@@ -563,7 +665,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     // still shows the source, as it does for every marker.
     const escapedOff = escapedBlockMarkerOffset(text);
     if (escapedOff >= 0) {
-      builder.add(line.from + escapedOff, line.from + escapedOff + 1, hiddenDeco);
+      sink.add(line.from + escapedOff, line.from + escapedOff + 1, hiddenDeco);
       // The neutralised marker is literal text, including a fence's
       // backticks and a break's stars, which the inline pass would otherwise
       // read as code/emphasis runs and hide (an escaped ``` would show as one
@@ -573,7 +675,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
       const markerLen = (after.match(/^(?:#{1,6} |[-*+] |[.)] |> |-{3,}|_{3,}|\*{3,}|```|~~~)/) ?? [''])[0].length;
       if (markerLen < after.length && !/^(?:-{3,}|_{3,}|\*{3,}|```|~~~)/.test(after)) {
         applyInlineDecorations(
-          builder, line.from + escapedOff + 1 + markerLen, after.slice(markerLen));
+          sink, line.from + escapedOff + 1 + markerLen, after.slice(markerLen));
       }
       continue;
     }
@@ -582,19 +684,19 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     // it is not a fixed width.
     const headingMatch = text.match(/^(#{1,6}) /);
     if (headingMatch) {
-      builder.add(line.from, line.from, headingDecos[headingMatch[1].length - 1]);
-      builder.add(line.from, line.from + headingMatch[0].length, hiddenDeco);
+      sink.add(line.from, line.from, headingDecos[headingMatch[1].length - 1]);
+      sink.add(line.from, line.from + headingMatch[0].length, hiddenDeco);
       // The heading's content still hides inline syntax; without
       // this, toggling bold inside a heading would print a raw
       // `****` in preview.
       applyInlineDecorations(
-        builder, line.from + headingMatch[0].length, text.slice(headingMatch[0].length));
+        sink, line.from + headingMatch[0].length, text.slice(headingMatch[0].length));
       continue;
     }
 
     // Horizontal rule
     if (/^---\s*$/.test(text)) {
-      builder.add(line.from, line.from, hrDeco);
+      sink.add(line.from, line.from, hrDeco);
       continue;
     }
 
@@ -604,7 +706,7 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     if (calloutType) {
       const openerMatch = text.match(/^(> \[!\w+\])(\s?)(.*)$/);
       const isOpener = openerMatch !== null;
-      builder.add(line.from, line.from, Decoration.line({
+      sink.add(line.from, line.from, Decoration.line({
         class: `cm-md-callout cm-md-callout-${calloutType}${isOpener ? ' cm-md-callout-opener' : ''}`,
       }));
       if (openerMatch) {
@@ -612,21 +714,21 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
         // cleanly. If there's no title, we leave the marker hidden but
         // emit a widget so the line still has a visible label.
         const markerEnd = line.from + openerMatch[1].length + openerMatch[2].length;
-        builder.add(line.from, markerEnd, Decoration.replace({
+        sink.add(line.from, markerEnd, Decoration.replace({
           widget: new CalloutLabelWidget(calloutType),
         }));
       } else {
         // Hide the leading `> ` on continuation lines.
-        builder.add(line.from, line.from + 2, hiddenDeco);
+        sink.add(line.from, line.from + 2, hiddenDeco);
       }
       continue;
     }
 
     // Blockquote
     if (/^> /.test(text)) {
-      builder.add(line.from, line.from, blockquoteDeco);
-      builder.add(line.from, line.from + 2, hiddenDeco);
-      applyInlineDecorations(builder, line.from + 2, text.slice(2));
+      sink.add(line.from, line.from, blockquoteDeco);
+      sink.add(line.from, line.from + 2, hiddenDeco);
+      applyInlineDecorations(sink, line.from + 2, text.slice(2));
       continue;
     }
 
@@ -638,39 +740,46 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     if (checkMatch) {
       const checked = checkMatch[1] !== ' ';
       if (checked) {
-        builder.add(line.from, line.from, Decoration.line({ class: 'cm-md-checked-line' }));
+        sink.add(line.from, line.from, Decoration.line({ class: 'cm-md-checked-line' }));
       }
-      if (text[0] === ' ') builder.add(line.from, line.from, nestedDeco);
-      builder.add(line.from, line.from + checkMatch[0].length, Decoration.replace({
+      if (text[0] === ' ') sink.add(line.from, line.from, nestedDeco);
+      sink.add(line.from, line.from + checkMatch[0].length, Decoration.replace({
         widget: new CheckboxWidget(checked, view),
       }));
       applyInlineDecorations(
-        builder, line.from + checkMatch[0].length, text.slice(checkMatch[0].length));
+        sink, line.from + checkMatch[0].length, text.slice(checkMatch[0].length));
       continue;
     }
 
     // Bullet list
     const bulletMatch = text.match(/^ {0,3}[-*+] /);
     if (bulletMatch) {
-      builder.add(line.from, line.from, listDeco);
-      if (text[0] === ' ') builder.add(line.from, line.from, nestedDeco);
-      builder.add(line.from, line.from + bulletMatch[0].length, Decoration.replace({
+      sink.add(line.from, line.from, listDeco);
+      if (text[0] === ' ') sink.add(line.from, line.from, nestedDeco);
+      sink.add(line.from, line.from + bulletMatch[0].length, Decoration.replace({
         widget: new BulletWidget(),
       }));
       applyInlineDecorations(
-        builder, line.from + bulletMatch[0].length, text.slice(bulletMatch[0].length));
+        sink, line.from + bulletMatch[0].length, text.slice(bulletMatch[0].length));
       continue;
     }
 
     // Ordered list
     const olMatch = text.match(/^ {0,3}(\d+)\. /);
     if (olMatch) {
-      builder.add(line.from, line.from, listDeco);
-      if (text[0] === ' ') builder.add(line.from, line.from, nestedDeco);
+      sink.add(line.from, line.from, listDeco);
+      if (text[0] === ' ') sink.add(line.from, line.from, nestedDeco);
     }
 
     // Inline formatting (bold, italic, strikethrough, code)
-    applyInlineDecorations(builder, line.from, text);
+    applyInlineDecorations(sink, line.from, text);
+    } finally {
+      if (shown) {
+        const asText = collected.map(asShownText).filter((r): r is Range<Decoration> => r !== null);
+        asText.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
+        for (const r of asText) builder.add(r.from, r.to, r.value);
+      }
+    }
     }
   }
 
@@ -689,7 +798,9 @@ class BulletWidget extends WidgetType {
   eq() { return true; }
 }
 
-function applyInlineDecorations(builder: RangeSetBuilder<Decoration>, lineStart: number, text: string) {
+function applyInlineDecorations(
+  builder: { add(from: number, to: number, value: Decoration): void }, lineStart: number, text: string,
+) {
   // Collect every range first, then commit in sorted order. Each regex
   // runs against the whole line independently, so the natural commit
   // order (bold first, then italic, …) can hand `RangeSetBuilder.add`

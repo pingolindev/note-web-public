@@ -32,7 +32,7 @@ import { listRekeyJobs, deleteRekeyJob } from './noteDb';
 import { rotateContentKey } from './shareUtils';
 import { revokeNotebookAccess, revokeNotebookObjectShare } from './notebookRemoval';
 import { getTabAccount } from './account';
-import { getPreviousVaultKeys, getVaultKey } from './crypto';
+import { getPreviousVaultKeys, localStoreVaultKeys } from './crypto';
 import { ensurePreviousIdentities } from './previousIdentities';
 import { indexedDbBackend, migrateOldJobs, openRekeyStore, type OpenedRekeyStore } from './rekeyStore';
 import { notesStore } from '../stores/notes';
@@ -64,15 +64,20 @@ function jobStore(): OpenedRekeyStore | null {
 export async function loadHeldRemovals(): Promise<void> {
   const read = notebooksStore.beginHoldsRead();
   const account = getTabAccount();
-  const vault = getVaultKey();
-  if (!account || !vault) {
+  // Sealed under the vault key new writes use (v2 once the account reads it), the other current
+  // key opening what was sealed before (lib/crypto localStoreVaultKeys).
+  const keys = localStoreVaultKeys();
+  if (!account || !keys) {
     read.open();
     return;
   }
   try {
     const store = await openRekeyStore(
-      await indexedDbBackend(account), account, vault,
-      async () => { await ensurePreviousIdentities('/api/v1').catch(() => 0); return getPreviousVaultKeys(); },
+      await indexedDbBackend(account), account, keys.seal,
+      async () => {
+        await ensurePreviousIdentities('/api/v1').catch(() => 0);
+        return [...keys.alsoOpens, ...getPreviousVaultKeys()];
+      },
     );
     const moved = await migrateOldJobs(store, { list: () => listRekeyJobs(), remove: id => deleteRekeyJob(id) })
       .catch(() => 0);

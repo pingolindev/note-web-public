@@ -49,6 +49,7 @@ import {
 import { notesStore, type NoteItem } from '../stores/notes';
 import { noteDocument } from './noteDocument';
 import { authStore } from '../stores/auth';
+import { pqSealFieldsFor, type ListedKem } from './pqWriters';
 
 /** Signature over a fresh share-invite wrap. Returns null if signing isn't
  * possible right now (no signing key, missing recipient user_id, etc.).
@@ -209,13 +210,18 @@ export async function shareNoteWithRecipientResult(
     console.warn(`[note] refusing auto-share to ${recipient.email}: wrap could not be signed`);
     return { ok: false, reason: 'cannot-sign' };
   }
+  // Post-quantum: the same key sealed to the recipient's X-Wing key, beside the box.
+  const { alone, ...pqFields } = wrapped
+    ? await pqSealFieldsFor(contentKey, noteId, currentGen, recipient, authStore.user()?.id)
+    : {};
   const r = await apiRequest(`/api/v1/items/${noteId}/share`, {
     method: 'POST',
     body: {
       email: recipient.email,
       permission: recipient.permission,
-      wrapped_key: wrapped,
-      wrap_signature,
+      // Seals alone: to an account every Note session of which reads one, no box.
+      ...(alone ? {} : { wrapped_key: wrapped, wrap_signature }),
+      ...pqFields,
       sharer_public_key: getSharingPublicKeyHex(),
       // A finish states the generation it sealed and signed under: the server
       // refuses one the note no longer has (share_generation_stale).
@@ -559,10 +565,17 @@ async function rotateItemContentKey(
     (item.contentKeyGeneration ?? serverItem.data.content_key_generation ?? 1) + 1;
 
   const reWrapFailures: string[] = [];
-  const updateShares: { share_id: string; wrapped_key: string; wrap_signature: string | null }[] = [];
+  // A share that goes as the seal alone carries no box.
+  const updateShares: {
+    share_id: string; wrapped_key?: string; wrap_signature?: string | null;
+    pq_wrapped_key?: string; pq_wrap_signature?: string; pq_wrap_signature_mldsa?: string;
+  }[] = [];
   if (remaining.length > 0) {
     const keyLookup = await askTwice(() => apiRequest<{
-      users: { email: string; user_id: string | null; sharing_public_key: string | null; signing_public_key: string | null }[];
+      users: {
+        email: string; user_id: string | null; sharing_public_key: string | null; signing_public_key: string | null;
+        kem_public_key?: string | null; kem_key_signature?: string | null; pq_reads?: number | null;
+      }[];
     }>(
       '/api/v1/users/public-keys',
       { method: 'POST', body: { emails: remaining.map(s => s.recipient_email) } },
@@ -575,13 +588,17 @@ async function rotateItemContentKey(
         ...(refusedByServer(keyLookup) ? { refused: true } : {}),
       };
     }
-    const pubByEmail = new Map<string, { sharingPub: string; userId: string | null; signingPub: string | null }>();
+    const pubByEmail = new Map<string, { sharingPub: string; userId: string | null; signingPub: string | null; kem: ListedKem }>();
     for (const u of keyLookup.data.users) {
       if (u.sharing_public_key) {
         pubByEmail.set(u.email.toLowerCase(), {
           sharingPub: u.sharing_public_key,
           userId: u.user_id,
           signingPub: u.signing_public_key,
+          kem: {
+            userId: u.user_id, kemPublicKey: u.kem_public_key ?? null, kemKeySignature: u.kem_key_signature ?? null,
+            pqReads: u.pq_reads ?? null,
+          },
         });
       }
     }
@@ -601,7 +618,13 @@ async function rotateItemContentKey(
         ? await signShareWrapTryingAgain(itemId, entry?.userId ?? null, wrapped, rotateGen)
         : null;
       if (wrapped && sig) {
-        updateShares.push({ share_id: s.id, wrapped_key: wrapped, wrap_signature: sig });
+        // Post-quantum: the new key sealed to the holder's X-Wing key, beside the box.
+        const pqFields = await pqSealFieldsFor(
+          newKey, itemId, rotateGen, { email: s.recipient_email, userId: entry?.userId ?? null }, authStore.user()?.id, entry?.kem,
+        );
+        // Seals alone: to a holder every Note session of whom reads one, the seal goes without the box.
+        const { alone, ...seal } = pqFields;
+        updateShares.push(alone ? { share_id: s.id, ...seal } : { share_id: s.id, wrapped_key: wrapped, wrap_signature: sig, ...seal });
       } else if (wrapped) {
         // Sealed, and not signed even when tried again. An unsigned rewrap is
         // dropped by them (they hold a pin for us by now), and without one the

@@ -21,7 +21,8 @@
  * Used by AttachmentButton, paste handlers, and the composer.
  */
 import { createSignal } from 'solid-js';
-import { apiRequest, type QuotaError } from './apiClient';
+import { apiRequest, type ApiResponse, type QuotaError } from './apiClient';
+import { keepList, keptList } from './fileCache';
 import {
   encryptWithContentKey,
   decryptWithContentKey,
@@ -37,10 +38,19 @@ import { accountFetch } from './account';
 
 export const ALLOWED_TYPES = [
   'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
+  // An iPhone photo: made a JPEG as it is added where the browser can read it
+  // (attachmentMedia.ts prepareForUpload), kept as it is elsewhere.
+  'image/heic', 'image/heif',
   'video/mp4', 'video/webm',
+  // Voice recordings (lib/voiceRecording) and audio files.
+  'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/mpeg', 'audio/webm', 'audio/ogg', 'audio/wav', 'audio/x-wav',
   'application/pdf',
   'text/plain', 'text/markdown',
 ];
+
+/** The file picker's `accept`: the types, and HEIC by name, since some systems
+ *  give a .heic file no type and the picker would grey it out. */
+export const ACCEPT_ATTR = [...ALLOWED_TYPES, '.heic', '.heif'].join(',');
 
 export const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
@@ -66,12 +76,61 @@ export interface UploadResult {
   errorCode?: string;
   /** Structured quota detail when the register call is quota-denied. */
   quota?: QuotaError;
+  /** The attachment's id, once registered. */
+  id?: string;
 }
 
-export async function uploadFile(noteId: string, file: File, contentKey: Uint8Array): Promise<UploadResult> {
+/**
+ * How an upload sends its two API calls (presign, register). An import passes
+ * its write budget (importers/rateLimit sendWrite), which also sends a call
+ * again after the server's write limit; the note window sends them as they are.
+ */
+export type ApiSend = <T>(call: () => Promise<ApiResponse<T>>) => Promise<ApiResponse<T>>;
+const sendNow: ApiSend = (call) => call();
+
+/** Where an upload is, for a progress bar: sealing the file (quick, and the
+ *  worker reports nothing, so no fraction), sending it, registering it. */
+export type UploadProgress =
+  | { phase: 'encrypt' }
+  | { phase: 'upload'; fraction: number }
+  | { phase: 'register' };
+
+/**
+ * PUT `body` to a presigned object-store URL, reporting how much has been
+ * sent. fetch() cannot report upload progress, and a streamed fetch body would
+ * drop the Content-Length the URL is signed with; XMLHttpRequest reports it.
+ * This is the one XMLHttpRequest in the app (account.sourcescan.test.ts): like
+ * the presigned fetches, it goes to another host, carries no cookie
+ * (withCredentials stays false) and reaches no handler of ours.
+ * Resolves with the HTTP status, 0 when the request failed outright.
+ */
+function putWithProgress(url: string, body: Blob, onSent: (fraction: number) => void): Promise<number> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onSent(Math.min(1, e.loaded / e.total));
+    };
+    xhr.onload = () => resolve(xhr.status);
+    xhr.onerror = () => resolve(0);
+    xhr.onabort = () => resolve(0);
+    xhr.ontimeout = () => resolve(0);
+    xhr.send(body);
+  });
+}
+
+export async function uploadFile(
+  noteId: string,
+  file: File,
+  contentKey: Uint8Array,
+  onProgress?: (p: UploadProgress) => void,
+  send: ApiSend = sendNow,
+): Promise<UploadResult> {
   if (!fitsUploadLimit(file.size)) {
     return { success: false, error: `File too large (max 100 MB): ${file.name}` };
   }
+  onProgress?.({ phase: 'encrypt' });
 
   // Encrypt the file with the per-note content key (shareable) so that share
   // recipients (who hold the content key, not the owner's vault key) can
@@ -84,19 +143,17 @@ export async function uploadFile(noteId: string, file: File, contentKey: Uint8Ar
   // The encrypted length is signed into the PUT URL's Content-Length header.
   // R2 therefore cannot accept an object larger than the size this request
   // declares and the quota ultimately accounts for.
-  const presignResult = await apiRequest<{ url: string; object_key: string }>(
+  const presignResult = await send(() => apiRequest<{ url: string; object_key: string }>(
     '/api/v1/attachments/presign-upload',
     { method: 'POST', body: { size_bytes: encryptedBlob.size } },
-  );
+  ));
   if (!presignResult.success) return { success: false, error: "Couldn't upload the file. Try again." };
   const { url: uploadUrl, object_key } = presignResult.data;
 
-  const uploadResp = await fetch(uploadUrl, {
-    method: 'PUT',
-    body: encryptedBlob,
-    headers: { 'Content-Type': 'application/octet-stream' },
-  });
-  if (!uploadResp.ok) return { success: false, error: 'Upload failed' };
+  const putStatus = await putWithProgress(uploadUrl, encryptedBlob,
+    (fraction) => onProgress?.({ phase: 'upload', fraction }));
+  if (putStatus < 200 || putStatus >= 300) return { success: false, error: 'Upload failed' };
+  onProgress?.({ phase: 'register' });
 
   // Metadata is likewise sealed with the content key and AAD-bound to the note.
   const encMeta = encryptWithContentKey(
@@ -104,7 +161,7 @@ export async function uploadFile(noteId: string, file: File, contentKey: Uint8Ar
     contentKey,
     noteId,
   );
-  const registerResult = await apiRequest('/api/v1/attachments', {
+  const registerResult = await send(() => apiRequest<{ id?: string }>('/api/v1/attachments', {
     method: 'POST',
     body: {
       r2_key: object_key,
@@ -116,7 +173,7 @@ export async function uploadFile(noteId: string, file: File, contentKey: Uint8Ar
       encrypted_meta: encMeta.ciphertext,
       meta_nonce: encMeta.nonce,
     },
-  });
+  }));
   if (!registerResult.success) {
     // Preserve status/error_code/quota so the caller can distinguish a
     // storage-quota 402 (→ upgrade prompt) from a generic failure instead of
@@ -130,7 +187,7 @@ export async function uploadFile(noteId: string, file: File, contentKey: Uint8Ar
     };
   }
 
-  return { success: true };
+  return { success: true, id: typeof registerResult.data?.id === 'string' ? registerResult.data.id : undefined };
 }
 
 // ---------------------------------------------------------------------------
@@ -163,6 +220,26 @@ export interface AttachmentRow {
   encrypted_meta: string;
   meta_nonce: string;
   size_bytes: number;
+}
+
+/**
+ * A note's attachment list: from the server, and kept for offline
+ * (lib/fileCache); or, when the server cannot be reached, the list last kept,
+ * marked `offline` (nothing should be written on the strength of it). Null
+ * when there is neither.
+ */
+export async function listNoteAttachments(noteId: string): Promise<{ rows: AttachmentRow[]; offline: boolean } | null> {
+  const r = await apiRequest<AttachmentRow[]>(`/api/v1/items/${noteId}/attachments`);
+  if (r.success && Array.isArray(r.data)) {
+    void keepList(noteId, r.data);
+    return { rows: r.data, offline: false };
+  }
+  // No answer at all, or the server's own failure: out of reach.
+  if (!r.success && (r.status === undefined || r.status === 0 || r.status >= 500)) {
+    const kept = await keptList(noteId);
+    if (kept) return { rows: kept, offline: true };
+  }
+  return null;
 }
 
 export interface RekeyAttachmentsResult {
@@ -364,7 +441,7 @@ export function filesFromClipboard(e: ClipboardEvent): File[] {
   for (const item of items) {
     if (item.kind !== 'file') continue;
     const file = item.getAsFile();
-    if (file && ALLOWED_TYPES.includes(file.type)) {
+    if (file && (ALLOWED_TYPES.includes(file.type) || /\.(heic|heif)$/i.test(file.name))) {
       files.push(file);
     }
   }

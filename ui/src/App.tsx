@@ -25,6 +25,7 @@ import { keepTrustNow } from './lib/keptTrust';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { PromptHost } from './components/PromptDialog';
 import BootSkeleton from './components/BootSkeleton';
+import AwaitingParent from './components/AwaitingParent';
 import { startAccountRecheck } from './lib/accountRecheck';
 
 // There are no unauthenticated paths: every route requires a session.
@@ -196,9 +197,18 @@ const App: Component<ParentProps> = (props) => {
           <Show
             when={authStore.isPending()}
             fallback={
-              <Suspense fallback={<BootSkeleton />}>
-                {props.children}
-              </Suspense>
+              /* A child's account no parent has approved yet: one screen
+                 instead of the notes. */
+              <Show
+                when={authStore.isAwaitingParent()}
+                fallback={
+                  <Suspense fallback={<BootSkeleton />}>
+                    {props.children}
+                  </Suspense>
+                }
+              >
+                <AwaitingParent />
+              </Show>
             }
           >
             <PendingReview />

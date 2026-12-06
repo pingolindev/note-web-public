@@ -66,6 +66,36 @@ function b64url(sodium: Sodium, s: string): Uint8Array | null {
   }
 }
 
+/** A receipt signature's ML-DSA half, strictly: 3309 bytes as unpadded base64url. */
+export const HALF_SHAPE = /^[A-Za-z0-9_-]{4412}$/;
+
+export type HalfVerdict = { ok: true } | { ok: false; refused: string };
+
+/**
+ * The receipt signature's ML-DSA-65 half, over the same message as its Ed25519
+ * signature, under `mldsaKeys` (this host's [current, previous], tried in turn). With
+ * no keys the half is not asked for; with any, it must be there and verify under one
+ * of them. `mlDsaVerify` is lib/pqSign's.
+ */
+export function verifyErasureReceiptHalf(
+  sodium: Sodium,
+  receipt: string,
+  half: string | null,
+  mldsaKeys: readonly Uint8Array[],
+  mlDsaVerify: (publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array) => boolean,
+): HalfVerdict {
+  if (mldsaKeys.length === 0) return { ok: true };
+  if (!half) return { ok: false, refused: 'mldsa: no half' };
+  const payload = b64url(sodium, receipt.split('.')[0] ?? '');
+  const bytes = HALF_SHAPE.test(half) ? b64url(sodium, half) : null;
+  if (!payload || !bytes) return { ok: false, refused: 'mldsa: format' };
+  const context = sodium.from_string(RECEIPT_CONTEXT);
+  const signed = new Uint8Array(context.length + payload.length);
+  signed.set(context);
+  signed.set(payload, context.length);
+  return mldsaKeys.some((key) => mlDsaVerify(key, signed, bytes)) ? { ok: true } : { ok: false, refused: 'mldsa: no key in the list' };
+}
+
 /**
  * Check `receipt` against the verifying keys (this environment's [current,
  * previous], tried in turn) at `nowSecs`. Returns the canonical id of the

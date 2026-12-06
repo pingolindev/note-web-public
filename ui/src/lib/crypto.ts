@@ -49,6 +49,10 @@ import { accountFetch, canonicalAccountId, clearAllAccountStores, isStopped, try
 import { conflictPin, foldPins, isCanonicalPinBlob, type StoredPin } from './pinMerge';
 import { scheduleKeep, setSealFolder } from './keptTrust';
 import { isAndroidShell, isIosShell } from './offlineShell';
+import {
+  deriveXWingSeed, xwingPublicKey, XWING_PUBLIC_KEY_BYTES, openFromXWing, noteContentKeyAad,
+  noteShareXWingSignatureDigest, NOTE_CONTENT_KEY_XWING_CONTEXT, sealToXWing, accountKemKeyStatement,
+} from './pqSeal';
 
 export interface EncryptedData {
   nonce: string;      // base64
@@ -57,6 +61,28 @@ export interface EncryptedData {
 
 let sodium: Sodium | null = null;
 let vaultKey: Uint8Array | null = null;
+// Post-quantum: the account's root, which the account site seals into this
+// browser's client-key blob, and the vault key v2 derived from it. v2 opens what
+// a newer client wrote and counts as the key in use; new wraps and sealed items
+// go under it only when lib/vaultWriter says so.
+let pqRoot: Uint8Array | null = null;
+let vaultKeyV2: Uint8Array | null = null;
+export const VAULT_V2_CONTEXT = 'pingolin.note.vault.v2';
+// Note vault key v2, the writer: whether new wraps and sealed items go under v2.
+// lib/vaultWriter sets it; until then, v1.
+let vaultV2WriteGate: () => boolean = () => false;
+
+/** Who decides whether new wraps and sealed items go under vault key v2 (lib/vaultWriter). */
+export function setVaultV2WriteGate(gate: () => boolean): void {
+  vaultV2WriteGate = gate;
+}
+
+/** The vault key new wraps and sealed items go under: v2 when the writer allows it and this page
+ *  holds v2, else the vault key in use (v1). Null before the keys are loaded. */
+function writeVaultKey(): Uint8Array | null {
+  if (!vaultKey) return null;
+  return vaultKeyV2 && vaultV2WriteGate() ? vaultKeyV2 : vaultKey;
+}
 // X25519 sharing keypair, needed for NaCl sealed box wrap/unwrap of
 // per-note content keys shared with us by other users. Held in memory
 // for the duration of the session (and sessionStorage for page refreshes).
@@ -73,6 +99,10 @@ const SESSION_SHARING_PRIV = 'pingolin_note_sharing_priv';
 const SESSION_SHARING_PUB = 'pingolin_note_sharing_pub';
 const SESSION_SIGN_SECRET = 'pingolin_note_sign_secret';
 const SESSION_SIGN_PUBLIC = 'pingolin_note_sign_public';
+const SESSION_PQ_ROOT = 'pingolin_note_pq_root';
+/** Vault key v2 alone, as the iOS key-bridge shell hands it over (it keeps the
+ *  root native, as it keeps the private keys). */
+const SESSION_VAULT_V2 = 'pingolin_note_vault_v2';
 // The wrapping key ("client key"). The server must never hold it: it holds the
 // ciphertext this opens. It arrives in the redirect fragment and is kept in this
 // tab's sessionStorage for reloads; a new tab asks the account portal again.
@@ -165,6 +195,9 @@ export interface AccountKeys {
   id: string;
   sharingPub: Uint8Array | null;
   signingPub: Uint8Array | null;
+  /** The published X-Wing key (post-quantum), null while none is. Not part of
+   *  `sameAccountKeys`: publishing one does not make it another account. */
+  kemPub?: Uint8Array | null;
 }
 
 let expected: AccountKeys | null = null;
@@ -184,17 +217,27 @@ export function expectedAccount(): AccountKeys | null {
 
 /** The account /auth/me describes: a canonical id plus its public keys as
  *  served (standard base64; anything that is not a 32-byte key reads as none). */
-export function accountKeysFrom(id: string, sharingB64?: string | null, signingB64?: string | null): AccountKeys {
-  const dec = (b?: string | null): Uint8Array | null => {
+export function accountKeysFrom(
+  id: string,
+  sharingB64?: string | null,
+  signingB64?: string | null,
+  kemB64?: string | null,
+): AccountKeys {
+  const dec = (b: string | null | undefined, length: number): Uint8Array | null => {
     if (!sodium || !b) return null;
     try {
       const v = sodium.from_base64(b, sodium.base64_variants.ORIGINAL);
-      return v.length === 32 ? v : null;
+      return v.length === length ? v : null;
     } catch {
       return null;
     }
   };
-  return { id, sharingPub: dec(sharingB64), signingPub: dec(signingB64) };
+  return {
+    id,
+    sharingPub: dec(sharingB64, 32),
+    signingPub: dec(signingB64, 32),
+    kemPub: dec(kemB64, XWING_PUBLIC_KEY_BYTES),
+  };
 }
 
 /** Same account, same registered keys? (The open-tab re-check.) */
@@ -281,6 +324,7 @@ export function wipeTabState(): void {
   sharingPublicKey = null;
   signingSecretKey = null;
   signingPublicKeyBytes = null;
+  dropPqRoot();
   pinnedKeys.clear();
   pinsLoaded = false;
   forgetSessionKeys();
@@ -300,7 +344,111 @@ function forgetSessionKeys(): void {
     sessionStorage.removeItem(SESSION_SHARING_PUB);
     sessionStorage.removeItem(SESSION_SIGN_SECRET);
     sessionStorage.removeItem(SESSION_SIGN_PUBLIC);
+    sessionStorage.removeItem(SESSION_PQ_ROOT);
+    sessionStorage.removeItem(SESSION_VAULT_V2);
   } catch { /* storage unavailable: nothing persisted to forget */ }
+}
+
+/** Whether this tab holds the account's post-quantum root. */
+export function hasPqRoot(): boolean {
+  return pqRoot !== null;
+}
+
+/** Whether this tab reads vault key v2 (from the root, or handed over). */
+export function readsVaultV2(): boolean {
+  return vaultKeyV2 !== null;
+}
+
+function dropPqRoot(): void {
+  for (const key of [pqRoot, vaultKeyV2, ...earlierXWingSeeds]) {
+    if (key) { try { sodium?.memzero(key); } catch { key.fill(0); } }
+  }
+  pqRoot = null;
+  vaultKeyV2 = null;
+  earlierXWingSeeds = [];
+}
+
+/**
+ * Earlier identities' X-Wing seeds, from the roots {@link earlierVaultKeysV2} opened: they open a
+ * share sealed alone to that identity before a password reset.
+ * Read only; dropped with the root.
+ */
+let earlierXWingSeeds: Uint8Array[] = [];
+
+/** Take `root` as the account's, if its X-Wing key is the published one (none
+ *  published yet: taken unchecked; readers only, a wrong root opens nothing).
+ *  Takes ownership of `root`: kept or wiped. */
+function takePqRoot(root: Uint8Array, acct: AccountKeys): boolean {
+  dropPqRoot();
+  if (!sodium || root.length !== 32) {
+    root.fill(0);
+    return false;
+  }
+  if (acct.kemPub) {
+    const seed = deriveXWingSeed(root);
+    const kem = xwingPublicKey(sodium, seed);
+    try { sodium.memzero(seed); } catch { seed.fill(0); }
+    if (!sameKey(kem, acct.kemPub)) {
+      try { sodium.memzero(root); } catch { root.fill(0); }
+      console.warn('[note/crypto] the handed-over post-quantum root is not the account\'s; not used');
+      return false;
+    }
+  }
+  pqRoot = root;
+  vaultKeyV2 = blake3(root, { context: VAULT_V2_CONTEXT, dkLen: 32 });
+  return true;
+}
+
+/** The root the account site sealed into this browser's client-key blob. */
+function installPqRootFromBlob(encB64: unknown, nonceB64: unknown, clientKey: Uint8Array, acct: AccountKeys): void {
+  dropPqRoot();
+  if (!sodium || typeof encB64 !== 'string' || typeof nonceB64 !== 'string') return;
+  let root: Uint8Array | null = null;
+  try {
+    root = sodium.crypto_secretbox_open_easy(
+      sodium.from_base64(encB64, sodium.base64_variants.ORIGINAL),
+      sodium.from_base64(nonceB64, sodium.base64_variants.ORIGINAL),
+      clientKey,
+    );
+  } catch {
+    root = null;
+  }
+  if (!root) {
+    console.warn('[note/crypto] the post-quantum root in the client-key blob did not open; not used');
+    return;
+  }
+  takePqRoot(root, acct);
+}
+
+/** The root this tab kept for a reload (never in the iOS key-bridge shell). */
+function restorePqRootFromSession(bridged: boolean, acct: AccountKeys): void {
+  dropPqRoot();
+  if (!sodium) return;
+  if (bridged) {
+    // The shell keeps the root native and hands over vault key v2 alone.
+    sessionStorage.removeItem(SESSION_PQ_ROOT);
+    const v2 = sessionStorage.getItem(SESSION_VAULT_V2);
+    if (!v2) return;
+    try {
+      const key = sodium.from_base64(v2, sodium.base64_variants.ORIGINAL);
+      if (key.length === 32) vaultKeyV2 = key;
+      else key.fill(0);
+    } catch {
+      // Not a key: none taken.
+    }
+    if (!vaultKeyV2) sessionStorage.removeItem(SESSION_VAULT_V2);
+    return;
+  }
+  sessionStorage.removeItem(SESSION_VAULT_V2);
+  const stored = sessionStorage.getItem(SESSION_PQ_ROOT);
+  if (!stored) return;
+  let root: Uint8Array | null = null;
+  try {
+    root = sodium.from_base64(stored, sodium.base64_variants.ORIGINAL);
+  } catch {
+    root = null;
+  }
+  if (!root || !takePqRoot(root, acct)) sessionStorage.removeItem(SESSION_PQ_ROOT);
 }
 
 /**
@@ -348,6 +496,7 @@ export function restoreFromSession(): boolean {
       return false;
     }
     vaultKey = tab.vault;
+    restorePqRootFromSession(bridged, acct);
     if (tab.sharingPriv) {
       sharingPrivateKey = tab.sharingPriv;
       // Derived, not read: sealed-box open needs the exact public half of this
@@ -561,6 +710,8 @@ export async function restoreFromClientKey(
       installSigningKeyFromSharingKey();
     }
 
+    installPqRootFromBlob(data?.data?.encrypted_pq_root, data?.data?.encrypted_pq_root_nonce, clientKey, acct);
+
     // Keep the wrapping key in sessionStorage, so this tab's reload can restore
     // without the server holding the key. clearKeys() wipes it on logout.
     setLocalClientKey(wrappingKeyB64);
@@ -701,6 +852,11 @@ function persistToSessionStorage(): void {
     if (signingPublicKeyBytes) {
       sessionStorage.setItem(SESSION_SIGN_PUBLIC, sodium.to_base64(signingPublicKeyBytes, sodium.base64_variants.ORIGINAL));
     }
+    if (pqRoot && !bridged) {
+      sessionStorage.setItem(SESSION_PQ_ROOT, sodium.to_base64(pqRoot, sodium.base64_variants.ORIGINAL));
+    } else {
+      sessionStorage.removeItem(SESSION_PQ_ROOT);
+    }
   } catch {
     // sessionStorage not available
   }
@@ -775,6 +931,7 @@ export function clearKeys(): void {
   sharingPublicKey = null;
   signingSecretKey = null;
   signingPublicKeyBytes = null;
+  dropPqRoot();
   expected = null;
   // Drop the in-memory pin map too, so a subsequent login in this tab starts
   // from the persisted store (or empty) rather than another session's pins.
@@ -786,6 +943,8 @@ export function clearKeys(): void {
     sessionStorage.removeItem(SESSION_SHARING_PUB);
     sessionStorage.removeItem(SESSION_SIGN_SECRET);
     sessionStorage.removeItem(SESSION_SIGN_PUBLIC);
+    sessionStorage.removeItem(SESSION_PQ_ROOT);
+    sessionStorage.removeItem(SESSION_VAULT_V2);
     // Keep this user's namespaced pin blob; reset the namespace and sweep only
     // the base key (the pre-login fallback, which belongs to nobody). Pins are
     // public keys, namespaced by user id, so keeping them costs nothing a
@@ -850,11 +1009,12 @@ export function generateContentKey(): Uint8Array {
   return sodium.randombytes_buf(32);
 }
 
-/** Wrap a content key with the vault key via NaCl secretbox. */
+/** Wrap a content key with the vault key via NaCl secretbox: v2 when the writer allows it (writeVaultKey). */
 export function wrapContentKeyWithVault(contentKey: Uint8Array): { wrappedKey: string; nonce: string } {
-  if (!sodium || !vaultKey) throw new Error('Crypto not ready');
+  const key = writeVaultKey();
+  if (!sodium || !key) throw new Error('Crypto not ready');
   const nonce = sodium.randombytes_buf(sodium.crypto_secretbox_NONCEBYTES);
-  const wrapped = sodium.crypto_secretbox_easy(contentKey, nonce, vaultKey);
+  const wrapped = sodium.crypto_secretbox_easy(contentKey, nonce, key);
   return {
     wrappedKey: sodium.to_base64(wrapped, sodium.base64_variants.ORIGINAL),
     nonce: sodium.to_base64(nonce, sodium.base64_variants.ORIGINAL),
@@ -873,6 +1033,19 @@ export function unwrapContentKeyWithVault(wrappedKeyB64: string, nonceB64: strin
     // Fall through: a note from before a password reset is wrapped under a
     // vault key derived from the old identity, and failing here is exactly how
     // an account full of unreadable notes looks.
+  }
+
+  // Vault key v2 (post-quantum): what a newer client of this account wrapped.
+  // It counts as the key in use, never as a recovered one.
+  if (vaultKeyV2) {
+    try {
+      const wrapped = sodium.from_base64(wrappedKeyB64, sodium.base64_variants.ORIGINAL);
+      const nonce = sodium.from_base64(nonceB64, sodium.base64_variants.ORIGINAL);
+      const key = sodium.crypto_secretbox_open_easy(wrapped, nonce, vaultKeyV2);
+      if (key && key.length === 32) return key;
+    } catch {
+      // Not v2 either.
+    }
   }
 
   // Current key first, always. Preferring a recovered one would keep the app
@@ -1077,6 +1250,19 @@ export function getVaultKey(): Uint8Array | null {
 }
 
 /**
+ * The vault key a store kept on this device seals under now, and the other current vault key,
+ * which still opens what it sealed before: v2 once new writes go under it (writeVaultKey), and v1
+ * beside it. lib/rekeyStore tries `alsoOpens` for a record the sealing key does not open and
+ * seals it again under that key, so the store moves to v2 as it is read. Null before the keys.
+ */
+export function localStoreVaultKeys(): { seal: Uint8Array; alsoOpens: Uint8Array[] } | null {
+  const seal = writeVaultKey();
+  if (!seal || !vaultKey) return null;
+  const alsoOpens = [vaultKey, vaultKeyV2].filter((k): k is Uint8Array => k !== null && k !== seal);
+  return { seal, alsoOpens };
+}
+
+/**
  * Encrypt a binary collab payload with a per-note session key.
  * Returns nonce || ciphertext as a single buffer so the wire format is
  * self-contained.
@@ -1109,14 +1295,15 @@ export function decryptCollabPayload(key: Uint8Array, packet: Uint8Array): Uint8
   }
 }
 
-/** Encrypt plaintext with the vault key */
+/** Encrypt plaintext with the vault key: v2 when the writer allows it (writeVaultKey). */
 export function encryptNote(plaintext: string): EncryptedData {
-  if (!sodium || !vaultKey) throw new Error('Crypto not ready');
+  const key = writeVaultKey();
+  if (!sodium || !key) throw new Error('Crypto not ready');
 
   const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
   const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
     sodium.from_string(plaintext),
-    null, null, nonce, vaultKey
+    null, null, nonce, key
   );
 
   return {
@@ -1134,9 +1321,19 @@ export function decryptNote(encrypted: EncryptedData): string {
   // any other, so this path uses the fast decode too.
   const ciphertext = fromB64Fast(encrypted.ciphertext);
 
-  const plaintext = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-    null, ciphertext, null, nonce, vaultKey
-  );
+  let plaintext: Uint8Array;
+  try {
+    plaintext = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+      null, ciphertext, null, nonce, vaultKey
+    );
+  } catch (e) {
+    // Sealed under vault key v2 by a newer client of this account: the key in
+    // use too, so not a recovered read.
+    if (!vaultKeyV2) throw e;
+    plaintext = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+      null, ciphertext, null, nonce, vaultKeyV2
+    );
+  }
 
   return sodium.to_string(plaintext);
 }
@@ -1190,9 +1387,60 @@ export function vaultKeyThatOpens(wrappedKeyB64: string, nonceB64: string): 'cur
     }
   };
   if (opens(vaultKey)) return 'current';
+  // v2 is this identity's too: a newer client of the account wrote it.
+  if (vaultKeyV2 && opens(vaultKeyV2)) return 'current';
   for (const previous of previousVaultKeys) {
     if (opens(previous)) return 'recovered';
   }
+  return null;
+}
+
+/**
+ * Which of this identity's vault keys a content-key wrap is under: 'v1' (the key derived from the
+ * X25519 key), 'v2' (from the account root), or null (neither: a previous identity's, another
+ * account's, or no wrap at all). For the re-key pass (lib/vaultRekey), which moves v1 to v2.
+ */
+export function vaultWrapVersion(wrappedKeyB64: string, nonceB64: string): 'v1' | 'v2' | null {
+  if (!sodium || !vaultKey) return null;
+  const s = sodium;
+  const opens = (key: Uint8Array): boolean => {
+    try {
+      const opened = s.crypto_secretbox_open_easy(
+        s.from_base64(wrappedKeyB64, s.base64_variants.ORIGINAL),
+        s.from_base64(nonceB64, s.base64_variants.ORIGINAL),
+        key,
+      );
+      const ok = !!opened && opened.length === 32;
+      if (opened) s.memzero(opened);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+  if (opens(vaultKey)) return 'v1';
+  if (vaultKeyV2 && opens(vaultKeyV2)) return 'v2';
+  return null;
+}
+
+/**
+ * Which of this identity's vault keys an item sealed straight under the vault key (encryptNote: the
+ * notebook list) is under: 'v1', 'v2', or null (neither). For the re-key pass (lib/vaultRekey).
+ */
+export function sealedVaultVersion(encrypted: EncryptedData): 'v1' | 'v2' | null {
+  if (!sodium || !vaultKey) return null;
+  const s = sodium;
+  const opens = (key: Uint8Array): boolean => {
+    try {
+      const plaintext = s.crypto_aead_xchacha20poly1305_ietf_decrypt(
+        null, fromB64Fast(encrypted.ciphertext), null, fromB64Fast(encrypted.nonce), key);
+      s.memzero(plaintext);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (opens(vaultKey)) return 'v1';
+  if (vaultKeyV2 && opens(vaultKeyV2)) return 'v2';
   return null;
 }
 
@@ -1424,6 +1672,220 @@ function hexToBytes(hex: string): Uint8Array {
     out[i] = b;
   }
   return out;
+}
+
+/**
+ * The ML-DSA code (./pqSign), loaded on demand: it stays out of the first chunk. A caller
+ * that hands the seal readers a share carrying an ML-DSA half awaits `ensureMlDsa` first; a half
+ * that reaches them without it, from a sender whose ML-DSA key is pinned, is refused, never
+ * skipped. Writers load it before they seal, so the seal's signature goes as a pair.
+ */
+let pqSignModule: typeof import('./pqSign') | null = null;
+
+export async function ensureMlDsa(): Promise<void> {
+  if (!pqSignModule) pqSignModule = await import('./pqSign');
+}
+
+/**
+ * Whether a share seal signature's ML-DSA half stands beside an Ed25519 half that verified
+ * over `digest`: no half, or no ML-DSA key pinned for the sender (`getPinnedUserMldsaKey`,
+ * never a served key), leaves the Ed25519 half alone deciding; a half under a pinned
+ * key must verify over the same digest.
+ */
+function noteSealMldsaHalfStands(digest: Uint8Array, mldsaHex: string | undefined | null, senderUserId: string): boolean {
+  if (!mldsaHex) return true;
+  const pinned = getPinnedUserMldsaKey(senderUserId);
+  if (!pinned) return true;
+  if (!pqSignModule || !sodium) return false;
+  try {
+    return pqSignModule.mlDsaVerify(sodium.from_hex(pinned), digest, sodium.from_hex(mldsaHex));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Post-quantum: a share's X-Wing seal beside its classical sealed box. The
+ * seal's signature is checked under `signerHex`, the pinned key the classical
+ * wrap verified under, over a digest that covers this account's X-Wing key;
+ * then it is opened with the account root and compared with `contentKey`,
+ * the key the classical box gave.
+ *
+ * - `same`: the seal holds the same key.
+ * - `another`: a validly signed seal holds a different key. The row was tampered with:
+ *   the share is refused, as for a bad signature.
+ * - `aside`: no root in this tab, a malformed seal, a signature that does not verify, or a
+ *   seal that does not open. The seal is not trusted and the classical box stands.
+ */
+export function checkNoteShareXWingSeal(
+  params: {
+    sealB64: string;
+    signatureHex: string;
+    signerHex: string;
+    senderUserId: string;
+    recipientUserId: string;
+    itemId: string;
+    generation: number;
+    /** The seal signature's ML-DSA half (`pq_wrap_signature_mldsa`), checked under the sender's pinned ML-DSA key. */
+    mldsaHex?: string | null;
+  },
+  contentKey: Uint8Array,
+): 'same' | 'another' | 'aside' {
+  if (!sodium || !pqRoot) return 'aside';
+  const s = sodium;
+  const seed = deriveXWingSeed(pqRoot);
+  let opened: Uint8Array | null = null;
+  try {
+    const kem = xwingPublicKey(s, seed);
+    const seal = s.from_base64(params.sealB64, s.base64_variants.ORIGINAL);
+    const sender = uuidToBytes(params.senderUserId);
+    const recipient = uuidToBytes(params.recipientUserId);
+    const item = uuidToBytes(params.itemId);
+    const generation = params.generation >>> 0;
+    const digest = noteShareXWingSignatureDigest(sender, recipient, item, generation, seal, kem);
+    const signature = s.from_hex(params.signatureHex);
+    const signer = s.from_hex(params.signerHex);
+    if (signature.length !== 64 || signer.length !== 32) return 'aside';
+    if (!s.crypto_sign_verify_detached(signature, digest, signer)) return 'aside';
+    if (!noteSealMldsaHalfStands(digest, params.mldsaHex, params.senderUserId)) return 'aside';
+    opened = openFromXWing(s, seed, seal, NOTE_CONTENT_KEY_XWING_CONTEXT, noteContentKeyAad(item, generation, recipient));
+    if (!opened || opened.length !== 32) return 'aside';
+    return opened.length === contentKey.length && s.memcmp(opened, contentKey) ? 'same' : 'another';
+  } catch {
+    return 'aside';
+  } finally {
+    s.memzero(seed);
+    if (opened) s.memzero(opened);
+  }
+}
+
+/**
+ * Seals alone: the content key a share's X-Wing seal holds when the share carries no classical
+ * box, if the seal verifies under `signerHex` (the sender's pinned key, or at a first
+ * contact the directory's key for this owner, as a box's first-use grace) and opens with
+ * this tab's root, or with an earlier identity's (a share sealed before a reset). Null for
+ * anything else. The caller owns the key it gets.
+ */
+export function openNoteShareXWingSeal(params: {
+  sealB64: string;
+  signatureHex: string;
+  signerHex: string;
+  senderUserId: string;
+  recipientUserId: string;
+  itemId: string;
+  generation: number;
+  /** The seal signature's ML-DSA half, checked as in checkNoteShareXWingSeal. */
+  mldsaHex?: string | null;
+}): Uint8Array | null {
+  if (!sodium) return null;
+  const s = sodium;
+  const own = pqRoot ? deriveXWingSeed(pqRoot) : null;
+  try {
+    const seal = s.from_base64(params.sealB64, s.base64_variants.ORIGINAL);
+    const sender = uuidToBytes(params.senderUserId);
+    const recipient = uuidToBytes(params.recipientUserId);
+    const item = uuidToBytes(params.itemId);
+    const generation = params.generation >>> 0;
+    const signature = s.from_hex(params.signatureHex);
+    const signer = s.from_hex(params.signerHex);
+    if (signature.length !== 64 || signer.length !== 32) return null;
+    for (const seed of own ? [own, ...earlierXWingSeeds] : earlierXWingSeeds) {
+      const kem = xwingPublicKey(s, seed);
+      const digest = noteShareXWingSignatureDigest(sender, recipient, item, generation, seal, kem);
+      if (!s.crypto_sign_verify_detached(signature, digest, signer)) continue;
+      if (!noteSealMldsaHalfStands(digest, params.mldsaHex, params.senderUserId)) continue;
+      const opened = openFromXWing(s, seed, seal, NOTE_CONTENT_KEY_XWING_CONTEXT, noteContentKeyAad(item, generation, recipient));
+      if (opened && opened.length === 32) return opened;
+      if (opened) s.memzero(opened);
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (own) s.memzero(own);
+  }
+}
+
+/**
+ * Post-quantum writer: `contentKey` sealed to a share recipient's
+ * X-Wing key, to send beside the classical sealed box, and this
+ * account's signature over the seal.
+ *
+ * Only to a key the recipient published: their account statement over it must verify under the
+ * signing key this browser pinned for them and name the sharing key it pinned (a conflicting
+ * pin seals nothing). A key the server alone vouches for is never sealed to. Signed with the
+ * local signing key: in the iOS shell, which keeps that key, keyOps.sealShareKey asks the bridge.
+ * Null when anything is missing or does not verify: the classical box goes alone.
+ */
+/**
+ * The account's key statements: whether `kemHex` may be sealed to for `userId`: once their
+ * account statement, signed by both halves, named an X-Wing key here, only that key; the KEM
+ * statement the writers check is Ed25519 alone.
+ */
+export function kemIsThePinnedOne(userId: string, kemHex: string): boolean {
+  const pinned = getPinnedUserKemKey(userId);
+  if (pinned && pinned !== kemHex.toLowerCase()) {
+    console.warn('[note] the recipient\'s X-Wing key is not the one their account statement named; no seal');
+    return false;
+  }
+  return true;
+}
+
+export function sealShareContentKey(params: {
+  contentKey: Uint8Array;
+  itemId: string;
+  generation: number;
+  senderUserId: string;
+  recipientUserId: string;
+  recipientKemHex: string | null | undefined;
+  kemStatementSignatureHex: string | null | undefined;
+}): { pqWrappedKeyB64: string; pqWrapSignatureHex: string; pqWrapSignatureMldsaHex?: string } | null {
+  if (!sodium || !signingSecretKey || params.contentKey.length !== 32) return null;
+  if (!params.recipientKemHex || !params.kemStatementSignatureHex) return null;
+  const pin = getPinnedUserKeys(params.recipientUserId);
+  if (!pin || pin.conflict) return null;
+  if (!kemIsThePinnedOne(params.recipientUserId, params.recipientKemHex)) return null;
+  try {
+    const kem = sodium.from_hex(params.recipientKemHex);
+    const statementSignature = sodium.from_hex(params.kemStatementSignatureHex);
+    const signer = sodium.from_hex(pin.signingPubkeyHex);
+    const sharing = sodium.from_hex(pin.sharingPubkeyHex);
+    if (kem.length !== XWING_PUBLIC_KEY_BYTES || statementSignature.length !== 64 || signer.length !== 32 || sharing.length !== 32) {
+      return null;
+    }
+    const statement = accountKemKeyStatement(params.recipientUserId, sharing, kem);
+    if (!sodium.crypto_sign_verify_detached(statementSignature, statement, signer)) {
+      console.warn('[note] the recipient\'s X-Wing key is not signed by the key pinned for them; no seal');
+      return null;
+    }
+    const item = uuidToBytes(params.itemId);
+    const recipient = uuidToBytes(params.recipientUserId);
+    const generation = params.generation >>> 0;
+    const seal = sealToXWing(sodium, kem, params.contentKey, NOTE_CONTENT_KEY_XWING_CONTEXT, noteContentKeyAad(item, generation, recipient));
+    const digest = noteShareXWingSignatureDigest(uuidToBytes(params.senderUserId), recipient, item, generation, seal, kem);
+    const signature = sodium.crypto_sign_detached(digest, signingSecretKey);
+    // The signature's ML-DSA half, by this account's ML-DSA key over the same digest, once
+    // that code is loaded (pqWriters loads it); without it the Ed25519 half goes alone, as before.
+    let half: string | undefined;
+    if (pqSignModule && pqRoot) {
+      const mldsaSeed = pqSignModule.deriveMlDsaSeed(pqRoot);
+      try {
+        half = sodium.to_hex(pqSignModule.mlDsaSign(mldsaSeed, digest));
+      } catch (e) {
+        console.warn('[note] no ML-DSA half for this seal:', e);
+      } finally {
+        sodium.memzero(mldsaSeed);
+      }
+    }
+    return {
+      pqWrappedKeyB64: sodium.to_base64(seal, sodium.base64_variants.ORIGINAL),
+      pqWrapSignatureHex: sodium.to_hex(signature),
+      ...(half ? { pqWrapSignatureMldsaHex: half } : {}),
+    };
+  } catch (e) {
+    console.warn('[note] no X-Wing seal for this share:', e);
+    return null;
+  }
 }
 
 /** UUID (canonical with or without dashes) → 16 raw bytes. */
@@ -1856,7 +2318,102 @@ export function pinUserKeys(
   return { state, previousPinnedAt: existing.firstPinnedAt };
 }
 
-/** Overwrite a pin after the user has confirmed via the SAS UI. */
+/**
+ * What `pinUserMldsaKey` did: pinned a first key, matched the pinned one, or
+ * refused another (`Changed`: the pinned key stays; no legitimate change keeps
+ * the classical keys, and nothing approves one).
+ */
+export type MlDsaPinState = 'NewPinning' | 'Matched' | 'Changed';
+
+/**
+ * A contact's ML-DSA key, pinned beside their classical
+ * keys (post-quantum signatures), from the account statement
+ * `/users/public-keys` passed through (`include_mldsa`). The
+ * rule the SDK and Track web follow:
+ *
+ * - Taken only beside this contact's pin holding exactly the keys served (not a
+ *   conflict, not a change waiting for approval), and only when the statement
+ *   verifies with that pinned signing key and with the ML-DSA key it names.
+ *   Otherwise it throws.
+ * - No ML-DSA key pinned: `NewPinning`. The one pinned: `Matched`. Another:
+ *   `Changed`, refused, and the pinned key stays.
+ */
+export async function pinUserMldsaKey(
+  userId: string,
+  served: {
+    sharingPubkeyHex: string;
+    signingPubkeyHex: string;
+    kemPubkeyHex: string;
+    mldsaPubkeyHex: string;
+    pqKeysSignatureHex: string;
+    pqKeysMldsaSignatureHex: string;
+  },
+): Promise<MlDsaPinState> {
+  const na = sodium;
+  if (!na) throw new Error('Crypto not initialized');
+  if (!pinsLoaded) loadPinnedKeysFromStorage();
+  const key = canonicalAccountId(userId);
+  const sharingLower = served.sharingPubkeyHex.toLowerCase();
+  const signingLower = served.signingPubkeyHex.toLowerCase();
+  const restsOn = (pin: PinRecord | undefined): pin is PinRecord =>
+    !!pin && !pin.conflict && pin.sharingPubkeyHex === sharingLower && pin.signingPubkeyHex === signingLower;
+  const pin = pinnedKeys.get(key);
+  if (!restsOn(pin)) throw new Error('the contact is not pinned with the keys served: nothing is pinned beside them');
+  // Loaded only here: the ML-DSA code stays out of the pages that never pin.
+  const { accountPqKeysVerify } = await import('./pqSign');
+  const bytes = (hex: string) => na.from_hex(hex);
+  const verified = accountPqKeysVerify(
+    na, key, bytes(sharingLower), bytes(served.kemPubkeyHex), bytes(served.mldsaPubkeyHex),
+    bytes(pin.signingPubkeyHex), { ed25519: bytes(served.pqKeysSignatureHex), mldsa: bytes(served.pqKeysMldsaSignatureHex) },
+  );
+  if (!verified) throw new Error('the account statement does not verify for the pinned keys');
+  const current = pinnedKeys.get(key);
+  if (!restsOn(current)) throw new Error('the pin changed meanwhile: nothing is pinned beside it');
+  const mldsaLower = served.mldsaPubkeyHex.toLowerCase();
+  // The X-Wing key the statement names is pinned with the ML-DSA key (the account's key
+  // statements); both come from the account's root, so another beside the same ML-DSA key is
+  // refused like another ML-DSA key.
+  const kemLower = served.kemPubkeyHex.toLowerCase();
+  if (current.mldsaPubkeyHex === undefined) {
+    pinnedKeys.set(key, { ...current, mldsaPubkeyHex: mldsaLower, kemPubkeyHex: kemLower });
+    persistPinnedKeys();
+    return 'NewPinning';
+  }
+  if (current.mldsaPubkeyHex !== mldsaLower) return 'Changed';
+  if (current.kemPubkeyHex === undefined) {
+    pinnedKeys.set(key, { ...current, kemPubkeyHex: kemLower });
+    persistPinnedKeys();
+    return 'Matched';
+  }
+  return current.kemPubkeyHex === kemLower ? 'Matched' : 'Changed';
+}
+
+/**
+ * The account's key statements: the X-Wing key (hex) a contact's account statement named
+ * when their ML-DSA key was pinned, or null. A share is sealed only to this key once it is pinned.
+ */
+export function getPinnedUserKemKey(userId: string): string | null {
+  if (!pinsLoaded) loadPinnedKeysFromStorage();
+  const key = tryCanonicalAccountId(userId);
+  if (!key) return null;
+  const pin = pinnedKeys.get(key);
+  return pin && !pin.conflict ? pin.kemPubkeyHex ?? null : null;
+}
+
+/** The ML-DSA key (hex) pinned for a contact, or null. Readers verify their ML-DSA signatures under it only. */
+export function getPinnedUserMldsaKey(userId: string): string | null {
+  if (!pinsLoaded) loadPinnedKeysFromStorage();
+  const key = tryCanonicalAccountId(userId);
+  if (!key) return null;
+  const pin = pinnedKeys.get(key);
+  return pin && !pin.conflict ? pin.mldsaPubkeyHex ?? null : null;
+}
+
+/**
+ * Overwrite a pin after the user has confirmed via the SAS UI. The ML-DSA key
+ * pinned for the contact goes with the old keys: the new identity's is pinned
+ * from its own statement (`pinUserMldsaKey`).
+ */
 export function approveUserKeyChange(
   userId: string,
   newSharingPubkeyHex: string,
@@ -2092,6 +2649,50 @@ export function addPreviousVaultKeys(vaultKeys: Uint8Array[]): number {
     added++;
   }
   return added;
+}
+
+/** The key an earlier identity's root travels to the apps under, from this
+ *  account's current root (the account site's
+ *  PREVIOUS_IDENTITY_WRAP_CONTEXT). */
+export const PREVIOUS_IDENTITY_WRAP_CONTEXT = 'pingolin.account.previous_identity_wrap.v1';
+
+/**
+ * Earlier identities' vault keys v2, from their roots as the account site sealed
+ * them at a restore (`app_sealed_pq_root`), under a key from this tab's root:
+ * what each wrote under v2, which its recovered private key (v1) cannot open.
+ * Empty when this tab holds no root (the iOS key-bridge shell derives these
+ * natively); a blob sealed under another root (a reset since) opens nothing and
+ * is skipped. The roots never leave this function; each one's X-Wing seed is kept
+ * ({@link openNoteShareXWingSeal}: a share sealed alone to that identity). Read only,
+ * like the other earlier vault keys ({@link addPreviousVaultKeys}).
+ */
+export function earlierVaultKeysV2(sealed: ReadonlyArray<{ nonce: string; ciphertext: string }>): Uint8Array[] {
+  if (!sodium || !pqRoot || sealed.length === 0) return [];
+  const s = sodium;
+  const wrap = blake3DeriveKey(PREVIOUS_IDENTITY_WRAP_CONTEXT, pqRoot);
+  const keys: Uint8Array[] = [];
+  try {
+    for (const blob of sealed) {
+      let root: Uint8Array;
+      try {
+        root = decryptWithKey(blob, wrap);
+      } catch {
+        continue;
+      }
+      if (root.length === 32) {
+        const v2 = blake3DeriveKey(VAULT_V2_CONTEXT, root);
+        if (keys.some((held) => sameBytes(held, v2))) s.memzero(v2);
+        else keys.push(v2);
+        const seed = deriveXWingSeed(root);
+        if (earlierXWingSeeds.some((held) => sameBytes(held, seed))) s.memzero(seed);
+        else earlierXWingSeeds = [...earlierXWingSeeds, seed];
+      }
+      s.memzero(root);
+    }
+  } finally {
+    s.memzero(wrap);
+  }
+  return keys;
 }
 
 /** {@link addPreviousVaultKeys} for recovered private keys, derived exactly as

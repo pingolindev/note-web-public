@@ -25,7 +25,7 @@ import { readBackupFile, runRestore } from '../lib/importers/restoreBackup';
 import { notesStore } from '../stores/notes';
 import { renderMarkdown } from '../lib/markdown';
 import { sanitizeHtml } from '../lib/sanitizeHtml';
-import type { ImportState } from '../lib/importers/types';
+import { importFileLines, type ImportState } from '../lib/importers/types';
 import { promptAction } from '../components/PromptDialog';
 
 type View =
@@ -163,9 +163,9 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
     }
     const backup = read.backup;
 
-    // Notebooks with their items, the metadata, the notes, then what the file
-    // keys by note: see runRestore.
-    const result = await runRestore(backup, (state) => setView({ kind: 'progress', state }));
+    // Notebooks with their items, the metadata, the notes (with a .zip
+    // backup's files), then what the file keys by note: see runRestore.
+    const result = await runRestore(backup, (state) => setView({ kind: 'progress', state }), read.files);
     if (!result) return; // ingestProgress already reported it
     setView({ kind: 'restored', summary: result.summary, warnings: result.warnings });
   };
@@ -290,6 +290,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
               {s.kind === 'complete' && (
                 <>
                   <p>Imported {s.count} notes.</p>
+                  <For each={importFileLines(s.files)}>{(line) => <p>{line}</p>}</For>
                   <button class="btn btn-primary" onClick={cancel}>Done</button>
                 </>
               )}
@@ -311,11 +312,12 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
         onChange={onFileChosen}
       />
       {/* Separate input from the provider one: that one's `accept` is rewritten
-          per provider, and a restore always wants JSON. */}
+          per provider, and a restore always wants a backup: its JSON, or the
+          .zip a backup with attachments is. */}
       <input
         ref={backupInput}
         type="file"
-        accept="application/json,.json"
+        accept="application/json,.json,application/zip,.zip"
         style={{ display: 'none' }}
         onChange={onBackupChosen}
       />

@@ -29,6 +29,23 @@ export interface ImportedChecklistItem {
   checked: boolean;
 }
 
+/**
+ * A file that came with a note: a Keep photo, a backup's attachment. The
+ * pipeline uploads it into the note once the note exists (pipeline.addFiles).
+ */
+export interface ImportedAttachment {
+  name: string;
+  /** Its MIME type as the source gave it; '' when the source did not say. */
+  type: string;
+  /** Its bytes, read only when they are needed; null when they cannot be read. */
+  read: () => Promise<Blob | null>;
+  /** A backup's SHA-256 of the bytes (hex): a file that does not match is not added. */
+  sha256?: string;
+  /** Its attachment id when the backup was made: the note's text, which may
+   *  show the image (lib/inlineImages), is rewritten to the file's new id. */
+  id?: string;
+}
+
 export interface ImportedNote {
   title: string;
   body: string;
@@ -60,6 +77,35 @@ export interface ImportedNote {
   /** Content-JSON keys a newer client wrote. Carried verbatim so a restore
    *  from a newer build is not a downgrade. */
   extras?: Record<string, unknown>;
+
+  /** Files to add to the note once it is created. Only for a note this run
+   *  creates: a restore's note that was already here keeps what it has. */
+  attachments?: ImportedAttachment[];
+}
+
+/** The files that came with the notes of a run: added; left out as a kind
+ *  Note does not take (Keep voice notes); not added (unreadable, too large, or
+ *  storage ran out, which `storageFull` says). */
+export interface ImportFiles {
+  added: number;
+  skipped: number;
+  failed: number;
+  storageFull: boolean;
+}
+
+/** What the import page says about them, a line each. */
+export function importFileLines(files: ImportFiles | undefined): string[] {
+  if (!files) return [];
+  const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+  const lines: string[] = [];
+  if (files.added > 0) lines.push(`Added ${count(files.added)}.`);
+  if (files.skipped > 0) lines.push(`Left out ${count(files.skipped)} of a kind Note doesn't take.`);
+  if (files.failed > 0) {
+    lines.push(files.storageFull
+      ? `Your storage is full, so ${count(files.failed)} weren't added.`
+      : `Couldn't add ${count(files.failed)}.`);
+  }
+  return lines;
 }
 
 export type ImportSource =
@@ -92,5 +138,7 @@ export type ImportState =
       finalIds?: ReadonlyMap<string, string>;
       /** A restore: the backup note ids this restore created (not the ones already here). */
       createdIds?: ReadonlySet<string>;
+      /** Files that came with the notes (see ImportFiles). */
+      files?: ImportFiles;
     }
   | { kind: 'error'; message: string };

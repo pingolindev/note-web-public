@@ -91,6 +91,10 @@ export interface CachedSession {
    *  confirmation: the offline resume checks the tab's keys against them. */
   sharing_public_key?: string;
   signing_public_key?: string;
+  /** `minor` of the last confirmation (lib/family.ts): kept so a child's account
+   *  awaiting a parent resumes on the awaiting screen, not on the notes. Absent in
+   *  older caches, which read as an adult until the server answers. */
+  minor?: unknown;
   /** Epoch ms of the last successful `/auth/me`. */
   verifiedAt: number;
 }

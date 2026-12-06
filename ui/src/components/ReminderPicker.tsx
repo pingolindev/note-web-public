@@ -21,6 +21,8 @@ import { remindersStore, Reminder } from '../stores/reminders';
 import { presets, requestNotificationPermission, fireLocal, formatReminder } from '../lib/reminderSchedule';
 import { notesStore } from '../stores/notes';
 import { ensurePushSubscription } from '../lib/webPush';
+import { mayRegisterPush } from '../lib/family';
+import { authStore } from '../stores/auth';
 import UpgradePrompt from './UpgradePrompt';
 import { keepKeyboardOnTouch } from '../lib/keepKeyboard';
 
@@ -73,7 +75,8 @@ const ReminderPicker: Component<Props> = (props) => {
     await requestNotificationPermission();
     // Opportunistically register a Web Push subscription so the reminder
     // fires even when this tab isn't open. Non-fatal if it fails.
-    ensurePushSubscription().catch(() => {});
+    // Not while the account waits for a parent (lib/family mayRegisterPush).
+    if (mayRegisterPush(authStore.minor())) ensurePushSubscription().catch(() => {});
     // If there's an existing reminder, delete it first (server has no upsert).
     if (props.existing) {
       await remindersStore.delete(props.existing.id);

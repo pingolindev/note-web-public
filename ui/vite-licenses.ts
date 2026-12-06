@@ -1,0 +1,330 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { existsSync, readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
+import type { Plugin } from 'vite';
+
+/**
+ * The editor's "Open source licenses" page, written into the build as
+ * `licenses.html`.
+ *
+ * Settings, About links here in a browser; the Android app's licences screen opens the
+ * copy in its APK (webapp/licenses.html); the iOS app's opens the served one.
+ *
+ * It lists what the build ships, read from the build itself: every
+ * package with code in an output chunk (the main build and each worker build),
+ * every package whose stylesheet is imported (its fonts come with it), the code
+ * Vite adds of its own, code that arrives inside another package's prebuilt
+ * file (EMBEDDED), and pdf.js's data files, which scripts/copy-pdfjs-data.mjs
+ * copies after the build (PDFJS_DATA). Each package's own licence files are
+ * reproduced; packages whose files read the same share one copy.
+ *
+ * It fails the build, on purpose, for a licence outside ALLOWED_LICENCES, a package
+ * with no licence file, a module from a place it cannot name, and an embedded copy it
+ * no longer recognises.
+ */
+
+/** The licences a shipped package may have. A new one is added by hand. */
+export const ALLOWED_LICENCES = new Set([
+  'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Unlicense', 'CC0-1.0', 'OFL-1.1',
+  '(MPL-2.0 OR Apache-2.0)', '(MIT OR GPL-3.0-or-later)', '(MIT AND Zlib)',
+]);
+
+export interface LicenceFile { file: string; text: string }
+export interface Component {
+  name: string;
+  /** Empty when it cannot be known (a copy inside another package's build). */
+  version: string;
+  licence: string;
+  url: string;
+  note: string;
+  texts: LicenceFile[];
+}
+
+/** Which licence a dual-licensed package is taken under (THIRD_PARTY_LICENSES.md says why). */
+const ELECTED: Record<string, string> = {
+  dompurify: 'Offered under MPL-2.0 or Apache-2.0; used under Apache-2.0.',
+  jszip: 'Offered under MIT or GPL-3.0-or-later; used under MIT.',
+};
+
+const LICENCE_FILE = /^(licen[cs]e|copying|notice)([._-].*)?$/i;
+const STYLESHEET = /\.(css|scss|sass|less)(\?|$)/;
+const NODE_MODULES = '/node_modules/';
+
+/** The package directory a module id is in, or null for the app's own code and Vite's. */
+export function packageDirOf(id: string): string | null {
+  const path = id.replace(/^\0/, '').replace(/\?.*$/, '').replace(/\\/g, '/');
+  const at = path.lastIndexOf(NODE_MODULES);
+  if (at < 0) return null;
+  const base = at + NODE_MODULES.length;
+  const parts = path.slice(base).split('/');
+  const take = parts[0].startsWith('@') ? 2 : 1;
+  if (parts.length <= take || parts.slice(0, take).some((p) => !p)) return null;
+  return path.slice(0, base) + parts.slice(0, take).join('/');
+}
+
+/** Vite's own modules: the preload helper, the stub for Node built-ins, and its CommonJS support. */
+const VITE_MODULE = /^\0(vite\/|__vite-)/;
+const COMMONJS_MODULE = /^\0commonjs/;
+
+function readText(path: string): string {
+  return readFileSync(path, 'utf8').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim();
+}
+
+function licenceFiles(dir: string): LicenceFile[] {
+  return readdirSync(dir).filter((n) => LICENCE_FILE.test(n)).sort()
+    .map((file) => ({ file, text: readText(join(dir, file)) }));
+}
+
+function sourceUrl(pkg: { name: string; homepage?: unknown; repository?: unknown }): string {
+  const repo = typeof pkg.repository === 'string' ? pkg.repository
+    : (pkg.repository as { url?: string } | undefined)?.url;
+  for (const raw of [typeof pkg.homepage === 'string' ? pkg.homepage : '', repo ?? '']) {
+    const url = raw.trim()
+      .replace(/^git\+/, '')
+      .replace(/^git:\/\//, 'https://')
+      .replace(/^ssh:\/\/git@/, 'https://')
+      .replace(/^github:/, 'https://github.com/')
+      .replace(/^([\w.-]+\/[\w.-]+)$/, 'https://github.com/$1')
+      .replace(/\.git$/, '')
+      .replace(/#readme$/, '');
+    if (/^https?:\/\/[^\s"<>]+$/.test(url)) return url;
+  }
+  return `https://www.npmjs.com/package/${pkg.name}`;
+}
+
+/** One installed package, its licence checked against the list. */
+function readPackage(dir: string): Component {
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const raw = pkg.license ?? pkg.licenses;
+  const licence: string = typeof raw === 'string' ? raw
+    : Array.isArray(raw) ? raw.map((l: { type?: string }) => l.type).join(' OR ')
+    : raw?.type ?? '';
+  if (!ALLOWED_LICENCES.has(licence)) {
+    throw new Error(`licenses.html: ${pkg.name}@${pkg.version} is under "${licence || 'no stated licence'}", `
+      + 'which is not in ALLOWED_LICENCES (vite-licenses.ts). A new licence is a decision for a person.');
+  }
+  const texts = licenceFiles(dir);
+  if (!texts.length) throw new Error(`licenses.html: ${pkg.name}@${pkg.version} ships no licence file (${dir})`);
+  return { name: pkg.name, version: pkg.version, licence, url: sourceUrl(pkg), note: ELECTED[pkg.name] ?? '', texts };
+}
+
+/** Vite's own notice: its LICENSE.md, up to the notices of what Vite bundles for itself. */
+function viteComponent(root: string): Component {
+  const dir = join(root, 'node_modules', 'vite');
+  const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+  const text = readText(join(dir, 'LICENSE.md')).split(/^# Licenses of bundled dependencies/m)[0].trim();
+  if (!/Permission is hereby granted/.test(text)) throw new Error('licenses.html: Vite\'s LICENSE.md no longer starts with its own MIT notice');
+  return { name: 'vite', version: pkg.version, licence: 'MIT', url: 'https://github.com/vitejs/vite',
+    note: 'Code Vite adds to the build.', texts: [{ file: 'LICENSE.md', text }] };
+}
+
+/** Vite's CommonJS support is @rollup/plugin-commonjs, bundled into Vite; its notice is in Vite's LICENSE.md. */
+export function commonjsNotice(viteLicence: string): string | null {
+  const section = viteLicence.split(/^-{5,}$/m).find((s) => /^## .*@rollup\/plugin-commonjs/m.test(s));
+  if (!section) return null;
+  const quoted = section.split('\n').filter((l) => l.startsWith('>')).map((l) => l.replace(/^> ?/, ''));
+  const text = quoted.join('\n').trim();
+  return /Permission is hereby granted/.test(text) ? text : null;
+}
+
+function commonjsComponent(root: string): Component {
+  const text = commonjsNotice(readText(join(root, 'node_modules', 'vite', 'LICENSE.md')));
+  if (!text) throw new Error('licenses.html: @rollup/plugin-commonjs\'s notice is no longer in Vite\'s LICENSE.md');
+  return { name: '@rollup/plugin-commonjs', version: '', licence: 'MIT', url: 'https://github.com/rollup/plugins',
+    note: 'CommonJS helpers, from inside Vite.', texts: [{ file: 'LICENSE', text }] };
+}
+
+/**
+ * Code inside another package's prebuilt file, which no module of its own
+ * brings into the build. Each entry checks that the file still carries that
+ * copy, so a new version of the outer package fails here instead of the page
+ * going on to name something stale.
+ */
+const EMBEDDED: Record<string, (outer: string, root: string) => Component[]> = {
+  // pdf.js's legacy build (lib/pdfView.ts imports it, and its worker) carries core-js.
+  'pdfjs-dist': (outer, root) => {
+    const VERSION = '3.51.0';
+    const named = new Set<string>();
+    for (const file of ['legacy/build/pdf.mjs', 'legacy/build/pdf.worker.min.mjs']) {
+      const code = readFileSync(join(outer, file), 'utf8');
+      for (const m of code.matchAll(/zloirock\/core-js\/blob\/v([\d.]+)\/LICENSE/g)) named.add(m[1]);
+    }
+    if (named.size !== 1 || !named.has(VERSION)) {
+      throw new Error(`licenses.html: pdfjs-dist's legacy build names core-js ${[...named].join(', ') || 'nowhere'}, not ${VERSION}: `
+        + 'put that version\'s licence in licenses/core-js.LICENSE and update EMBEDDED in vite-licenses.ts');
+    }
+    return [{ name: 'core-js', version: VERSION, licence: 'MIT', url: 'https://github.com/zloirock/core-js',
+      note: 'Inside pdf.js\'s legacy build.', texts: [{ file: 'LICENSE', text: readText(join(root, 'licenses', 'core-js.LICENSE')) }] }];
+  },
+  // jszip's dist file is a bundle with pako inside (its own header says so).
+  jszip: (outer, root) => {
+    if (!/uses the library pako/.test(readFileSync(join(outer, 'dist', 'jszip.min.js'), 'utf8').slice(0, 2000))) {
+      throw new Error('licenses.html: jszip.min.js no longer says it carries pako: check EMBEDDED in vite-licenses.ts');
+    }
+    const nested = join(outer, 'node_modules', 'pako');
+    const pako = readPackage(existsSync(nested) ? nested : join(root, 'node_modules', 'pako'));
+    return [{ ...pako, version: '', note: 'Inside jszip\'s build.' }];
+  },
+};
+
+/** pdf.js's data files: scripts/copy-pdfjs-data.mjs copies them, with these notices, after the build. */
+const PDFJS_DATA: { name: string; licence: string; files: string[] }[] = [
+  { name: 'pdf.js character maps (Adobe)', licence: 'BSD-3-Clause', files: ['cmaps/LICENSE'] },
+  { name: 'pdf.js standard fonts: Foxit', licence: 'BSD-3-Clause', files: ['standard_fonts/LICENSE_FOXIT'] },
+  { name: 'pdf.js standard fonts: Liberation Sans', licence: 'GPL-2.0 with font exception', files: ['standard_fonts/LICENSE_LIBERATION'] },
+  { name: 'pdf.js OpenJPEG decoder', licence: 'BSD-2-Clause', files: ['wasm/LICENSE_PDFJS_OPENJPEG'] },
+  { name: 'pdf.js JBIG2 decoder (PDFium)', licence: 'BSD-3-Clause, Apache-2.0', files: ['wasm/LICENSE_JBIG2', 'wasm/LICENSE_PDFJS_JBIG2'] },
+  { name: 'pdf.js qcms', licence: 'MIT', files: ['wasm/LICENSE_PDFJS_QCMS'] },
+  { name: 'pdf.js ICC profiles', licence: 'CC0-1.0', files: ['iccs/LICENSE'] },
+];
+
+function pdfjsData(outer: string, version: string): Component[] {
+  return PDFJS_DATA.map(({ name, licence, files }) => ({
+    name, version, licence, url: 'https://github.com/mozilla/pdf.js', note: 'Data files copied from pdfjs-dist.',
+    texts: files.map((f) => {
+      const path = join(outer, f);
+      if (!existsSync(path)) throw new Error(`licenses.html: pdfjs-dist has no ${f} any more: check PDFJS_DATA against scripts/copy-pdfjs-data.mjs`);
+      return { file: f.split('/').pop()!, text: readText(path) };
+    }),
+  }));
+}
+
+/** Everything the page lists, for the module ids whose code ships. */
+export function componentsOf(ids: Iterable<string>, root: string): Component[] {
+  const dirs = new Set<string>();
+  let vite = false;
+  let commonjs = false;
+  for (const id of ids) {
+    const dir = packageDirOf(id);
+    if (dir) dirs.add(dir);
+    else if (VITE_MODULE.test(id)) vite = true;
+    else if (COMMONJS_MODULE.test(id)) commonjs = true;
+    else if (id.startsWith('\0')) throw new Error(`licenses.html: build module ${JSON.stringify(id)} ships code from a source this page cannot name`);
+  }
+  const byKey = new Map<string, Component>();
+  const add = (c: Component) => { byKey.set(`${c.name}@${c.version}`, c); };
+  for (const dir of dirs) {
+    const c = readPackage(dir);
+    add(c);
+    for (const inner of EMBEDDED[c.name]?.(dir, root) ?? []) add(inner);
+    if (c.name === 'pdfjs-dist') pdfjsData(dir, c.version).forEach(add);
+  }
+  if (vite) add(viteComponent(root));
+  if (commonjs) add(commonjsComponent(root));
+  return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, 'en') || a.version.localeCompare(b.version, 'en'));
+}
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const shown = (licence: string) => licence.replace(/^\((.*)\)$/, '$1');
+
+/** The page: every component, then each distinct licence text once, with who it covers. */
+export function renderPage(components: Component[]): string {
+  const groups = new Map<string, { texts: LicenceFile[]; members: Component[] }>();
+  for (const c of components) {
+    const key = JSON.stringify(c.texts.map((t) => t.text));
+    const group = groups.get(key) ?? { texts: c.texts, members: [] };
+    group.members.push(c);
+    groups.set(key, group);
+  }
+  const anchor = new Map<Component, string>();
+  [...groups.values()].forEach((g, i) => g.members.forEach((m) => anchor.set(m, `t${i + 1}`)));
+  const label = (c: Component) => esc(c.version ? `${c.name} ${c.version}` : c.name);
+
+  const out: string[] = [
+    '<!doctype html>',
+    '<html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>Open source licenses</title>',
+    '<style>',
+    ':root{color-scheme:light dark;--fg:#1b1b1b;--muted:#5f5f5f;--rule:#d7d7d7;--bg:#fff}',
+    '@media(prefers-color-scheme:dark){:root{--fg:#e6e6e6;--muted:#a0a0a0;--rule:#3a3a3a;--bg:#121212}}',
+    'body{margin:0 auto;max-width:52rem;padding:16px;background:var(--bg);color:var(--fg);',
+    'font:15px/1.55 -apple-system,Roboto,sans-serif;overflow-wrap:break-word}',
+    'h1{font-size:1.4rem;margin:0 0 .4em}h2{font-size:1.1rem;margin:1.6em 0 .4em;',
+    'padding-top:.6em;border-top:1px solid var(--rule)}h3{font-size:1rem;margin:1.4em 0 .2em}',
+    'a{color:inherit}p{margin:.5em 0}',
+    '.c{border-bottom:1px solid var(--rule);padding:.55em 0}',
+    '.m{color:var(--muted);font-size:.85rem}',
+    'pre{white-space:pre-wrap;font-size:.78rem;color:var(--muted);',
+    'border:1px solid var(--rule);border-radius:6px;padding:10px;overflow-x:auto}',
+    '</style></head><body>',
+    // Cloudflare's email obfuscation would rewrite the addresses in the
+    // notices to "[email protected]" and add a script to decode them; a
+    // notice is reproduced as written. It leaves alone what these enclose.
+    '<!--email_off-->',
+    '<h1>Open source licenses</h1>',
+    '<p>The Pingolin Note web editor is free software, licensed under the GNU General Public License, '
+      + 'version 3 or later. Its source code is at '
+      + '<a href="https://github.com/pingolindev/note-web-public">https://github.com/pingolindev/note-web-public</a>. '
+      + 'It includes the third-party components below, each under its own licence.</p>',
+    `<h2>Components (${components.length})</h2>`,
+  ];
+  for (const c of components) {
+    out.push(`<div class="c"><a href="${esc(c.url)}">${label(c)}</a>`
+      + `<div class="m"><a href="#${anchor.get(c)}">${esc(shown(c.licence))}</a>${c.note ? ` · ${esc(c.note)}` : ''}</div></div>`);
+  }
+  out.push('<h2>Licence texts</h2>');
+  [...groups.values()].forEach((g, i) => {
+    out.push(`<h3 id="t${i + 1}">${esc(shown(g.members[0].licence))}</h3>`);
+    out.push(`<p class="m">${g.members.map(label).join(', ')}</p>`);
+    for (const t of g.texts) {
+      if (g.texts.length > 1) out.push(`<p class="m">${esc(t.file)}</p>`);
+      out.push(`<pre>${esc(t.text)}</pre>`);
+    }
+  });
+  out.push('<!--/email_off-->', '</body></html>', '');
+  return out.join('\n');
+}
+
+/**
+ * The page plugin for the main build, and one to give each worker build, which
+ * runs before the main build's output is written and reports the same way.
+ */
+export function licencePage(): { page: Plugin; worker: () => Plugin } {
+  const shipped = new Set<string>();
+  let root = process.cwd();
+  const collect = (bundle: Record<string, { type: string; modules?: Record<string, { renderedLength: number }> }>) => {
+    for (const file of Object.values(bundle)) {
+      if (file.type !== 'chunk' || !file.modules) continue;
+      for (const [id, info] of Object.entries(file.modules)) {
+        if (info.renderedLength > 0 || STYLESHEET.test(id)) shipped.add(id);
+      }
+    }
+  };
+  return {
+    page: {
+      name: 'pingolin-licence-page',
+      apply: 'build',
+      enforce: 'post',
+      configResolved(config) { root = config.root; },
+      generateBundle(_options, bundle) {
+        collect(bundle);
+        const components = componentsOf(shipped, root);
+        this.emitFile({ type: 'asset', fileName: 'licenses.html', source: renderPage(components) });
+        this.info(`licenses.html: ${components.length} components`);
+      },
+    },
+    worker: () => ({
+      name: 'pingolin-licence-page-worker',
+      apply: 'build',
+      generateBundle(_options, bundle) { collect(bundle); },
+    }),
+  };
+}

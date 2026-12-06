@@ -45,6 +45,7 @@ import { fireLocal } from '../lib/reminderSchedule';
 import NoteCard from '../components/NoteCard';
 import NoteComposer from '../components/NoteComposer';
 import { newNoteItem, type NewNoteInit } from '../lib/newNote';
+import { handSharedTo } from '../lib/shellShared';
 import { mayWriteNotesHere } from '../lib/notebookRights';
 // NoteModal pulls in CodeMirror + Yjs + y-protocols (~600 kB). Keep
 // it out of the initial grid render: users typically browse a few
@@ -54,6 +55,8 @@ import SettingsPanel from '../components/SettingsPanel';
 import Sidebar from '../components/Sidebar';
 import SharePanel from '../components/SharePanel';
 import { repairNotebooksAfterReset } from '../lib/notebookRepairRun';
+import { runVaultRekey } from '../lib/vaultRekey';
+import { runShareSealsAlone } from '../lib/shareSealsAlone';
 import UpgradePrompt from '../components/UpgradePrompt';
 import KeyChangeAlarms from '../components/KeyChangeAlarms';
 import BlockedShares from '../components/BlockedShares';
@@ -136,7 +139,7 @@ const NotesView: Component = () => {
     expandText: () => void;
     expandList: () => void;
     expanded: () => boolean;
-    openWith: (init: { mode?: 'text' | 'checklist'; title?: string; body?: string }) => Promise<void>;
+    openWith: (init: { mode?: 'text' | 'checklist'; title?: string; body?: string; shared?: string }) => Promise<void>;
   } | null>(null);
   // "All Notes" is a dropdown: pick any notebook (or all) right from the
   // indicator line instead of opening the sidebar. Same side-effects as the
@@ -533,6 +536,12 @@ const NotesView: Component = () => {
     // nothing asked of them (lib/notebookRepair). For almost every account
     // there is nothing to do; background, like the line above.
     void repairNotebooksAfterReset().catch(e => console.warn('[note] notebook repair after a reset failed', e));
+    // Notes and notebooks still under vault key v1 move to v2 once the account reads it
+    // (post-quantum, lib/vaultRekey). Background; waits a minute and works slowly.
+    void runVaultRekey().catch(e => console.warn('[note] vault v2 re-key failed', e));
+    // Notes whose key still reaches someone in a box get a fresh key once every holder reads seals
+    // alone (post-quantum, lib/shareSealsAlone). Background; waits two minutes, works slowly.
+    void runShareSealsAlone().catch(e => console.warn('[note] shares as seals alone failed', e));
 
     // Replay any edits that were queued while offline.
     await notesStore.flushPending();
@@ -741,6 +750,8 @@ const NotesView: Component = () => {
   const [newNoteId, setNewNoteId] = createSignal<string | null>(null);
   const openNewNote = (init: NewNoteInit) => {
     const id = crypto.randomUUID();
+    // Files shared into the app go to this window, which adds them.
+    if (init.shared) handSharedTo(id, init.shared);
     setNewNoteId(id);
     setEditingNote(newNoteItem(id, init, selectedNotebook() || null));
   };

@@ -16,333 +16,134 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Component, createSignal, createEffect, createMemo, For, Show, onCleanup } from 'solid-js';
-import { apiRequest } from '../lib/apiClient';
-import { shellSave, shellSaveAvailable } from '../lib/shellSave';
-import { decryptResponse } from '../lib/attachmentCrypto';
-import { getRetained } from '../lib/retainedKeys';
+import { Component, createEffect, createSignal, on, For, Show } from 'solid-js';
+import { ACCEPT_ATTR } from '../lib/attachmentUpload';
 import {
-  uploadFile as sharedUploadFile,
-  fetchAttachmentCiphertext,
-  fitsUploadLimit,
-  keepAttachment,
-} from '../lib/attachmentUpload';
-import {
-  openAttachmentMeta,
-  blobKeysFor,
   keepOffered,
-  type OpenedMeta,
   UNCONFIRMED_ATTACHMENT_TITLE,
   UNCONFIRMED_ATTACHMENT_BODY,
   KEEP_ATTACHMENT_LABEL,
   DELETE_UNCONFIRMED_LABEL,
-  KEEP_ATTACHMENT_FAILED,
 } from '../lib/attachmentTrust';
+import type { AttachmentStore, ShownAttachment } from '../lib/attachmentStore';
+import { inStrip, notHereText } from '../lib/attachmentMedia';
+import { PDF_THUMB_MAX_BYTES, isPdf } from '../lib/pdfLayout';
+import { canRecord, clockText, createVoiceRecorder, isAudio } from '../lib/voiceRecording';
+import { SCAN_FAILED, canScan, scanDocument } from '../lib/shellScan';
+import { authStore } from '../stores/auth';
+import { googleScannerBarred } from '../lib/family';
+import { isAndroidShell } from '../lib/offlineShell';
+import { AudioPlayer } from './AudioPlayer';
 import UpgradePrompt from './UpgradePrompt';
-import { confirmAction } from './ConfirmDialog';
+import { IMAGES_HIDDEN, SHOW_IMAGES } from '../lib/receivedImages';
 
-interface Attachment {
-  id: string;
-  encrypted_meta: string;
-  meta_nonce: string;
-  size_bytes: number;
-}
-
-interface DecryptedAttachment {
-  id: string;
-  /** This version of the row (its id and sealed metadata): the bytes held for
-   *  a card, and whether they were seen, belong to the version they were
-   *  opened for, never to a later copy of the same id. */
-  card: string;
-  filename: string;
-  contentType: string;
-  size: number;
-  blobUrl?: string;
-  /** How its metadata opened here; null when it opened under no key. */
-  opened: OpenedMeta | null;
-  /** Opened only under a retired key: shown flagged (attachmentTrust.ts). */
-  unconfirmed: boolean;
-}
-
+/**
+ * The Attachments dialog: add files, and every attachment of the note with its
+ * preview, Download and Delete, flagged files with Keep. The state is the
+ * note window's attachment store (lib/attachmentStore.ts), shared with the
+ * image strip and the viewer.
+ */
 interface Props {
-  noteId: string;
-  attachments: Attachment[];
-  contentKey: Uint8Array;
-  onAttachmentAdded: () => void;
+  store: AttachmentStore;
+  /** Open an image or video in the full-screen viewer. */
+  onOpen?: (att: ShownAttachment) => void;
+  /** Open a PDF in the PDF viewer. */
+  onOpenPdf?: (att: ShownAttachment) => void;
+  /** Put an image in the note's text (lib/inlineImages); absent for a checklist. */
+  onPutInText?: (att: ShownAttachment) => void;
+  /** The attachments the text already shows, by lowercased id. */
+  inText?: ReadonlySet<string>;
+  /** The note's pictures are not accepted yet (lib/receivedImages): a line and Show images above the files. */
+  imagesHeld?: boolean;
+  onShowImages?: () => void;
 }
 
-/** A row's version: its id and its sealed metadata (a re-seal changes the latter). */
-const cardOf = (att: Attachment) => `${att.id}:${att.encrypted_meta}`;
+/** A file with no preview of its own. */
+const FileIcon: Component = () => (
+  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>
+  </svg>
+);
 
-const ALLOWED_TYPES = [
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
-  'video/mp4', 'video/webm',
-  'application/pdf',
-  'text/plain', 'text/markdown',
-];
+/** The upload bar: filled by the share sent, or moving while a file is sealed. */
+export const UploadBar: Component<{ store: AttachmentStore }> = (props) => (
+  <Show when={props.store.uploading()}>
+    <div
+      class={props.store.progress() === null ? 'upload-progress upload-progress-busy' : 'upload-progress'}
+      role="progressbar"
+      aria-label="Uploading"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={props.store.progress() === null ? undefined : Math.round(props.store.progress()! * 100)}
+    >
+      <div class="upload-bar" style={{ width: `${Math.round((props.store.progress() ?? 0) * 100)}%` }} />
+    </div>
+  </Show>
+);
+
+/** An upload's error line and the out-of-storage prompt. */
+export const UploadNotices: Component<{ store: AttachmentStore }> = (props) => (
+  <>
+    <Show when={props.store.error()}>
+      <div class="attachment-error" role="alert">{props.store.error()}</div>
+    </Show>
+    <Show when={props.store.storageLimit()}>
+      <UpgradePrompt message="You've used your 100 MB free storage. Premium raises it to 10 GB." />
+    </Show>
+  </>
+);
+
+/** Ask for files and add them to the note. */
+export function pickFiles(store: AttachmentStore) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = ACCEPT_ATTR;
+  input.multiple = true;
+  input.onchange = () => {
+    const files = input.files;
+    if (files && files.length) void store.upload(Array.from(files));
+  };
+  input.click();
+}
 
 const AttachmentButton: Component<Props> = (props) => {
-  const [uploading, setUploading] = createSignal(false);
-  const [progress, setProgress] = createSignal(0);
-  const [error, setError] = createSignal('');
-  // Set when the register call is denied for storage quota (402). Shows the
-  // upgrade prompt instead of a raw one-line error.
-  const [storageLimit, setStorageLimit] = createSignal(false);
-  const [loadedBlobs, setLoadedBlobs] = createSignal<Record<string, string>>({}); // by card
-  // The Blob objects behind the object URLs. The shell save path needs real
-  // bytes, and `fetch(blobUrl)` (the textbook way back from URL to Blob)
-  // is blocked by the page's own CSP (connect-src has no blob:) and would fail
-  // as an unhandled rejection with no visible error. The Blob is already
-  // retained in memory by its object URL, so keeping the reference costs
-  // nothing.
-  const blobObjects: Record<string, Blob> = {}; // by card
-  // How each held Blob's metadata opened with it: what "Keep file" re-seals
-  // together with those bytes, and never a later copy.
-  const heldMeta: Record<string, OpenedMeta> = {}; // by card
-  // Cards whose content this page saw reach the person: an image's `load`, a
-  // video's `play`, a download or shell save started from the card. Loading
-  // alone is not seeing: previews load on their own.
-  const [seen, setSeen] = createSignal<Record<string, true>>({}); // by card
-  const markSeen = (card: string) => setSeen(prev => (prev[card] ? prev : { ...prev, [card]: true }));
-  const [keeping, setKeeping] = createSignal<string | null>(null);
-
-  /** Let go of what is held for `attId`'s versions: all of them, or all but `keep`. */
-  const dropHeld = (attId: string, keep?: string) => {
-    const mine = (card: string) => card.startsWith(`${attId}:`) && card !== keep;
-    for (const [card, url] of Object.entries(loadedBlobs())) if (mine(card)) URL.revokeObjectURL(url);
-    for (const card of Object.keys(blobObjects)) if (mine(card)) delete blobObjects[card];
-    for (const card of Object.keys(heldMeta)) if (mine(card)) delete heldMeta[card];
-    const without = <T,>(prev: Record<string, T>) => Object.keys(prev).some(mine)
-      ? Object.fromEntries(Object.entries(prev).filter(([card]) => !mine(card)))
-      : prev;
-    setSeen(without);
-    setLoadedBlobs(without);
+  const store = props.store;
+  // Voice recordings (lib/voiceRecording): offered only where this browser or
+  // app can record. Closing the dialog mid-recording saves what was recorded.
+  const recordable = canRecord();
+  const rec = createVoiceRecorder(async (file) => (await store.upload([file])).length > 0);
+  const recording = () => rec.state() === 'starting' || rec.state() === 'recording';
+  // A document scan (lib/shellScan): in an app that has a scanner. Not
+  // Google's, in the Android app, for a Child Account under 13 (lib/family).
+  const scannable = canScan() && !(isAndroidShell() && googleScannerBarred(authStore.minor()));
+  const [scanning, setScanning] = createSignal(false);
+  const scan = async () => {
+    setScanning(true);
+    store.setError('');
+    const outcome = await scanDocument();
+    setScanning(false);
+    if (outcome === 'cancelled') return;
+    if (outcome === 'failed') { store.setError(SCAN_FAILED); return; }
+    await store.upload(outcome.files);
   };
+  // Previews this browser could not draw (a HEIC kept as HEIC, outside
+  // Safari): they show as a file instead of a broken image.
+  const [unshowable, setUnshowable] = createSignal<Record<string, true>>({});
+  const canShow = (att: ShownAttachment) => !unshowable()[att.card];
 
-  // Cleanup blob URLs on unmount
-  onCleanup(() => {
-    Object.values(loadedBlobs()).forEach(url => URL.revokeObjectURL(url));
-  });
-
-  // Memoized: without it each setLoadedBlobs would re-run the per-attachment
-  // WASM metadata decrypt for all K attachments (read at :length/:each/
-  // preview), making inline previews O(K^2) on the main thread. createMemo
-  // recomputes only when the attachments/content-key/loaded-blobs inputs
-  // actually change.
-  const decryptedAttachments = createMemo((): DecryptedAttachment[] => {
-    const blobs = loadedBlobs();
-    // Retired content keys are resolved lazily on the first metadata the current
-    // key can't open (a post-rotation blob whose sealed meta is still under the
-    // old key, e.g. an interrupted re-key), so the common case pays no
-    // localStorage read / unwrap. They open files for the owner's viewing only,
-    // and whatever opens only under one is flagged (attachmentTrust.ts).
-    let retained: Uint8Array[] | null = null;
-    const retired = () => (retained ??= getRetained(props.noteId));
-    return props.attachments.map(att => {
-      const card = cardOf(att);
-      const opened = openAttachmentMeta(att, props.noteId, props.contentKey, retired);
-      if (!opened) {
-        return {
-          id: att.id, card, filename: `File ${att.id.slice(0, 6)}`, contentType: '', size: att.size_bytes,
-          blobUrl: blobs[card], opened: null, unconfirmed: false,
-        };
+  // While the dialog is open, every image and video previews here, flagged
+  // ones included: a flagged file must be seen before it can be kept. A PDF up
+  // to PDF_THUMB_MAX_BYTES loads too, and shows its first page.
+  createEffect(on(store.items, (list) => {
+    for (const att of list) {
+      if (!att.blobUrl && !store.unavailable()[att.card]
+        && (att.contentType.startsWith('image/') || att.contentType.startsWith('video/')
+          || (isPdf(att.contentType) && att.size <= PDF_THUMB_MAX_BYTES))) {
+        void store.load(att);
       }
-      return {
-        id: att.id,
-        card,
-        filename: opened.filename || 'Untitled',
-        contentType: opened.contentType,
-        size: att.size_bytes,
-        blobUrl: blobs[card],
-        opened,
-        unconfirmed: opened.unconfirmed,
-      };
-    });
-  });
-
-  const loadAttachment = async (att: DecryptedAttachment) => {
-    const attId = att.id;
-    if (loadedBlobs()[att.card]) return;
-
-    try {
-      // Presigned R2 URL first (direct, fast), the authenticated proxy if that
-      // fails (CORS / network).
-      const resp = await fetchAttachmentCiphertext(attId);
-      if (!resp) return;
-
-      // Under the key that opened its metadata, and no other (a retired one
-      // for a flagged file). Decrypted in the worker as it downloads, one chunk
-      // at a time, straight into a Blob: reading the whole ciphertext into
-      // memory first and then copying it twice more makes a 100 MB attachment
-      // fatal on a phone.
-      const dec = await decryptResponse(
-        blobKeysFor(att.opened, props.contentKey),
-        resp,
-        att.contentType || 'application/octet-stream',
-      );
-      if (!dec) {
-        console.warn('Failed to decrypt attachment content', attId);
-        return;
-      }
-
-      // The list may have moved on while this downloaded: hold nothing for a
-      // version of the row that is no longer shown.
-      if (!props.attachments.some(a => cardOf(a) === att.card)) return;
-      const blob = dec.blob;
-      const blobUrl = URL.createObjectURL(blob);
-      dropHeld(attId, att.card); // an earlier version of this row, now superseded
-      blobObjects[att.card] = blob;
-      if (att.opened) heldMeta[att.card] = att.opened;
-      setLoadedBlobs(prev => ({ ...prev, [att.card]: blobUrl }));
-    } catch (e) {
-      console.warn('Failed to decrypt attachment:', e);
+      if (isPdf(att.contentType) && att.blobUrl) store.pdfThumb(att);
     }
-  };
-
-  // Auto-load images and videos for inline preview
-  const autoLoadPreviews = () => {
-    for (const att of decryptedAttachments()) {
-      if (!att.blobUrl && (att.contentType.startsWith('image/') || att.contentType.startsWith('video/'))) {
-        loadAttachment(att);
-      }
-    }
-  };
-
-  // Reactively auto-load previews when attachments list changes
-  createEffect(() => {
-    const atts = props.attachments; // track the prop
-    if (atts.length > 0) {
-      setTimeout(autoLoadPreviews, 100);
-    }
-  });
-
-  const handleFileSelect = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = ALLOWED_TYPES.join(',');
-    input.multiple = true;
-    input.onchange = async (e) => {
-      const files = (e.target as HTMLInputElement).files;
-      if (!files) return;
-      for (const file of files) await uploadFile(file);
-    };
-    input.click();
-  };
-
-  const uploadFile = async (file: File) => {
-    if (!fitsUploadLimit(file.size)) {
-      setError(`File too large: ${file.name} (max 100 MB)`);
-      return;
-    }
-    setUploading(true);
-    setProgress(0);
-    setError('');
-    setStorageLimit(false);
-
-    try {
-      setProgress(40);
-      // Delegate encrypt + PUT + register to the shared uploader, sealing with
-      // the per-note content key so share recipients can decrypt.
-      const result = await sharedUploadFile(props.noteId, file, props.contentKey);
-      if (!result.success) {
-        // The register call's only quota gate is storage: a 402 (or the
-        // explicit code) means the user is out of free storage. Surface the
-        // upgrade prompt rather than swallowing it as a generic error.
-        if (result.status === 402 || result.errorCode === 'quota_storage_exceeded') {
-          setStorageLimit(true);
-        } else {
-          setError(result.error || 'Upload failed');
-        }
-        return;
-      }
-
-      setProgress(100);
-      props.onAttachmentAdded();
-    } catch (e) {
-      setError(`Upload error: ${e instanceof Error ? e.message : 'Unknown'}`);
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleDownload = async (att: DecryptedAttachment) => {
-    setError(''); // a previous failure must not read as this one's verdict
-    let url = att.blobUrl;
-    if (!url) {
-      await loadAttachment(att);
-      url = loadedBlobs()[att.card];
-    }
-    if (!url) return;
-    // Inside the Android shell an <a download> on a blob: URL does nothing:
-    // there is no download UI and DownloadManager cannot fetch blob:, so
-    // hand the bytes to the shell instead. NOT via fetch(blobUrl): connect-src
-    // in the page's CSP does not include blob:, so that fetch throws. Use the
-    // Blob object kept from decryption.
-    // Both failures report through `error()` (the strip this component
-    // already renders) rather than `alert()`: this branch only runs inside a
-    // shell, and an alert cannot be seen there. On iOS the WebView implements
-    // no WKUIDelegate panel method, so `alert()` is a silent no-op; on Android
-    // it renders as a stock system dialog headed `The page at "https://…"
-    // says:`, which is the browser's chrome announcing itself in the middle of
-    // the app.
-    if (shellSaveAvailable()) {
-      try {
-        const blob = blobObjects[att.card];
-        const handed = blob ? await shellSave(att.filename, att.contentType, blob) : false;
-        if (handed) { markSeen(att.card); return; }
-        setError('This file is too large to save from the app. Use the web app to download it.');
-      } catch (e) {
-        // console.error is forwarded to logcat by the shell; an unhandled
-        // rejection here would be invisible.
-        console.error('shell save failed:', e);
-        setError('Saving failed: ' + (e instanceof Error ? e.message : String(e)));
-      }
-      return;
-    }
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = att.filename;
-    a.click();
-    markSeen(att.card);
-  };
-
-  // "Keep file" on a flagged card: re-seals exactly the bytes and metadata this
-  // page opened and the person saw, under the note's current key. The open note
-  // re-reads its list when it lands (attachmentsResealed).
-  const handleKeep = async (att: DecryptedAttachment) => {
-    setError('');
-    setKeeping(att.card);
-    try {
-      const blob = blobObjects[att.card];
-      const opened = heldMeta[att.card];
-      const ok = await keepAttachment({
-        noteId: props.noteId,
-        attachmentId: att.id,
-        seen: !!seen()[att.card],
-        held: blob && opened ? { blob, opened } : undefined,
-        currentKey: props.contentKey,
-      });
-      if (!ok) setError(KEEP_ATTACHMENT_FAILED);
-    } catch (e) {
-      console.warn('[note] keep attachment failed', att.id, e);
-      setError(KEEP_ATTACHMENT_FAILED);
-    } finally {
-      setKeeping(null);
-    }
-  };
-
-  const handleDelete = async (attId: string) => {
-    if (!(await confirmAction({
-      message: 'Delete this attachment?',
-      detail: 'The file is removed from the note and from storage. This cannot be undone.',
-      confirmLabel: 'Delete attachment',
-      destructive: true,
-    }))) return;
-    await apiRequest(`/api/v1/attachments/${attId}`, { method: 'DELETE' });
-    // Cleanup blob URLs
-    dropHeld(attId);
-    props.onAttachmentAdded();
-  };
+  }));
 
   const formatSize = (bytes: number) => {
     if (bytes < 1024) return `${bytes} B`;
@@ -350,40 +151,93 @@ const AttachmentButton: Component<Props> = (props) => {
     return `${(bytes / 1048576).toFixed(1)} MB`;
   };
 
+  const opensInViewer = (att: ShownAttachment) => !!props.onOpen && inStrip({
+    contentType: att.contentType, size: att.size, blobUrl: att.blobUrl,
+    openedOk: !!att.opened, unconfirmed: att.unconfirmed,
+  });
+
   return (
     <div class="attachment-section">
       <div class="attachment-header">
-        <button class="fmt-btn attachment-add-btn" onClick={handleFileSelect} disabled={uploading()} title="Add attachment">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-          </svg>
-          <span class="attachment-plus">+</span>
-        </button>
-        <Show when={uploading()}>
-          <div class="upload-progress">
-            <div class="upload-bar" style={{ width: `${progress()}%` }} />
+        <Show
+          when={recording()}
+          fallback={
+            <>
+              <button class="fmt-btn attachment-add-btn" onClick={() => pickFiles(store)} disabled={store.uploading()} title="Add attachment">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+                </svg>
+                <span class="attachment-plus">+</span>
+              </button>
+              <Show when={recordable}>
+                <button
+                  class="fmt-btn attachment-record-btn"
+                  onClick={() => void rec.start()}
+                  disabled={store.uploading() || rec.state() === 'saving'}
+                  title="Record"
+                  aria-label="Record"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/>
+                  </svg>
+                </button>
+              </Show>
+              <Show when={scannable}>
+                <button
+                  class="fmt-btn attachment-scan-btn"
+                  onClick={() => void scan()}
+                  disabled={store.uploading() || scanning() || rec.state() === 'saving'}
+                  title="Scan"
+                  aria-label="Scan"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/>
+                  </svg>
+                </button>
+              </Show>
+            </>
+          }
+        >
+          <div class="record-bar" role="status">
+            <span class={rec.state() === 'recording' ? 'record-dot record-dot-on' : 'record-dot'} aria-hidden="true" />
+            <span class="record-time">{clockText(rec.seconds())}</span>
+            <button class="btn btn-sm" onClick={rec.stop} disabled={rec.state() !== 'recording'}>Stop</button>
+            <button class="btn btn-sm btn-secondary" onClick={rec.cancel}>Cancel</button>
           </div>
         </Show>
+        <UploadBar store={store} />
       </div>
 
-      <Show when={error()}>
-        <div class="attachment-error">{error()}</div>
+      <UploadNotices store={store} />
+      <Show when={rec.error()}>
+        <div class="attachment-error" role="alert">{rec.error()}</div>
+      </Show>
+      <Show when={rec.unsaved()}>
+        <div class="record-unsaved">
+          <span>The recording wasn't saved.</span>
+          <button class="btn btn-sm" onClick={() => void rec.retry()} disabled={rec.state() !== 'idle'}>Try again</button>
+          <button class="btn btn-sm btn-secondary" onClick={rec.discard}>Delete</button>
+        </div>
       </Show>
 
-      <Show when={storageLimit()}>
-        <UpgradePrompt message="You've used your 100 MB free storage. Premium raises it to 10 GB." />
+      <Show when={props.imagesHeld}>
+        <div class="attachment-hidden" role="note">
+          <span>{IMAGES_HIDDEN}</span>
+          <button type="button" class="btn btn-sm btn-secondary" onClick={() => props.onShowImages?.()}>{SHOW_IMAGES}</button>
+        </div>
       </Show>
-
-      <Show when={decryptedAttachments().length > 0}>
+      <Show when={store.items().length > 0}>
         <div class="attachment-gallery">
-          <For each={decryptedAttachments()}>
+          <For each={store.items()}>
             {(att) => (
               <div class="attachment-card">
                 {/* Inline preview for images */}
-                <Show when={att.contentType.startsWith('image/') && att.blobUrl}>
+                <Show when={att.contentType.startsWith('image/') && att.blobUrl && canShow(att)}>
                   <img
                     class="attachment-preview-img" src={att.blobUrl} alt={att.filename} loading="lazy"
-                    onLoad={() => markSeen(att.card)}
+                    onLoad={() => store.markSeen(att.card)}
+                    onError={() => setUnshowable(prev => ({ ...prev, [att.card]: true }))}
+                    onClick={() => { if (opensInViewer(att)) props.onOpen!(att); }}
                   />
                 </Show>
 
@@ -391,32 +245,63 @@ const AttachmentButton: Component<Props> = (props) => {
                 <Show when={att.contentType.startsWith('video/') && att.blobUrl}>
                   <video
                     class="attachment-preview-video" src={att.blobUrl} controls preload="metadata"
-                    onPlay={() => markSeen(att.card)}
+                    onPlay={() => store.markSeen(att.card)}
                   />
                 </Show>
 
+                {/* A PDF: its first page once drawn, opening the PDF viewer. */}
+                <Show when={isPdf(att.contentType)}>
+                  <button
+                    class="attachment-pdf"
+                    onClick={() => props.onOpenPdf?.(att)}
+                    disabled={!props.onOpenPdf}
+                    aria-label={`Open ${att.filename}`}
+                  >
+                    <Show when={store.pdfThumbs()[att.card]} fallback={<span class="attachment-file-icon"><FileIcon /></span>}>
+                      {(src) => <img class="attachment-preview-img attachment-pdf-thumb" src={src()} alt="" />}
+                    </Show>
+                    <span class="attachment-pdf-badge">PDF</span>
+                  </button>
+                </Show>
+
+                {/* A recording or audio file: Play, then the player. */}
+                <Show when={isAudio(att.contentType)}>
+                  <AudioPlayer store={store} att={att} />
+                </Show>
+
                 {/* Non-previewable files */}
-                <Show when={!att.contentType.startsWith('image/') && !att.contentType.startsWith('video/')}>
+                <Show when={!isPdf(att.contentType) && !isAudio(att.contentType)
+                  && ((!att.contentType.startsWith('image/') && !att.contentType.startsWith('video/')) || !canShow(att)
+                    || props.imagesHeld)}>
                   <div class="attachment-file-icon">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                      <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/>
-                    </svg>
+                    <FileIcon />
                   </div>
                 </Show>
 
                 {/* Loading state */}
-                <Show when={att.contentType.startsWith('image/') && !att.blobUrl}>
-                  <div class="attachment-loading">Loading...</div>
+                <Show when={(att.contentType.startsWith('image/') || att.contentType.startsWith('video/')) && !att.blobUrl
+                  && !props.imagesHeld}>
+                  <div class="attachment-loading">
+                    {store.unavailable()[att.card] ? notHereText(navigator.onLine) : 'Loading...'}
+                  </div>
                 </Show>
 
                 <div class="attachment-card-footer">
                   <span class="attachment-name" title={att.filename}>{att.filename}</span>
                   <span class="attachment-size">{formatSize(att.size)}</span>
                   <div class="attachment-card-actions">
-                    <button class="attachment-action" onClick={() => handleDownload(att)} title="Download">
+                    <Show when={props.onPutInText && att.contentType.startsWith('image/') && !!att.opened && !att.unconfirmed
+                      && canShow(att) && !props.inText?.has(att.id.toLowerCase())}>
+                      <button class="attachment-action" onClick={() => props.onPutInText?.(att)} title="Put in text" aria-label="Put in text">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                          <line x1="4" y1="5" x2="20" y2="5"/><rect x="4" y="9" width="10" height="7" rx="1"/><line x1="4" y1="20" x2="20" y2="20"/>
+                        </svg>
+                      </button>
+                    </Show>
+                    <button class="attachment-action" onClick={() => void store.download(att)} title="Download">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
-                    <button class="attachment-action attachment-action-danger" onClick={() => handleDelete(att.id)} title="Delete">
+                    <button class="attachment-action attachment-action-danger" onClick={() => void store.remove(att.id)} title="Delete">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     </button>
                   </div>
@@ -430,12 +315,12 @@ const AttachmentButton: Component<Props> = (props) => {
                     <div class="attachment-unconfirmed-title">{UNCONFIRMED_ATTACHMENT_TITLE}</div>
                     <div>{UNCONFIRMED_ATTACHMENT_BODY}</div>
                     <div class="attachment-unconfirmed-actions">
-                      <Show when={keepOffered({ unconfirmed: att.unconfirmed, held: !!att.blobUrl, seen: !!seen()[att.card] })}>
-                        <button class="btn" disabled={keeping() === att.card} onClick={() => handleKeep(att)}>
+                      <Show when={keepOffered({ unconfirmed: att.unconfirmed, held: !!att.blobUrl, seen: !!store.seen()[att.card] })}>
+                        <button class="btn" disabled={store.keeping() === att.card} onClick={() => void store.keep(att)}>
                           {KEEP_ATTACHMENT_LABEL}
                         </button>
                       </Show>
-                      <button class="btn btn-secondary" onClick={() => handleDelete(att.id)}>
+                      <button class="btn btn-secondary" onClick={() => void store.remove(att.id)}>
                         {DELETE_UNCONFIRMED_LABEL}
                       </button>
                     </div>

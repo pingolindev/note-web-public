@@ -16,6 +16,7 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { INLINE_IMAGE_LINE } from './inlineImages';
 import { createSignal } from 'solid-js';
 import { pairDelimiterRuns } from './delimiterPairs';
 
@@ -126,6 +127,10 @@ export function renderMarkdown(md: string): string {
       continue;
     }
 
+    // The note's own image in its text (lib/inlineImages): nothing on the
+    // card, whose cover shows the note's first image.
+    if (INLINE_IMAGE_LINE.test(line)) continue;
+
     // Callout opener `> [!type]` or `> [!type] title`, captured before
     // HTML-escaping so we can read the raw markers, then re-escape the
     // body when we flush the callout.
@@ -197,25 +202,22 @@ export function renderMarkdown(md: string): string {
     // lands in the delimiter row fails the test and the lines fall
     // through to prose; a cut that lands in a body row yields a short
     // row, padded to the header's width like any other ragged GFM row.
-    if (line.includes('|') && i + 1 < lines.length && DELIMITER_ROW.test(lines[i + 1])) {
+    //
+    // The rule itself is tableEndAt, which the editor's table widget reaches
+    // through tableBlocks: the note window and the card draw the same tables.
+    const tableEnd = tableEndAt(lines, i, line);
+    if (tableEnd >= 0) {
+      closeList();
+      closeCallout();
       const headers = splitTableRow(line);
       const aligns = splitTableRow(lines[i + 1]).map(cellAlign);
-      // GFM: the delimiter row must have exactly as many cells as the header,
-      // or the block is not a table at all. Without this a two-line note like
-      // "cost | 5" over "----" would become a one-column table.
-      if (headers.length === aligns.length) {
-        closeList();
-        closeCallout();
-        const rows: string[][] = [];
-        let j = i + 2;
-        while (j < lines.length && lines[j].includes('|') && lines[j].trim() !== '') {
-          rows.push(splitTableRow(protectEscapes(escapeHtmlText(lines[j]))));
-          j++;
-        }
-        out.push(renderTable(headers, aligns, rows));
-        i = j - 1;
-        continue;
+      const rows: string[][] = [];
+      for (let j = i + 2; j < tableEnd; j++) {
+        rows.push(splitTableRow(protectEscapes(escapeHtmlText(lines[j]))));
       }
+      out.push(renderTable(headers, aligns, rows));
+      i = tableEnd - 1;
+      continue;
     }
 
     // Every block below runs its content through inlineFormat.
@@ -320,7 +322,80 @@ export function renderMarkdown(md: string): string {
  * else (a letter, a backslash, a stray character from a truncated body)
  * fails, and the lines stay prose.
  */
-const DELIMITER_ROW = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+export const DELIMITER_ROW = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/**
+ * Where the table that starts at line `i` ends (the index after its last
+ * row), or -1 when no table starts there. `prepared` is line `i` as
+ * renderMarkdown has it by then: HTML-escaped, its `\|` escapes protected, so
+ * an escaped pipe neither makes a line a table nor splits a cell.
+ *
+ * GFM: the delimiter row must have exactly as many cells as the header, or the
+ * block is not a table at all. Without that a two-line note like "cost | 5"
+ * over "----" would become a one-column table. Body rows run while a line has
+ * a pipe and is not blank.
+ */
+function tableEndAt(lines: readonly string[], i: number, prepared: string): number {
+  if (!prepared.includes('|') || i + 1 >= lines.length || !DELIMITER_ROW.test(lines[i + 1])) return -1;
+  if (splitTableRow(prepared).length !== splitTableRow(lines[i + 1]).length) return -1;
+  let j = i + 2;
+  while (j < lines.length && lines[j].includes('|') && lines[j].trim() !== '') j++;
+  return j;
+}
+
+/**
+ * The tables renderMarkdown draws, as line ranges (`start` inclusive, `end`
+ * exclusive, 0-based), for the editor's table widget (lib/tableField.ts).
+ *
+ * It walks the lines as renderMarkdown does, in the same order: a `$$` line
+ * toggles a math block wherever it is, fenced code and math blocks hold no
+ * tables, a callout swallows its `> ` lines, an inline image line is skipped,
+ * and a heading or a `---` rule cannot start one. One difference, on purpose:
+ * renderMarkdown draws a table inside a callout (it renders the callout's
+ * lines as markdown, in its box); the editor leaves a callout's lines as they
+ * are, `> ` and all, so a table there is not reported. A line is only prepared
+ * (escaped, as renderMarkdown has it) when it could start a table, so a long
+ * note costs one cheap test per line.
+ */
+export function tableBlocks(lines: readonly string[]): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  let inMath = false;
+  let inCode = false;
+  let inCallout = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\$\$\s*$/.test(line)) {
+      inMath = !inMath;
+      if (inMath) inCallout = false;
+      continue;
+    }
+    if (inMath) continue;
+    if (/^```(.*)$/.test(line)) {
+      inCode = !inCode;
+      inCallout = false;
+      continue;
+    }
+    if (inCode) continue;
+    if (INLINE_IMAGE_LINE.test(line)) continue;
+    if (/^> \[!(\w+)\]\s?(.*)$/.test(line)) {
+      inCallout = true;
+      continue;
+    }
+    if (inCallout) {
+      if (/^> /.test(line) || line === '>') continue;
+      inCallout = false;
+    }
+    if (!line.includes('|') || i + 1 >= lines.length || !DELIMITER_ROW.test(lines[i + 1])) continue;
+    const prepared = protectEscapes(escapeHtmlText(line));
+    if (/^(#{1,6}) (.+)$/.test(prepared) || /^---\s*$/.test(prepared)) continue;
+    const end = tableEndAt(lines, i, prepared);
+    if (end >= 0) {
+      out.push({ start: i, end });
+      i = end - 1;
+    }
+  }
+  return out;
+}
 
 /**
  * Split one table row into cells.
@@ -439,6 +514,10 @@ function inlineFormat(text: string): string {
     .replace(/(?<![\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)/g, (_m, latex: string) =>
       put(renderMathInline(unescapeHtml(latex))))
     .replace(/`([^`]+)`/g, (_m, code: string) => put(`<code>${code}</code>`))
+    // An image shows its name only, as in the editor: one from a URL is never
+    // fetched (that would tell its host who reads the note). Before the link
+    // rule, which would otherwise make it "!" and a link.
+    .replace(/!\[([^\]\n]*)\]\(([^)\s]*)\)/g, (_m, alt: string) => put(alt))
     .replace(/\[(.+?)\]\((.+?)\)/g,
       (_m, label: string, url: string) =>
         put(`<a href="${sanitizeHref(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`))

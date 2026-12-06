@@ -29,6 +29,9 @@
 import type { NoteItem } from '../stores/notes';
 
 export function noteDocument(existing: NoteItem, content: Partial<NoteItem> = {}) {
+  // The cover is written only when there is one, so a note without images
+  // carries no `cover` key at all; null in `content` clears it.
+  const cover = content.cover !== undefined ? content.cover : (existing.cover ?? null);
   return {
     ...(existing.extras ?? {}),
     title: content.title ?? existing.title,
@@ -48,5 +51,6 @@ export function noteDocument(existing: NoteItem, content: Partial<NoteItem> = {}
       ? content.notebookId
       : (existing.notebookId ?? existing.ownerNotebookId ?? null)) as string | null,
     has_attachments: content.hasAttachments ?? existing.hasAttachments ?? false,
+    ...(cover ? { cover } : {}),
   };
 }

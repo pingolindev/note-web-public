@@ -163,8 +163,14 @@ export function planDrop(
  * responses land is holding stale versions.
  *
  * So: content keys fork, position-only updates re-base and retry.
+ *
+ * Two more writes the note window makes on its own are the same kind: the
+ * card's cover (lib/noteCover, a small copy of the note's first image) and
+ * `hasAttachments` (the paperclip, from the server's own file list). Both
+ * follow an upload at once, so they can race each other; forking on either
+ * would make a conflict copy because a file was added or a note opened.
  */
-const POSITION_ONLY_KEYS: ReadonlySet<string> = new Set(['sortOrder']);
+const POSITION_ONLY_KEYS: ReadonlySet<string> = new Set(['sortOrder', 'cover', 'hasAttachments']);
 export function isPositionOnly(content: Record<string, unknown>): boolean {
   const keys = Object.keys(content);
   return keys.length > 0 && keys.every(k => POSITION_ONLY_KEYS.has(k));

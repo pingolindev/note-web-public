@@ -25,6 +25,8 @@ import { join } from 'path';
  * Every one of them needs an option or mode this app does not use:
  *
  *   GHSA-cg2g-xh64-v4q7 (critical)  SAFE_FOR_TEMPLATES
+ *   GHSA-hrxw-jjj6-2g2j (high)      SAFE_FOR_TEMPLATES, nested <form>
+ *   GHSA-qm7q-q8h9-jg8q (moderate)  SAFE_FOR_TEMPLATES, expressions reassembled on reparse
  *   GHSA-mrv2-3pqr-j5jr (high)      IN_PLACE, with a hook that removes a parent or sibling
  *   GHSA-p98j-92pf-mc4p (low)       IN_PLACE, with a node-removing afterSanitize hook
  *   GHSA-6688-9rhm-gjv2 (low)       IN_PLACE
@@ -33,7 +35,7 @@ import { join } from 'path';
  * Note bodies (anyone's who shares a note), KaTeX output and import
  * instructions all go through one call: sanitize(html, { USE_PROFILES: { html:
  * true } }), and its one hook only removes attributes. The lockfile is past
- * every advisory's range (3.4.17). If a change needs one of those options,
+ * every advisory's range (3.5.1). If a change needs one of those options,
  * these tests make it a decision, not an accident.
  */
 const src = join(__dirname, '..');
@@ -78,11 +80,11 @@ describe('DOMPurify is used only in the way none of these advisories reaches', (
     expect(sanitizer.c).not.toMatch(/\.remove\(\)|removeChild\(|replaceWith\(|\.parentNode/);
   });
 
-  it('the lockfile installs a DOMPurify past every advisory (3.4.17 or later)', () => {
+  it('the lockfile installs a DOMPurify past every advisory (3.5.1 or later)', () => {
     const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf-8'));
     const version = String(lock.packages?.['node_modules/dompurify']?.version ?? '');
     const [major, minor, patch] = version.split('.').map(Number);
     expect(version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(major > 3 || (major === 3 && (minor > 4 || (minor === 4 && patch >= 17)))).toBe(true);
+    expect(major > 3 || (major === 3 && (minor > 5 || (minor === 5 && patch >= 1)))).toBe(true);
   });
 });

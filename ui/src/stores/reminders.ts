@@ -122,6 +122,18 @@ export const remindersStore = {
       .sort((a, b) => a.triggerAt.localeCompare(b.triggerAt))
   ),
 
+  /**
+   * Every reminder on the server, read and not adopted: nothing here changes
+   * and nothing is set to fire. For "Save my notes" on the waiting screen
+   * (lib/saveMyNotes.ts). A free account has none (402); null when the server
+   * couldn't be read.
+   */
+  async readAll(): Promise<Reminder[] | null> {
+    const result = await apiRequest<ServerReminder[]>('/api/v1/reminders');
+    if (!result.success) return result.status === 402 ? [] : null;
+    return (result.data || []).map(fromServer);
+  },
+
   async sync(onFire: (r: Reminder) => void) {
     const result = await apiRequest<ServerReminder[]>('/api/v1/reminders');
     if (!result.success) {

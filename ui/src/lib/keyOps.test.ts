@@ -262,6 +262,121 @@ describe('bridge mode (iOS shell): the page never holds a private key', () => {
  * signature for these inputs, or every share the app signs is dropped by
  * recipients as a forgery. Ed25519 is deterministic, so the value is fixed.
  */
+describe('share seals (post-quantum) in the iOS shell: sealed and signed over the bridge', () => {
+  const BOB = '22222222-2222-4222-8222-222222222222';
+  const params = {
+    contentKey: new Uint8Array(32).fill(9),
+    itemId: '33333333-3333-4333-8333-333333333333',
+    generation: 4,
+    senderUserId: '11111111-1111-4111-8111-111111111111',
+    recipientUserId: BOB,
+    recipientKemHex: 'ab'.repeat(1216),
+    kemStatementSignatureHex: 'cd'.repeat(64),
+  };
+  const pinBob = () => crypto.pinUserKeys(BOB, '1a'.repeat(32), '2b'.repeat(32));
+  /** The shell's hand-off: the vault key and both public keys, never a secret one. */
+  const handOff = () => {
+    const me = sodium.crypto_box_keypair();
+    const sign = sodium.crypto_sign_keypair();
+    session.setItem('pingolin_note_session_key', b64(vaultOf(me.privateKey)));
+    session.setItem('pingolin_note_sharing_pub', b64(me.publicKey));
+    session.setItem('pingolin_note_sign_public', b64(sign.publicKey));
+    confirm(me.publicKey, sign.publicKey);
+    expect(crypto.restoreFromSession()).toBe(true);
+  };
+
+  it('asks the shell with the keys this page pinned for the recipient, and takes its seal', async () => {
+    await load({ signing: true });
+    handOff();
+    pinBob();
+    postMessage.mockResolvedValueOnce({ pqWrappedKey: 'c2VhbA==', pqWrapSignature: 'ef'.repeat(64) });
+    expect(await keyOps.sealShareKey(params)).toEqual({ pqWrappedKeyB64: 'c2VhbA==', pqWrapSignatureHex: 'ef'.repeat(64) });
+    expect(postMessage).toHaveBeenCalledWith({
+      op: 'sealShareKey',
+      contentKey: b64(params.contentKey),
+      itemId: params.itemId,
+      generation: 4,
+      senderUserId: params.senderUserId,
+      recipientUserId: BOB,
+      recipientSharingPublicKey: '1a'.repeat(32),
+      recipientSigningPublicKey: '2b'.repeat(32),
+      recipientKemPublicKey: params.recipientKemHex,
+      kemKeySignature: params.kemStatementSignatureHex,
+    });
+  });
+
+  it('no seal, and no request, for a recipient not pinned here, without a listed key, or in a shell that cannot sign', async () => {
+    await load({ signing: true });
+    handOff();
+    expect(await keyOps.sealShareKey(params)).toBeNull();
+    pinBob();
+    expect(await keyOps.sealShareKey({ ...params, recipientKemHex: null })).toBeNull();
+    expect(postMessage).not.toHaveBeenCalled();
+    await load({ signing: false });
+    handOff();
+    pinBob();
+    expect(await keyOps.sealShareKey(params)).toBeNull();
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it('no seal when the shell declines, answers something else, or does not know the op (an older app)', async () => {
+    await load({ signing: true });
+    handOff();
+    pinBob();
+    postMessage.mockResolvedValueOnce({ pqWrappedKey: null });
+    expect(await keyOps.sealShareKey(params)).toBeNull();
+    postMessage.mockResolvedValueOnce({ pqWrappedKey: 'c2VhbA==', pqWrapSignature: 'not-hex' });
+    expect(await keyOps.sealShareKey(params)).toBeNull();
+    postMessage.mockRejectedValueOnce(new Error('unknown op'));
+    expect(await keyOps.sealShareKey(params)).toBeNull();
+  });
+});
+
+describe('share seal checks (post-quantum) in the iOS shell: over the bridge, a verdict back', () => {
+  const params = {
+    sealB64: 'c2VhbA==',
+    signatureHex: 'ab'.repeat(64),
+    signerHex: 'cd'.repeat(32),
+    senderUserId: '22222222-2222-4222-8222-222222222222',
+    recipientUserId: '11111111-1111-4111-8111-111111111111',
+    itemId: '33333333-3333-4333-8333-333333333333',
+    generation: 3,
+  };
+  const key = new Uint8Array(32).fill(7);
+
+  it('asks the shell, which checks for the signed-in account, and takes only its three answers', async () => {
+    await load({ signing: true });
+    postMessage.mockResolvedValueOnce({ verdict: 'same' });
+    expect(await keyOps.checkShareSeal(params, key)).toBe('same');
+    expect(postMessage).toHaveBeenCalledWith({
+      op: 'checkShareSeal',
+      contentKey: b64(key),
+      seal: params.sealB64,
+      signature: params.signatureHex,
+      signer: params.signerHex,
+      senderUserId: params.senderUserId,
+      itemId: params.itemId,
+      generation: 3,
+    });
+    postMessage.mockResolvedValueOnce({ verdict: 'another' });
+    expect(await keyOps.checkShareSeal(params, key)).toBe('another');
+    postMessage.mockResolvedValueOnce({ verdict: 'yes' });
+    expect(await keyOps.checkShareSeal(params, key)).toBe('aside');
+  });
+
+  it('is aside when the shell does not know the op (an older app) or fails', async () => {
+    await load({ signing: true });
+    postMessage.mockRejectedValueOnce(new Error('unknown op'));
+    expect(await keyOps.checkShareSeal(params, key)).toBe('aside');
+  });
+
+  it('outside the shell the page checks itself: without the root, aside, and nothing is asked', async () => {
+    await load(null);
+    expect(await keyOps.checkShareSeal(params, key)).toBe('aside');
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('signShareWrap vector (for note-ios)', () => {
   it('is stable for a fixed seed and params', async () => {
     await load(null);

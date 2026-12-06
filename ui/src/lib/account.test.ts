@@ -185,7 +185,7 @@ describe('the per-account stores', () => {
   });
 
   /** Kept trust: every account's floors and item owners, like its pins. */
-  const KEPT = ['pingolin_note_gen_floor', 'pingolin_note_item_owner'];
+  const KEPT = ['pingolin_note_gen_floor', 'pingolin_note_item_owner', 'pingolin_note_pairs_from'];
 
   it("keep only the signed-in account's stores when a different account signs in, and every account's kept trust", () => {
     for (const base of account.ACCOUNT_SCOPED_STORES) {

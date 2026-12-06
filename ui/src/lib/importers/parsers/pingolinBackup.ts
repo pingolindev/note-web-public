@@ -16,9 +16,10 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { ImportProgress, ImportedNote } from '../types';
-import { validateBackup, type BackupNote, type NoteBackup } from '../../backupFormat';
+import type { ImportProgress, ImportedAttachment, ImportedNote } from '../types';
+import { validateBackup, type BackupFile, type BackupNote, type NoteBackup } from '../../backupFormat';
 import { isEncryptedContainer } from '../../backupContainer';
+import type { BackupFileSource } from '../../backupFiles';
 
 /**
  * Restores a Pingolin Note backup: the file this app's own export writes.
@@ -65,19 +66,31 @@ export async function* parsePingolinBackup(file: Blob): AsyncGenerator<ImportPro
  *
  * A separate generator so the restore flow, which has to unseal the file
  * before it can validate it, does not have to parse the same file twice.
+ *
+ * `files`: a .zip backup's files (lib/backupFiles.ts). Each note gets the files
+ * its manifest entry carries, read only when the note has been created.
  */
-export async function* parseBackupNotes(backup: NoteBackup): AsyncGenerator<ImportProgress> {
+export async function* parseBackupNotes(backup: NoteBackup, files?: BackupFileSource): AsyncGenerator<ImportProgress> {
   // A note may only be filed into a notebook the same file defines. A dangling
   // id would file it somewhere the user has no way to open.
   const knownNotebooks = new Set(
     backup.notebooks.filter(nb => nb && typeof nb.id === 'string').map(nb => nb.id),
   );
+  const carried = new Map<string, BackupFile[]>();
+  if (files) {
+    for (const ref of backup.attachments) {
+      if (ref && typeof ref.noteId === 'string' && Array.isArray(ref.files)) carried.set(ref.noteId, ref.files);
+    }
+  }
 
   let count = 0;
   for (const n of backup.notes) {
     count++;
     yield { kind: 'parsing', current: count, total: backup.notes.length, currentTitle: n.title ?? '' };
-    yield { kind: 'note', note: toImportedNote(n, knownNotebooks) };
+    const note = toImportedNote(n, knownNotebooks);
+    const own = files && typeof n.id === 'string' ? carried.get(n.id) : undefined;
+    if (files && own?.length) note.attachments = own.filter(isBackupFile).map(f => attachmentOf(f, files));
+    yield { kind: 'note', note };
   }
 
   yield { kind: 'done', total: count };
@@ -117,15 +130,29 @@ function toImportedNote(n: BackupNote, knownNotebooks: Set<string>): ImportedNot
       ? { notebookId: n.notebookId }
       : {}),
     ...(n.extras && typeof n.extras === 'object' ? { extras: n.extras } : {}),
-    // `hasAttachments` is read from the backup and deliberately NOT restored.
-    // A backup names attachments but does not carry their bytes, so the
-    // restored note genuinely has none, and there is no attachment row for it
-    // to point at either. Setting the flag would render the attachment strip
-    // for files that do not exist, which is worse than showing nothing: it
-    // reads as data loss inside the app rather than a gap the restore
-    // already warned about (see backupWarnings). Do not "fix" this by wiring
-    // the flag through.
+    // `hasAttachments` is read from the backup and deliberately not restored.
+    // A plain backup names attachments but does not carry their bytes, so the
+    // restored note has none, and there is no attachment row for it to point
+    // at either. Setting the flag would render the attachment strip for files
+    // that do not exist, which is worse than showing nothing: it reads as
+    // data loss inside the app rather than the gap the restore already warned
+    // about (see backupWarnings). A .zip backup's files are uploaded by the
+    // pipeline, which sets the flag itself once one is there. Do not "fix"
+    // this by wiring the flag through.
   };
+}
+
+/** A manifest entry, as a backup that may have been edited by hand holds it. */
+function isBackupFile(f: unknown): f is BackupFile {
+  const b = f as BackupFile;
+  return !!b && typeof b.name === 'string' && typeof b.path === 'string' && typeof b.sha256 === 'string'
+    && /^[0-9a-f]{64}$/.test(b.sha256) && (typeof b.type === 'string' || b.type === undefined);
+}
+
+function attachmentOf(f: BackupFile, files: BackupFileSource): ImportedAttachment {
+  // Its old id only when it is one: a hand-edited backup can hold anything.
+  const id = typeof f.id === 'string' && UUID_RE.test(f.id) ? f.id.toLowerCase() : undefined;
+  return { name: f.name, type: f.type ?? '', sha256: f.sha256, read: () => files.read(f), ...(id ? { id } : {}) };
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

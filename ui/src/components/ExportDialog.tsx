@@ -31,6 +31,12 @@ interface Props {
    * at all). The dialog stays open while this is set.
    */
   error?: string;
+  /** Whether any of the account's notes has files: then the dialog asks. */
+  hasFiles: boolean;
+  includeFiles: boolean;
+  onIncludeFiles: (v: boolean) => void;
+  /** While files are packed, how far it has got. */
+  progress?: string;
   onCancel: () => void;
   onExport: () => void;
 }
@@ -87,6 +93,21 @@ const ExportDialog: Component<Props> = (props) => {
               Only this passphrase opens the file, and a lost one can't be recovered.
             </Show>
           </p>
+          <Show when={props.hasFiles}>
+            <label class="dialog-check">
+              <input
+                type="checkbox"
+                checked={props.includeFiles}
+                onChange={(e) => props.onIncludeFiles(e.currentTarget.checked)}
+                disabled={props.exporting}
+              />
+              <span>Include attachments</span>
+            </label>
+            <p class="dialog-hint">Your photos and files go in a .zip with your notes.</p>
+          </Show>
+          <Show when={props.exporting && props.progress}>
+            <p class="dialog-hint" role="status">{props.progress}</p>
+          </Show>
           <Show when={props.error}>
             <p class="dialog-error" role="alert">{props.error}</p>
           </Show>
