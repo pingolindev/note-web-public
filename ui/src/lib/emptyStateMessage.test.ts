@@ -96,6 +96,15 @@ describe('emptyStateMessage', () => {
       filters: { ...emptyFilters, type: 'text' },
     }))).toBe('No notes in trash');
   });
+
+  /** The page load's Trash is read from the server when shown (notesStore.showTrash): until then it is not known
+   *  to be empty, and "No notes in trash" would read as if the notes in it were gone. */
+  it('says the Trash is loading, not empty, until it has been read', () => {
+    expect(emptyStateMessage(input({ view: 'trash', trashIncomplete: true }))).toBe('Loading...');
+    expect(emptyStateMessage(input({ view: 'trash', trashIncomplete: false }))).toBe('No notes in trash');
+    // Only the Trash waits for that read.
+    expect(emptyStateMessage(input({ view: 'archived', trashIncomplete: true }))).toBe('Nothing archived yet');
+  });
 });
 
 describe('filtersNarrowing', () => {

@@ -70,6 +70,17 @@ type MeAnswer =
   | 'throw';
 let meAnswer: MeAnswer;
 
+/**
+ * What POST /auth/refresh answers: a status (auth's JSON unless `json` is
+ * false), or a thrown fetch. `then` is what /auth/me answers from then on, as
+ * when a refresh brings the access cookie back. By default auth refuses it, as
+ * for a session that has ended.
+ */
+type RefreshAnswer =
+  | { status: number; json?: boolean; body?: unknown; then?: MeAnswer; gate?: Promise<void> }
+  | 'throw';
+let refreshAnswer: RefreshAnswer;
+
 let session: Storage;
 let local: Storage;
 let reload: ReturnType<typeof vi.fn>;
@@ -110,7 +121,17 @@ beforeEach(async () => {
     createElement: () => ({ setAttribute() {}, style: {}, addEventListener() {}, parentNode: null }),
     body: { appendChild() {} },
   });
+  refreshAnswer = { status: 401 };
   fetchMock = vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/refresh')) {
+      if (refreshAnswer === 'throw') throw new TypeError('Failed to fetch');
+      if (refreshAnswer.gate) await refreshAnswer.gate;
+      if (refreshAnswer.then) meAnswer = refreshAnswer.then;
+      if (refreshAnswer.json === false) return new Response('<html>edge</html>', { status: refreshAnswer.status });
+      return json(refreshAnswer.status, refreshAnswer.body ?? (refreshAnswer.status === 200
+        ? { success: true, data: {} }
+        : { success: false, error: 'Session revoked' }));
+    }
     if (url.endsWith('/auth/me')) {
       if (meAnswer === 'throw') throw new TypeError('Failed to fetch');
       if ('status' in meAnswer) {
@@ -314,6 +335,8 @@ describe('the open-tab re-check', () => {
   it('a definite sign-out wipes and reloads', async () => {
     await signedInAsMe();
     meAnswer = { status: 401, json: true };
+    // The session has ended: auth refuses its refresh too.
+    refreshAnswer = { status: 401 };
     await authStore.recheckAccount();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(crypto.isCryptoReady()).toBe(false);
@@ -326,6 +349,7 @@ describe('the open-tab re-check', () => {
 
   describe('inside a native shell, where the app re-seeds the cookie', () => {
     const meCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/me')).length;
+    const refreshCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/refresh')).length;
     async function recheck(): Promise<void> {
       const done = authStore.recheckAccount();
       await vi.advanceTimersByTimeAsync(10_000);
@@ -344,6 +368,8 @@ describe('the open-tab re-check', () => {
       expect(reload).not.toHaveBeenCalled();
       expect(crypto.isCryptoReady()).toBe(true);
       expect(meCalls() - before).toBeGreaterThanOrEqual(2);
+      // The app holds the refresh token: the page never refreshes one itself.
+      expect(refreshCalls()).toBe(0);
     });
 
     it('a 401 that stays is still a sign-out, after the retries', async () => {
@@ -355,16 +381,20 @@ describe('the open-tab re-check', () => {
       expect(reload).toHaveBeenCalledTimes(1);
       expect(crypto.isCryptoReady()).toBe(false);
       expect(meCalls() - before).toBe(4);
+      expect(refreshCalls()).toBe(0);
     });
 
-    it('in a browser a 401 is believed at once, as before', async () => {
+    it('in a browser there are no retries: the page refreshes, and a refused refresh is the sign-out', async () => {
       await signedInAsMe();
       vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130' });
       const before = meCalls();
       meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 401 };
       await recheck();
       expect(reload).toHaveBeenCalledTimes(1);
-      expect(meCalls() - before).toBe(1);
+      // One ask, the refresh, one ask after it.
+      expect(meCalls() - before).toBe(2);
+      expect(refreshCalls()).toBe(1);
     });
 
     it('a 401 seen while the page is hidden decides nothing until the page is in view', async () => {
@@ -433,6 +463,189 @@ describe('the open-tab re-check', () => {
       await runCheckAuth();
       expect(crypto.isCryptoReady()).toBe(true);
       expect(authStore.isAuthenticated()).toBe(true);
+      expect(refreshCalls()).toBe(0);
+    });
+  });
+});
+
+/**
+ * A browser's access cookie can be
+ * gone or revoked while its session lives: on a session that never times out
+ * it lapses after a day and the refresh cookie after 30, and a refresh by
+ * another of our pages whose reply never reached the browser revokes the one
+ * it holds. /auth/me then answers a JSON 401. Taken for a
+ * sign-out, it would wipe the browser's copy of the account (settings,
+ * decrypted cache, edits not yet synced) and reload, and the account portal
+ * would refresh the session and hand the key back without asking for a
+ * sign-in. So the page refreshes
+ * first, as Track web and the portal do, and wipes only for a session that
+ * has ended.
+ */
+describe('in a browser, a denial the session refresh cures', () => {
+  const SETTINGS = '{"editorMode":"hybrid"}';
+  const refreshCalls = () =>
+    fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/refresh')) as unknown as Array<[string, RequestInit]>;
+
+  async function signedInWithSettings(): Promise<Identity> {
+    const me = await signedInAsMe();
+    local.setItem('pingolin_note_settings', SETTINGS);
+    return me;
+  }
+
+  describe('the open-tab re-check', () => {
+    it('an access cookie the refresh brings back: nothing wiped, nothing reloaded', async () => {
+      const me = await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 200, then: { id: ME, who: me } };
+      await authStore.recheckAccount();
+      expect(reload).not.toHaveBeenCalled();
+      expect(crypto.isCryptoReady()).toBe(true);
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+      expect(local.getItem('pingolin_note_owner')).toBe(ME);
+      expect(local.getItem('pingolin_note_session')).not.toBeNull();
+      expect(refreshCalls()).toHaveLength(1);
+    });
+
+    it("the refresh is a POST to this origin's auth proxy, naming the tab's account", async () => {
+      const me = await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 200, then: { id: ME, who: me } };
+      await authStore.recheckAccount();
+      const [[url, init]] = refreshCalls();
+      expect(url).toBe('/api/v1/auth/refresh');
+      expect(init.method).toBe('POST');
+      expect(init.credentials).toBe('include');
+      expect(new Headers(init.headers).get('X-Pingolin-Account')).toBe(ME);
+    });
+
+    it('a session that has ended, its refresh refused too: wiped and reloaded', async () => {
+      await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 401 };
+      await authStore.recheckAccount();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(crypto.isCryptoReady()).toBe(false);
+      expect(local.getItem('pingolin_note_settings')).toBeNull();
+      expect(local.getItem('pingolin_note_session')).toBeNull();
+    });
+
+    it('a refused refresh while another tab moved the session on: /auth/me answers, nothing wiped', async () => {
+      const me = await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 401, then: { id: ME, who: me } };
+      await authStore.recheckAccount();
+      expect(reload).not.toHaveBeenCalled();
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+    });
+
+    it("a refresh that gets no answer of auth's decides nothing", async () => {
+      await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      const answers: RefreshAnswer[] = ['throw', { status: 503, json: false }, { status: 403, json: false }, { status: 502 }];
+      for (const answer of answers) {
+        refreshAnswer = answer;
+        await authStore.recheckAccount();
+      }
+      expect(refreshCalls()).toHaveLength(answers.length);
+      expect(reload).not.toHaveBeenCalled();
+      expect(crypto.isCryptoReady()).toBe(true);
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+    });
+
+    it('a refresh that works while /auth/me still refuses decides nothing', async () => {
+      await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 200 };
+      await authStore.recheckAccount();
+      expect(reload).not.toHaveBeenCalled();
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+    });
+
+    it("a refresh into another account's session stops the tab, as any request of another account's does", async () => {
+      await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 409, body: { success: false, error_code: 'account_mismatch' } };
+      await authStore.recheckAccount();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(crypto.isCryptoReady()).toBe(false);
+      expect(account.isStopped()).toBe(true);
+      // The stop drops this tab's keys; the account's own stores stay for when it is back.
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+    });
+
+    it('two re-checks at once send one refresh', async () => {
+      const me = await signedInWithSettings();
+      meAnswer = { status: 401, json: true };
+      let open!: () => void;
+      refreshAnswer = { status: 200, then: { id: ME, who: me }, gate: new Promise<void>((r) => { open = r; }) };
+      const both = Promise.all([authStore.recheckAccount(), authStore.recheckAccount()]);
+      await vi.advanceTimersByTimeAsync(100);
+      open();
+      await both;
+      expect(refreshCalls()).toHaveLength(1);
+      expect(reload).not.toHaveBeenCalled();
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+    });
+  });
+
+  describe('at start', () => {
+    it('an access cookie the refresh brings back: signed in, nothing wiped', async () => {
+      const me = identity();
+      keep(me);
+      local.setItem('pingolin_note_owner', ME);
+      local.setItem('pingolin_note_settings', SETTINGS);
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 200, then: { id: ME, who: me } };
+      await runCheckAuth();
+      expect(authStore.isAuthenticated()).toBe(true);
+      expect(authStore.isOffline()).toBe(false);
+      expect(crypto.isCryptoReady()).toBe(true);
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+      expect(refreshCalls()).toHaveLength(1);
+      // No account is confirmed yet, so the refresh names none.
+      expect(new Headers(refreshCalls()[0][1].headers).get('X-Pingolin-Account')).toBeNull();
+    });
+
+    it('a session that has ended, its refresh refused too: wiped and signed out', async () => {
+      keep(identity());
+      local.setItem('pingolin_note_owner', ME);
+      local.setItem('pingolin_note_settings', SETTINGS);
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 401 };
+      await runCheckAuth();
+      expect(authStore.isAuthenticated()).toBe(false);
+      expect(local.getItem('pingolin_note_settings')).toBeNull();
+      expect(local.getItem('pingolin_note_owner')).toBeNull();
+    });
+
+    it('a refresh with no answer wipes nothing: the last confirmed session resumes', async () => {
+      const me = identity();
+      keep(me, ME);
+      local.setItem('pingolin_note_owner', ME);
+      local.setItem('pingolin_note_session', JSON.stringify({
+        id: ME, email: 'me@example.test', verifiedAt: Date.now(),
+        sharing_public_key: b64(me.box.publicKey), signing_public_key: b64(me.sign.publicKey),
+      }));
+      local.setItem('pingolin_note_settings', SETTINGS);
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = 'throw';
+      await runCheckAuth();
+      expect(authStore.isAuthenticated()).toBe(true);
+      expect(authStore.isOffline()).toBe(true);
+      expect(local.getItem('pingolin_note_settings')).toBe(SETTINGS);
+    });
+
+    it("a refresh that opens another account's session: the owner-mismatch wipe still runs", async () => {
+      keep(identity());
+      local.setItem('pingolin_note_owner', ME);
+      local.setItem('pingolin_note_settings', SETTINGS);
+      meAnswer = { status: 401, json: true };
+      refreshAnswer = { status: 200, then: { id: OTHER, who: identity() } };
+      await runCheckAuth();
+      expect(authStore.user()?.id).toBe(OTHER);
+      expect(local.getItem('pingolin_note_settings')).toBeNull();
+      expect(local.getItem('pingolin_note_owner')).toBe(OTHER);
+      expect(crypto.isCryptoReady()).toBe(false);
     });
   });
 });

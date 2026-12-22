@@ -18,6 +18,7 @@
 
 import { Component, For, Show, createEffect, createSignal } from 'solid-js';
 import { notebooksStore } from '../stores/notebooks';
+import { t } from '../lib/i18n';
 
 /**
  * "Notebook" picker for the composer and the open note.
@@ -60,7 +61,7 @@ const NotebookPicker: Component<Props> = (props) => {
 
   return (
     <div class="notebook-select-group">
-      <label class="notebook-select-label">Notebook</label>
+      <label class="notebook-select-label">{t('notebooks.pickerLabel')}</label>
       <Show
         when={notebooksStore.notebooks().length > 0}
         fallback={
@@ -71,14 +72,14 @@ const NotebookPicker: Component<Props> = (props) => {
                 class="btn btn-sm btn-secondary"
                 onClick={() => setCreating(true)}
               >
-                Create your first notebook
+                {t('notebooks.createFirst')}
               </button>
             }
           >
             <input
               class="notebook-select"
               type="text"
-              placeholder="Notebook name"
+              placeholder={t('notebooks.namePlaceholder')}
               autofocus
               value={name()}
               onInput={(e) => setName(e.currentTarget.value)}
@@ -105,7 +106,7 @@ const NotebookPicker: Component<Props> = (props) => {
           }}
           onChange={(e) => props.onChange(e.currentTarget.value || null)}
         >
-          <option value="">No notebook</option>
+          <option value="">{t('notebooks.none')}</option>
           <For each={notebooksStore.notebooks()}>
             {(nb) => <option value={nb.id}>{nb.name}</option>}
           </For>

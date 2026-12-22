@@ -17,6 +17,7 @@
  */
 
 import { Component, Show } from 'solid-js';
+import { t } from '../lib/i18n';
 
 interface Props {
   exporting: boolean;
@@ -62,35 +63,30 @@ const ExportDialog: Component<Props> = (props) => {
         }
       }}
     >
-      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Export my data">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label={t('backup.exportMyData')}>
         <div class="modal-header">
-          <h2>Export my data</h2>
-          <p>Your notes, notebooks, labels and reminders, in one file.</p>
+          <h2>{t('backup.exportMyData')}</h2>
+          <p>{t('backup.exportDescription')}</p>
         </div>
 
         <div class="modal-content">
           <label class="dialog-field">
-            <span>Encrypt with a passphrase (optional)</span>
+            <span>{t('backup.passphraseLabel')}</span>
             <input
               type="password"
               autocomplete="new-password"
               value={props.passphrase}
               onInput={(e) => props.onPassphrase(e.currentTarget.value)}
-              placeholder="Leave blank for a readable file"
+              placeholder={t('backup.passphrasePlaceholder')}
               disabled={props.exporting}
             />
           </label>
           <p class="dialog-hint">
             <Show
               when={encrypted()}
-              fallback={
-                <>
-                  Anyone who opens the file can read it, so keep it somewhere safe.
-                  Leave the passphrase blank only if another app needs to read the file.
-                </>
-              }
+              fallback={t('backup.readableFileHint')}
             >
-              Only this passphrase opens the file, and a lost one can't be recovered.
+              {t('backup.encryptedFileHint')}
             </Show>
           </p>
           <Show when={props.hasFiles}>
@@ -101,9 +97,9 @@ const ExportDialog: Component<Props> = (props) => {
                 onChange={(e) => props.onIncludeFiles(e.currentTarget.checked)}
                 disabled={props.exporting}
               />
-              <span>Include attachments</span>
+              <span>{t('backup.includeAttachments')}</span>
             </label>
-            <p class="dialog-hint">Your photos and files go in a .zip with your notes.</p>
+            <p class="dialog-hint">{t('backup.includeAttachmentsHint')}</p>
           </Show>
           <Show when={props.exporting && props.progress}>
             <p class="dialog-hint" role="status">{props.progress}</p>
@@ -115,14 +111,14 @@ const ExportDialog: Component<Props> = (props) => {
 
         <div class="modal-actions" style={{ gap: '8px' }}>
           <button class="btn btn-secondary" onClick={props.onCancel} disabled={props.exporting}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button class="btn btn-primary" onClick={props.onExport} disabled={props.exporting}>
             {props.exporting
-              ? 'Exporting…'
+              ? t('backup.exporting')
               : encrypted()
-                ? 'Export encrypted backup'
-                : 'Export my data'}
+                ? t('backup.exportEncrypted')
+                : t('backup.exportMyData')}
           </button>
         </div>
       </div>

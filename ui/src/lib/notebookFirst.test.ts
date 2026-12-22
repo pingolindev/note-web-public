@@ -20,9 +20,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  DID_NOT_GO_THROUGH, notebookBeforeItsNotes, removalDidNotGoThrough, sayStop, TRY_AGAIN_LATER, type NotebookFirstSteps,
+  didNotGoThrough, notebookBeforeItsNotes, removalDidNotGoThrough, sayStop, tryAgainLater, type NotebookFirstSteps,
 } from './notebookFirst';
-import { SIGNING_UNAVAILABLE_MESSAGE } from './crypto';
+import { signingUnavailableMessage } from './crypto';
 import { keyChangedMessage } from './recipientKeys';
 import type { NotebookItemState } from '../stores/notebooks';
 import type { NotebookShareOutcome } from './shareUtils';
@@ -124,7 +124,7 @@ describe('the notebook before its notes', () => {
      * again for ever.
      */
     it('stops for the share\'s own reason, whichever it was', async () => {
-      for (const why of ['upgrade', 'cannot-sign', 'key-changed'] as const) {
+      for (const why of ['upgrade', 'cannot-sign', 'key-changed', 'taken-down'] as const) {
         const { s, ran } = steps({ share: why });
         expect(await notebookBeforeItsNotes(s)).toEqual({ go: false, why });
         expect(ran).toEqual(['ask', 'end removal', 'share notebook']);
@@ -189,7 +189,7 @@ describe('the notebook before its notes', () => {
       expect(await notebookBeforeItsNotes(s)).toEqual(STOP);
       expect(ran).toEqual(['ask', 'end removal', 'share notebook', 'repair', 'resume removal']);
       // The words for a stop of that kind are the ones already used.
-      expect(sayStop('failed', 'ann@example.com')).toEqual({ upgrade: false, error: DID_NOT_GO_THROUGH });
+      expect(sayStop('failed', 'ann@example.com')).toEqual({ upgrade: false, error: didNotGoThrough() });
     });
 
     it('repaired and still not opening: it stops, and is not repaired again', async () => {
@@ -220,8 +220,8 @@ describe('the notebook before its notes', () => {
  */
 describe('saying why the notebook was not shared', () => {
   it('a request that did not get through: the words the invitation panel and Settings use', () => {
-    expect(sayStop('failed', 'ann@example.com')).toEqual({ upgrade: false, error: DID_NOT_GO_THROUGH });
-    expect(DID_NOT_GO_THROUGH).toBe("That didn't go through. Check your connection and try again.");
+    expect(sayStop('failed', 'ann@example.com')).toEqual({ upgrade: false, error: didNotGoThrough() });
+    expect(didNotGoThrough()).toBe("That didn't go through. Check your connection and try again.");
   });
 
   it('a free account: the upgrade prompt, and no words about a connection', () => {
@@ -229,7 +229,7 @@ describe('saying why the notebook was not shared', () => {
   });
 
   it('a browser that cannot sign: what a note\'s share says', () => {
-    expect(sayStop('cannot-sign', 'ann@example.com')).toEqual({ upgrade: false, error: SIGNING_UNAVAILABLE_MESSAGE });
+    expect(sayStop('cannot-sign', 'ann@example.com')).toEqual({ upgrade: false, error: signingUnavailableMessage(false) });
   });
 
   it('a key that changed: what a note\'s share says, naming the person', () => {
@@ -238,9 +238,15 @@ describe('saying why the notebook was not shared', () => {
     expect(said.upgrade === false && said.error).toContain('ann@example.com');
   });
 
+  it('a copyright takedown: the refusal\'s own words, about the notebook and not the person', () => {
+    const said = sayStop('taken-down', 'ann@example.com');
+    expect(said).toEqual({ upgrade: false, error: "This can't be shared because of a copyright notice." });
+    expect(said.upgrade === false && said.error).not.toContain('ann@example.com');
+  });
+
   it('none of them is the same as another', () => {
-    const all = (['failed', 'upgrade', 'cannot-sign', 'key-changed'] as const).map(w => JSON.stringify(sayStop(w, 'a@b.c')));
-    expect(new Set(all).size).toBe(4);
+    const all = (['failed', 'upgrade', 'cannot-sign', 'key-changed', 'taken-down'] as const).map(w => JSON.stringify(sayStop(w, 'a@b.c')));
+    expect(new Set(all).size).toBe(5);
   });
 });
 
@@ -252,18 +258,18 @@ describe('saying why the notebook was not shared', () => {
  */
 describe('a removal from a note that did not go through', () => {
   it('says why in the words for it', () => {
-    expect(removalDidNotGoThrough({})).toBe(DID_NOT_GO_THROUGH);
-    expect(removalDidNotGoThrough({ couldNotSign: false })).toBe(DID_NOT_GO_THROUGH);
-    expect(removalDidNotGoThrough({ couldNotSign: true })).toBe(TRY_AGAIN_LATER);
+    expect(removalDidNotGoThrough({})).toBe(didNotGoThrough());
+    expect(removalDidNotGoThrough({ couldNotSign: false })).toBe(didNotGoThrough());
+    expect(removalDidNotGoThrough({ couldNotSign: true })).toBe(tryAgainLater());
     // Not the connection either: the note does not open here, or it kept
     // changing elsewhere though tried again each time.
-    expect(removalDidNotGoThrough({ notOpenHere: true })).toBe(TRY_AGAIN_LATER);
-    expect(removalDidNotGoThrough({ changedElsewhere: true })).toBe(TRY_AGAIN_LATER);
-    expect(removalDidNotGoThrough({ notOpenHere: false, changedElsewhere: false })).toBe(DID_NOT_GO_THROUGH);
+    expect(removalDidNotGoThrough({ notOpenHere: true })).toBe(tryAgainLater());
+    expect(removalDidNotGoThrough({ changedElsewhere: true })).toBe(tryAgainLater());
+    expect(removalDidNotGoThrough({ notOpenHere: false, changedElsewhere: false })).toBe(didNotGoThrough());
     // The server answered and refused (a 429, a 5xx, a 403): not the connection.
-    expect(removalDidNotGoThrough({ refused: true })).toBe(TRY_AGAIN_LATER);
-    expect(removalDidNotGoThrough({ refused: false })).toBe(DID_NOT_GO_THROUGH);
-    expect(TRY_AGAIN_LATER).toBe("That didn't go through. Try again later, or contact support if it keeps happening.");
+    expect(removalDidNotGoThrough({ refused: true })).toBe(tryAgainLater());
+    expect(removalDidNotGoThrough({ refused: false })).toBe(didNotGoThrough());
+    expect(tryAgainLater()).toBe("That didn't go through. Try again later, or contact support if it keeps happening.");
   });
 
   it('is what the Share panel says (the repository has no DOM tests: read from its source)', () => {
@@ -271,6 +277,6 @@ describe('a removal from a note that did not go through', () => {
     const removal = panel.slice(panel.indexOf('const handleRemoveShare = async'), panel.indexOf('  return (\n'));
     expect(removal).toContain('const r = await rotateContentKey(props.noteId, [share.id]);');
     expect(removal).toContain('setErrorMsg(removalDidNotGoThrough(r));');
-    expect(removal).not.toContain('setErrorMsg(DID_NOT_GO_THROUGH)');
+    expect(removal).not.toContain('setErrorMsg(didNotGoThrough())');
   });
 });

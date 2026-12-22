@@ -41,6 +41,7 @@ import { blobKeysFor, openAttachmentMeta, type OpenedMeta } from './attachmentTr
 import { fetchAttachmentCiphertext } from './attachmentUpload';
 import type { BackupFile } from './backupFormat';
 import { crc32Of, readZip } from './backupZip';
+import { localeTag, t } from './i18n';
 
 /** The backup's JSON, in the zip. */
 export const BACKUP_JSON = 'backup.json';
@@ -71,11 +72,26 @@ interface ToCarry {
   size: number;
 }
 
-/** A size the way a person reads it: 12 KB, 340 MB, 1.2 GB. */
+/** A size in the unit a person reads it in: 12 KB, 340 MB, 1.2 GB (one decimal for GB only). */
+function sizeIn(bytes: number): { value: number; digits: 0 | 1; unit: 'GB' | 'MB' | 'KB' } {
+  if (bytes >= 1024 ** 3) return { value: bytes / 1024 ** 3, digits: 1, unit: 'GB' };
+  if (bytes >= 1024 ** 2) return { value: Math.round(bytes / 1024 ** 2), digits: 0, unit: 'MB' };
+  return { value: Math.max(1, Math.round(bytes / 1024)), digits: 0, unit: 'KB' };
+}
+
+/** A size the way a person reads it, in the language shown: 12 KB, 340 MB, 1.2 GB, "1,2 Go". */
 export function sizeText(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const { value, digits, unit } = sizeIn(bytes);
+  const n = new Intl.NumberFormat(localeTag(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(value);
+  if (unit === 'GB') return t('backup.sizeGb', { n });
+  if (unit === 'MB') return t('backup.sizeMb', { n });
+  return t('backup.sizeKb', { n });
+}
+
+/** The same in English, for the reasons a backup file carries (lib/backupExport.ts): they are the file's, not the page's. */
+export function sizeTextInFile(bytes: number): string {
+  const { value, digits, unit } = sizeIn(bytes);
+  return `${value.toFixed(digits)} ${unit}`;
 }
 
 /** A name a zip path can hold: no folders, no leading dots, not too long. */

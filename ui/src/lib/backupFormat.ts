@@ -44,6 +44,9 @@
  *     share grants other users hold.
  */
 
+import { t } from './i18n';
+import { isEditorMode } from './editorModeOverrides';
+
 export const BACKUP_FORMAT = 'pingolin-note-backup';
 /** Bump only for a breaking change; readers must reject a version they predate. */
 export const BACKUP_FORMAT_VERSION = 2;
@@ -71,6 +74,9 @@ export interface BackupNote {
   isArchived: boolean;
   labels: string[];
   checklistItems?: BackupChecklistItem[];
+  /** A board's own state (note type "board"), as the note keeps it: base64 of
+   *  its Yjs document (lib/board/model). `body` is the board as text. */
+  boardState?: string;
   sortOrder: number;
   editMode: 'rich' | 'markdown';
   notebookId: string | null;
@@ -164,6 +170,9 @@ export interface NoteBackup {
   /** noteId → pinned editor mode. Lives in metadata, not in note bodies, so it
    *  is not covered by the notes array. */
   editorModes: Record<string, string>;
+  /** The account's default editor mode (`defaultEditorMode` of the metadata
+   *  blob, lib/defaultEditorMode), when it has one. Absent in older files. */
+  defaultEditorMode?: string;
   /** notebookId → recipients, minus their cached keys. */
   notebookShares: Record<string, BackupShareRecipient[]>;
   notes: BackupNote[];
@@ -181,21 +190,21 @@ export interface NoteBackup {
  */
 export function validateBackup(parsed: unknown): { ok: true; backup: NoteBackup } | { ok: false; error: string } {
   if (typeof parsed !== 'object' || parsed === null) {
-    return { ok: false, error: "That file isn't a Pingolin backup." };
+    return { ok: false, error: t('backup.notABackup') };
   }
   const b = parsed as Record<string, unknown>;
   if (b.format !== BACKUP_FORMAT) {
-    return { ok: false, error: 'That file is not a Pingolin Note backup. Use Import for notes from other apps.' };
+    return { ok: false, error: t('backup.notANoteBackup') };
   }
   const version = typeof b.formatVersion === 'number' ? b.formatVersion : 0;
   if (version > BACKUP_FORMAT_VERSION) {
     return {
       ok: false,
-      error: 'That backup was made by a newer version of Pingolin. Update the app, then restore it.',
+      error: t('backup.newerBackup'),
     };
   }
   if (!Array.isArray(b.notes)) {
-    return { ok: false, error: 'That backup is missing its notes.' };
+    return { ok: false, error: t('backup.missingNotes') };
   }
   return {
     ok: true,
@@ -215,6 +224,7 @@ export function validateBackup(parsed: unknown): { ok: true; backup: NoteBackup 
       notebooks: Array.isArray(b.notebooks) ? b.notebooks as BackupNotebook[] : [],
       labelColors: (b.labelColors as Record<string, string>) ?? {},
       editorModes: (b.editorModes as Record<string, string>) ?? {},
+      ...(isEditorMode(b.defaultEditorMode) ? { defaultEditorMode: b.defaultEditorMode } : {}),
       notebookShares: (b.notebookShares as Record<string, BackupShareRecipient[]>) ?? {},
       notes: b.notes as BackupNote[],
       reminders: Array.isArray(b.reminders) ? b.reminders as BackupReminder[] : [],

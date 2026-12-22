@@ -179,8 +179,11 @@ describe('a restore reads the files back', () => {
     const locked = await readBackupFile(zip);
     expect(locked.ok).toBe(false);
     if (!locked.ok) expect(locked.needsPassphrase).toBe(true);
+    // The import page asks "try again" only for a passphrase that did not open it.
+    if (!locked.ok) expect(locked.wrongPassphrase).toBeUndefined();
     const wrong = await readBackupFile(zip, 'wrong');
     expect(wrong.ok).toBe(false);
+    if (!wrong.ok) expect([wrong.needsPassphrase, wrong.wrongPassphrase]).toEqual([true, true]);
     const read = await readBackupFile(zip, 'correct horse battery');
     expect(read.ok).toBe(true);
     if (!read.ok) return;

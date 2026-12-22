@@ -47,7 +47,7 @@ import {
 } from '../lib/notebookRepair';
 import { parseRemembered, rememberedAcceptances, staleAcceptances, withAccepted, withoutAccepted } from '../lib/notebookInvites';
 import {
-  sanitizeOverrides, withMode, gcOverrides, clearOverrides,
+  sanitizeOverrides, withMode, gcOverrides, clearOverrides, isEditorMode,
   type EditorMode, type ModeOverrides,
 } from '../lib/editorModeOverrides';
 import { getTabAccount, isAccountStop, onTabAccountChange, scopedGetItem, scopedRemoveItem, scopedSetItem, tryCanonicalAccountId } from '../lib/account';
@@ -425,8 +425,9 @@ let baseKnown = false;
 /** Has this session finished a pull? Set by the sync (markPulled). */
 let pulledThisSession = false;
 /** Has this session finished a full pull, every row of the account's to its
- *  last page, the trash included? Set by the sync (markFullyPulled). */
-let fullyPulledThisSession = false;
+ *  last page, the trash included? Set by the sync (markFullyPulled). A signal:
+ *  the Trash waits on it (notesStore.trashComplete). */
+const [fullyPulledThisSession, setFullyPulledThisSession] = createSignal(false);
 /** A write held back for that pull. */
 let writeWaitsForPull = false;
 /**
@@ -603,6 +604,27 @@ const [acceptedNotebooks, setAcceptedNotebooks] = createSignal<string[]>(
 );
 
 /**
+ * The account's default editor mode (`defaultEditorMode` in this blob), or null
+ * while the account has none. Stored in `extras`, like any field this store
+ * does not merge itself: every path that keeps the extras keeps it, and a
+ * conflict merges it as one value (lib/metadataMerge). The signal follows
+ * `extras` wherever a blob is taken in (accountModeFromExtras).
+ */
+function accountModeIn(meta: unknown): EditorMode | null {
+  const v = (meta as { defaultEditorMode?: unknown } | null | undefined)?.defaultEditorMode;
+  return isEditorMode(v) ? v : null;
+}
+const [accountEditorMode, setAccountEditorModeSignal] = createSignal<EditorMode | null>(accountModeIn(loadCache()));
+/** Told the account's default each time a blob is taken in; `fromServer` when
+ *  it is the server's list, read this session (stores/defaultEditorMode). */
+let accountModeListener: ((mode: EditorMode | null, fromServer: boolean) => void) | null = null;
+function accountModeFromExtras(fromServer: boolean): void {
+  const mode = accountModeIn(extras);
+  setAccountEditorModeSignal(mode);
+  accountModeListener?.(mode, fromServer);
+}
+
+/**
  * The acceptances this device remembers, beside the shared list above and
  * never written into it (lib/notebookInvites, "the acceptance this device
  * remembers"): a notebook seen accepted here keeps its notes on screen when
@@ -665,7 +687,7 @@ onTabAccountChange((id) => {
   serverListSealed = null;
   notebookItemOwners.clear();
   pulledThisSession = false;
-  fullyPulledThisSession = false;
+  setFullyPulledThisSession(false);
   writeWaitsForPull = false;
   wakePullWaiters();
   loadBase();
@@ -686,6 +708,7 @@ onTabAccountChange((id) => {
   setSeenAccepted(loadSeenAccepted());
   seenAcceptedStored = true;
   sawAccepted(cache.acceptedNotebooks ?? []);
+  accountModeFromExtras(false);
 });
 /**
  * Keys this client owns in the metadata blob. Anything else that arrives is
@@ -903,6 +926,7 @@ function applyBlob(meta: UserMetadata) {
   setAcceptedNotebooks(Array.isArray(meta.acceptedNotebooks) ? meta.acceptedNotebooks : []);
   sawAccepted(acceptedNotebooks());
   extras = extrasFrom(meta, KNOWN_METADATA_KEYS);
+  accountModeFromExtras(false);
 }
 
 type WriteOutcome = 'ok' | 'conflict' | 'exists' | 'gone' | 'unanswered' | 'failed';
@@ -1337,6 +1361,23 @@ export const notebooksStore = {
     persistToServer();
   },
 
+  /** The account's default editor mode, or null while it has none. */
+  accountEditorMode,
+
+  /** Set the account's default editor mode: every device that follows the
+   *  account's default takes it at its next sync. Saves only on a change. */
+  setAccountEditorMode(mode: EditorMode) {
+    if (accountModeIn(extras) === mode) return;
+    extras = { ...extras, defaultEditorMode: mode };
+    setAccountEditorModeSignal(mode);
+    persistToServer();
+  },
+
+  /** Hear the account's default each time a blob is taken in (one listener). */
+  onAccountEditorMode(listener: ((mode: EditorMode | null, fromServer: boolean) => void) | null) {
+    accountModeListener = listener;
+  },
+
   /** Load metadata from synced notes (called after sync) */
   /**
    * The notebook list as the newest list row among `rows` says it, opened and
@@ -1488,6 +1529,8 @@ export const notebooksStore = {
       // built from the signals; on its way, it conflicts with this row and is
       // merged again. Else one is asked for (theirs may have failed).
       if (writeOwed && writesPending === 0) void persistToServer();
+      // The server's list has been read: the account's default as it says it.
+      accountModeFromExtras(true);
     } catch (e) {
       console.warn('Failed to decrypt metadata note:', e);
     }
@@ -1508,7 +1551,7 @@ export const notebooksStore = {
     notebooksRemovedHere.clear();
     baseKnown = false;
     pulledThisSession = false;
-    fullyPulledThisSession = false;
+    setFullyPulledThisSession(false);
     writeWaitsForPull = false;
     sessionStartBlob = null;
     unsent = null;
@@ -1519,6 +1562,7 @@ export const notebooksStore = {
     setNotebookShares({});
     setEditorModes({});
     extras = {};
+    accountModeFromExtras(false);
     metadataItemId = null;
     metadataVersion = 0;
     lastServerMeta = null;
@@ -1668,13 +1712,13 @@ export const notebooksStore = {
    *  page failed: the notes in memory are then every note of the account's
    *  that opens here, the trash included (see notesStore.notebookNoteIds). */
   markFullyPulled() {
-    fullyPulledThisSession = true;
+    setFullyPulledThisSession(true);
     wakePullWaiters();
   },
 
   /** Has this session finished a pull (with `full`, a full one)? */
   hasPulled(full = false): boolean {
-    return full ? fullyPulledThisSession : pulledThisSession;
+    return full ? fullyPulledThisSession() : pulledThisSession;
   },
 
   /** Resolves at this session's next finished pull or reset, whichever is

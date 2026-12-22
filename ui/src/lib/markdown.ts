@@ -19,6 +19,7 @@
 import { INLINE_IMAGE_LINE } from './inlineImages';
 import { createSignal } from 'solid-js';
 import { pairDelimiterRuns } from './delimiterPairs';
+import { autolinkSpans, bareUrlSpans, linkHref } from './noteLinks';
 
 /**
  * KaTeX is loaded on first sight of math, never at boot.
@@ -490,10 +491,10 @@ function renderMathInline(latex: string): string {
 
 /** Apply inline formatting: bold, italic, strikethrough, code, links.
  *  The outer renderer HTML-escapes `&`, `<`, `>` before this runs, so
- *  text content injected via $1 is safe. Attribute-injection via
- *  link URLs is NOT: `"` isn't escaped upstream, and `javascript:`
- *  / `data:` / `vbscript:` schemes are live XSS vectors. sanitizeHref
- *  below handles both. */
+ *  text content injected via $1 is safe. A link's address is not: `"`
+ *  isn't escaped upstream, and the note is its author's, so `javascript:`
+ *  and every other scheme a note may not open are refused by
+ *  lib/noteLinks' linkHref, and what it returns is attribute-escaped. */
 function inlineFormat(text: string): string {
   // Precedence must match the editor's preview decorator
   // (applyInlineDecorations): math, then inline code, then links, and only
@@ -518,9 +519,18 @@ function inlineFormat(text: string): string {
     // fetched (that would tell its host who reads the note). Before the link
     // rule, which would otherwise make it "!" and a link.
     .replace(/!\[([^\]\n]*)\]\(([^)\s]*)\)/g, (_m, alt: string) => put(alt))
+    // Only an address a note may open (lib/noteLinks: http, https, mailto)
+    // makes a link. Any other target leaves the label as text, as the editor
+    // draws it: a `javascript:` link is no link at all, not a dead one.
     .replace(/\[(.+?)\]\((.+?)\)/g,
-      (_m, label: string, url: string) =>
-        put(`<a href="${sanitizeHref(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`))
+      (_m, label: string, url: string) => {
+        const href = linkHref(noteText(url));
+        return put(href ? anchor(href, label) : label);
+      });
+  // Autolinks and bare addresses, after the links so neither is found inside
+  // one: the cards, the note window's tables and its text find the same links.
+  out = linkAddresses(out, put);
+  out = out
     // `__x__` is strong, not underline (CommonMark/Obsidian/Markwon all
     // agree); word-boundary guards keep `some_method_name` an identifier.
     // The underscore family stays regex on both sides; only the
@@ -568,9 +578,16 @@ function inlineFormat(text: string): string {
     closeAll();
     return html;
   })();
-  // Restore stashed spans (a stashed body never contains \x00 itself).
-  out = out.replace(/\x00(\d+)\x00/g, (_m, i: string) => stash[Number(i)]);
-  return out;
+  // Restore stashed spans. A link's label can hold an earlier one (a code
+  // span in `[label](address)`), so a restored span is restored in turn, but
+  // only with spans stashed before it: a note's own text can hold the same
+  // \x00n\x00 shape, and must neither loop this nor reach past the stash.
+  const restore = (html: string, below: number): string =>
+    html.replace(/\x00(\d+)\x00/g, (m, i: string) => {
+      const k = Number(i);
+      return k < below ? restore(stash[k], k) : m;
+    });
+  return restore(out, stash.length);
 }
 
 /**
@@ -666,34 +683,75 @@ function escapeHtmlAttr(s: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** Strip dangerous URL schemes + escape characters that could break
- * out of the href attribute.
- *
- * Attack surface: the markdown of a note is attacker-controlled once
- * decrypted (a note shared with you is written by someone else), and
- * this renderer turns it into HTML that's assigned via `innerHTML`.
- * Without this guard a note containing
- * `[x](javascript:alert(document.cookie))` would let the note's author
- * run arbitrary JS in a recipient's browser. */
-function sanitizeHref(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  // Lowercase prefix check: tolerate whitespace between `:` and
-  // letters (browsers accept `java\nscript:` too) by stripping all
-  // ASCII control chars before comparison.
-  const stripped = trimmed
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .toLowerCase();
-  const dangerous = ['javascript:', 'data:', 'vbscript:', 'file:'];
-  for (const scheme of dangerous) {
-    if (stripped.startsWith(scheme)) return '#';
+/** A link that opens outside the note: a new tab, cut off from this page. */
+function anchor(href: string, html: string): string {
+  return `<a href="${escapeHtmlAttr(href)}" target="_blank" rel="noopener noreferrer">${html}</a>`;
+}
+
+/**
+ * Text of inlineFormat's as the note has it: the outer escape undone in one
+ * pass (`&amp;lt;` is the four characters `&lt;`, not `<`), and each
+ * backslash-escaped character (protectEscapes) back to itself.
+ */
+function noteText(s: string): string {
+  return s
+    .replace(/&(amp|lt|gt);/g, (_m, e: string) => (e === 'amp' ? '&' : e === 'lt' ? '<' : '>'))
+    .replace(/[\uE100-\uE17F]/g, (m) => String.fromCharCode(m.charCodeAt(0) - ESC_BASE));
+}
+
+/**
+ * inlineFormat's text read for addresses: `&amp;`, `&lt;` and `&gt;` as the
+ * one character each stands for, and a stashed span (`\x00n\x00`: code,
+ * math, a link) or a backslash-escaped character as one \x00, which no
+ * address runs through. `at[i]` is where character i of `raw` starts in
+ * `text`, and `at[raw.length]` is the end.
+ */
+function addressView(text: string): { raw: string; at: number[] } {
+  let raw = '';
+  const at: number[] = [];
+  let i = 0;
+  while (i < text.length) {
+    at.push(i);
+    const ch = text[i];
+    if (ch === '\x00') {
+      const close = text.indexOf('\x00', i + 1);
+      raw += '\x00';
+      i = close < 0 ? text.length : close + 1;
+      continue;
+    }
+    const entity = ch === '&' ? /^&(amp|lt|gt);/.exec(text.slice(i, i + 5)) : null;
+    if (entity) {
+      raw += entity[1] === 'amp' ? '&' : entity[1] === 'lt' ? '<' : '>';
+      i += entity[0].length;
+      continue;
+    }
+    const code = text.charCodeAt(i);
+    raw += code >= ESC_BASE && code <= ESC_BASE + 0x7f ? '\x00' : ch;
+    i += 1;
   }
-  // HTML-attribute-escape the chars that could break out of href="…".
-  // `&` and `<` were already handled upstream but we re-apply defensively
-  // so the function is safe to call in isolation.
-  return trimmed
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  at.push(text.length);
+  return { raw, at };
+}
+
+/**
+ * The autolinks (`<https://…>`, shown without their brackets) and the bare
+ * web addresses in inlineFormat's text, as links, by the editor's own rule
+ * (lib/noteLinks): one that does not open stays as it was.
+ */
+function linkAddresses(text: string, put: (html: string) => string): string {
+  const { raw, at } = addressView(text);
+  const auto = autolinkSpans(raw);
+  let rest = raw;
+  for (const a of auto) rest = rest.slice(0, a.from) + '\x00'.repeat(a.to - a.from) + rest.slice(a.to);
+  const found = [
+    ...auto.map((a) => ({ from: a.from, to: a.to, shownFrom: a.from + 1, shownTo: a.to - 1, href: a.href })),
+    ...bareUrlSpans(rest).map((u) => ({ from: u.from, to: u.to, shownFrom: u.from, shownTo: u.to, href: u.href })),
+  ].sort((x, y) => x.from - y.from);
+  let html = '';
+  let last = 0;
+  for (const f of found) {
+    html += text.slice(at[last], at[f.from]) + put(anchor(f.href, text.slice(at[f.shownFrom], at[f.shownTo])));
+    last = f.to;
+  }
+  return html + text.slice(at[last]);
 }

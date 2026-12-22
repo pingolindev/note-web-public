@@ -31,13 +31,15 @@
  */
 import { askShell, shellHook } from './shellChannel';
 import { doneWithShared, isSharedBatch, readShared, shellSharesIn } from './shellShared';
+import { t } from './i18n';
 
 type ScanWindow = Window & { __pingolinScan?: unknown };
 
 /** How long the page waits for a scan: a long document, page by page. */
 export const SCAN_WAIT_MS = 30 * 60 * 1000;
 
-export const SCAN_FAILED = "Couldn't scan the document.";
+/** What the note says when a scan did not come back. */
+export const scanFailedText = (): string => t('scan.failed');
 
 export function canScan(): boolean {
   return typeof window !== 'undefined' && (window as ScanWindow).__pingolinScan === 1 && shellSharesIn();

@@ -142,3 +142,20 @@ describe('mergeMetadata', () => {
     expect(out.acceptedNotebooks).toEqual([]);
   });
 });
+
+describe("the account's default editor mode (defaultEditorMode)", () => {
+  const base = { notebooks: [], defaultEditorMode: 'preview' };
+  it('a change made here stands when the server kept the old one', () => {
+    const out = mergeMetadata(base, { ...base, defaultEditorMode: 'hybrid' }, base);
+    expect(out.defaultEditorMode).toBe('hybrid');
+  });
+  it("the server's wins when both changed it", () => {
+    const out = mergeMetadata(base, { ...base, defaultEditorMode: 'hybrid' }, { ...base, defaultEditorMode: 'markdown' });
+    expect(out.defaultEditorMode).toBe('markdown');
+  });
+  it('a first value set on two devices at once: the server\'s', () => {
+    const none = { notebooks: [] };
+    const out = mergeMetadata(none, { ...none, defaultEditorMode: 'hybrid' }, { ...none, defaultEditorMode: 'markdown' });
+    expect(out.defaultEditorMode).toBe('markdown');
+  });
+});

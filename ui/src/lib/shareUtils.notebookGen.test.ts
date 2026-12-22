@@ -47,6 +47,9 @@ const allowSealToRecipient = vi.fn();
 const ensureSigningKey = vi.fn();
 const signNoteShareWrap = vi.fn();
 vi.mock('./crypto', () => ({
+  // The writers' rule: nothing is kept here, so nobody is held to seals or to pairs.
+  contactHeldToSeals: () => false,
+  ownHeldToPairs: () => false,
   unwrapContentKeyWithVault: vi.fn(),
   decryptWithContentKey: vi.fn(),
   generateContentKey: vi.fn(),

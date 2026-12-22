@@ -20,6 +20,7 @@ import { Component, createSignal, onMount, onCleanup, Show } from 'solid-js';
 import { useNavigate, useParams } from '@solidjs/router';
 import { notesStore, NoteItem } from '../stores/notes';
 import { confirmAction } from '../components/ConfirmDialog';
+import { t } from '../lib/i18n';
 
 /**
  * Note editor: full-screen editing experience.
@@ -80,9 +81,9 @@ const EditorView: Component = () => {
   const handleDelete = async () => {
     const n = note();
     if (n && await confirmAction({
-      message: 'Move to trash?',
-      detail: 'You can restore this note from Trash.',
-      confirmLabel: 'Move to Trash',
+      message: t('editor.trashQuestion'),
+      detail: t('editor.trashDetail'),
+      confirmLabel: t('common.moveToTrash'),
       destructive: true,
     })) {
       await notesStore.deleteNote(n.id);
@@ -112,16 +113,16 @@ const EditorView: Component = () => {
         <button class="btn-icon" onClick={() => navigate('/')}>←</button>
         <div class="editor-actions">
           <Show when={saving()}>
-            <span class="save-indicator">Saving...</span>
+            <span class="save-indicator">{t('editor.saving')}</span>
           </Show>
           <Show when={dirty() && !saving()}>
-            <span class="save-indicator unsaved">Unsaved</span>
+            <span class="save-indicator unsaved">{t('editor.unsaved')}</span>
           </Show>
-          <button class="btn-icon" onClick={handlePin} title={note()?.isPinned ? 'Unpin' : 'Pin'}>
+          <button class="btn-icon" onClick={handlePin} title={note()?.isPinned ? t('editor.unpin') : t('editor.pin')}>
             {note()?.isPinned ? '📌' : '📍'}
           </button>
-          <button class="btn-icon" onClick={handleArchive} title="Archive">🗃</button>
-          <button class="btn-icon" onClick={handleDelete} title="Delete">🗑</button>
+          <button class="btn-icon" onClick={handleArchive} title={t('common.archive')}>🗃</button>
+          <button class="btn-icon" onClick={handleDelete} title={t('common.delete')}>🗑</button>
         </div>
       </header>
 
@@ -129,13 +130,13 @@ const EditorView: Component = () => {
         <input
           class="editor-title"
           type="text"
-          placeholder="Title"
+          placeholder={t('editor.titlePlaceholder')}
           value={title()}
           onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }}
         />
         <textarea
           class="editor-body"
-          placeholder="Start writing..."
+          placeholder={t('editor.startWriting')}
           value={body()}
           onInput={(e) => { setBody(e.currentTarget.value); scheduleSave(); }}
         />

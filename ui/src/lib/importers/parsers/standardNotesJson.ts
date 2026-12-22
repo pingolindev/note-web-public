@@ -17,6 +17,7 @@
  */
 
 import type { ImportProgress, ImportedNote } from '../types';
+import { t } from '../../i18n';
 
 /**
  * Parses Standard Notes' decrypted JSON backup. The export looks like
@@ -34,11 +35,11 @@ export async function* parseStandardNotesJson(file: Blob): AsyncGenerator<Import
   try {
     parsed = JSON.parse(await file.text());
   } catch {
-    yield { kind: 'error', message: "Couldn't read that file. Pick the backup file Standard Notes exported." };
+    yield { kind: 'error', message: t('importer.standardNotesUnreadable') };
     return;
   }
   if (!parsed || !Array.isArray(parsed.items)) {
-    yield { kind: 'error', message: "That file isn't a Standard Notes backup." };
+    yield { kind: 'error', message: t('importer.notStandardNotesBackup') };
     return;
   }
 

@@ -20,6 +20,7 @@ import { Component, For, Show, createEffect, createMemo, on } from 'solid-js';
 import type { AttachmentStore, ShownAttachment } from '../lib/attachmentStore';
 import { notHereText } from '../lib/attachmentMedia';
 import { isAudio } from '../lib/voiceRecording';
+import { t } from '../lib/i18n';
 
 /** Cards whose Play was pressed before the file was here: played when it arrives. */
 const playWhenHeld = new Set<string>();
@@ -39,7 +40,7 @@ export const AudioPlayer: Component<{ store: AttachmentStore; att: ShownAttachme
   }));
   const state = () => props.store.unavailable()[props.att.card]
     ? notHereText(navigator.onLine)
-    : props.store.isLoading(props.att.card) ? 'Loading...' : '';
+    : props.store.isLoading(props.att.card) ? t('common.loading') : '';
 
   return (
     <div class="audio-player">
@@ -49,7 +50,7 @@ export const AudioPlayer: Component<{ store: AttachmentStore; att: ShownAttachme
           <button
             class="audio-play"
             onClick={() => { playWhenHeld.add(props.att.card); void props.store.load(props.att); }}
-            aria-label={`Play ${props.att.filename}`}
+            aria-label={t('audio.play', { name: props.att.filename })}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" /></svg>
             <span class="audio-name">{props.att.filename}</span>

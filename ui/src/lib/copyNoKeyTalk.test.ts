@@ -29,16 +29,17 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('./apiClient', () => ({ apiRequest: vi.fn() }));
 
 import {
-  keysUnavailableCopy, lockedNotesHeadline, LOCKED_NOTES_HOW_TO, type KeysUnavailableReason,
+  keysUnavailableCopy, lockedNotesHeadline, lockedNotesHowTo, type KeysUnavailableReason,
 } from './lockedCopy';
 import { keyChangedMessage } from './recipientKeys';
 import { plainAdvice, plainReason } from './blockedShareSummary';
 import { inviteGrantText, type NotebookInvite } from './notebookInvites';
 import {
-  UNCONFIRMED_ATTACHMENT_TITLE, UNCONFIRMED_ATTACHMENT_BODY, KEEP_ATTACHMENT_LABEL,
-  DELETE_UNCONFIRMED_LABEL, KEEP_ATTACHMENT_FAILED,
+  unconfirmedAttachmentTitle, unconfirmedAttachmentBody, keepAttachmentLabel,
+  deleteUnconfirmedLabel, keepAttachmentFailed,
 } from './attachmentTrust';
 import type { WrapTrust } from '../stores/sharesInbox';
+import en from './i18n/locales/en.json';
 
 const BANNED = /\b(keys?|wrap\w*|unwrap\w*|pinned|fingerprints?|safety numbers?|rotat\w*|re-?key\w*|signatures?|signing|sealed)\b/i;
 const ALLOWED = /\b(recovery key|passkeys?)\b/gi;
@@ -60,8 +61,8 @@ describe('what Note says uses plain words', () => {
     expectPlain(lockedNotesHeadline(1));
     expectPlain(lockedNotesHeadline(3));
     // The one allowed noun is what makes this sentence useful.
-    expect(LOCKED_NOTES_HOW_TO).toMatch(/recovery key/);
-    expectPlain(LOCKED_NOTES_HOW_TO);
+    expect(lockedNotesHowTo()).toMatch(/recovery key/);
+    expectPlain(lockedNotesHowTo());
   });
 
   it('confirming someone who may have reset their password', () => {
@@ -77,8 +78,8 @@ describe('what Note says uses plain words', () => {
 
   it('a file that could not be confirmed', () => {
     for (const text of [
-      UNCONFIRMED_ATTACHMENT_TITLE, UNCONFIRMED_ATTACHMENT_BODY, KEEP_ATTACHMENT_LABEL,
-      DELETE_UNCONFIRMED_LABEL, KEEP_ATTACHMENT_FAILED,
+      unconfirmedAttachmentTitle(), unconfirmedAttachmentBody(), keepAttachmentLabel(),
+      deleteUnconfirmedLabel(), keepAttachmentFailed(),
     ]) expectPlain(text);
   });
 
@@ -110,10 +111,11 @@ describe('what Note says uses plain words', () => {
     });
 
     it('says what to do, not which key is missing', () => {
-      expectPlain(crypto.SIGNING_KEY_MISMATCH_MESSAGE);
-      expectPlain(crypto.SIGNING_UNAVAILABLE_MESSAGE);
-      expectPlain(crypto.SIGNING_KEY_MISMATCH_MESSAGE_APP);
-      expectPlain(crypto.SIGNING_UNAVAILABLE_MESSAGE_APP);
+      // In a browser, and in the apps.
+      expectPlain(crypto.signingKeyMismatchMessage(false));
+      expectPlain(crypto.signingUnavailableMessage(false));
+      expectPlain(crypto.signingKeyMismatchMessage(true));
+      expectPlain(crypto.signingUnavailableMessage(true));
     });
 
     it('in the apps, sends nobody to a browser or the account portal', () => {
@@ -121,30 +123,46 @@ describe('what Note says uses plain words', () => {
         expect(words).not.toMatch(/browser|account portal/i);
         expect(words).toContain('Sign out of Note on this device and sign in again');
       }
-      expect(crypto.signingKeyMismatchMessage(false)).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE);
-      expect(crypto.signingUnavailableMessage(false)).toBe(crypto.SIGNING_UNAVAILABLE_MESSAGE);
+      // In a browser, the browser's words.
+      expect(crypto.signingKeyMismatchMessage(false)).toBe(
+        "This browser isn't set up to share for your account. Sign in again at the account portal, then share again.");
+      expect(crypto.signingUnavailableMessage(false)).toBe(
+        "This browser can't share for your account right now. Sign in again at the account portal, then share again.");
     });
 
     it("tells the apps from a browser by the shells' own markers", () => {
       const nav = globalThis.navigator;
       const win = (globalThis as { window?: unknown }).window;
       // A plain browser (here: no window, Node's own user agent).
-      expect(crypto.signingKeyMismatchMessage()).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE);
+      expect(crypto.signingKeyMismatchMessage()).toBe(crypto.signingKeyMismatchMessage(false));
       try {
         // The Android shell: its user agent token (WebAppActivity.kt SHELL_UA_TOKEN).
         vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 16) PingolinNativeShell' });
-        expect(crypto.signingKeyMismatchMessage()).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE_APP);
-        expect(crypto.signingUnavailableMessage()).toBe(crypto.SIGNING_UNAVAILABLE_MESSAGE_APP);
+        expect(crypto.signingKeyMismatchMessage()).toBe(crypto.signingKeyMismatchMessage(true));
+        expect(crypto.signingUnavailableMessage()).toBe(crypto.signingUnavailableMessage(true));
         // The iOS shell: the marker its WebShellView writes before any page script.
         vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_1 like Mac OS X)' });
         vi.stubGlobal('window', { __pingolinNativeShell: {} });
-        expect(crypto.signingKeyMismatchMessage()).toBe(crypto.SIGNING_KEY_MISMATCH_MESSAGE_APP);
+        expect(crypto.signingKeyMismatchMessage()).toBe(crypto.signingKeyMismatchMessage(true));
       } finally {
         // Only these two: the storage stubs above are this block's.
         vi.stubGlobal('navigator', nav);
         vi.stubGlobal('window', win);
       }
     });
+  });
+
+  // The words of the Share panel, the invitations, the shared inbox and its
+  // security codes, wherever they are shown: all of them are in en.json.
+  it('every line of sharing, the shared inbox and its security codes', () => {
+    type Words = { [key: string]: string | Words };
+    const lines = (node: string | Words): string[] =>
+      typeof node === 'string' ? [node] : Object.values(node).flatMap(lines);
+    const words = en as unknown as Record<string, Words>;
+    for (const ns of ['share', 'sharedNotebooks', 'inbox', 'keyChange', 'invites', 'report', 'blockedShares']) {
+      expect(Object.keys(words[ns] ?? {}).length, ns).toBeGreaterThan(0);
+      for (const text of lines(words[ns])) expectPlain(text);
+    }
   });
 
   it('the checker itself catches technical terms (positive control)', () => {

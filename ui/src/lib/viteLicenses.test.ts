@@ -21,11 +21,11 @@
  * module is in, what the page names for the real packages the editor ships,
  * and the cases that must fail the build instead of writing a short page.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { commonjsNotice, componentsOf, packageDirOf, renderPage, type Component } from '../../vite-licenses';
+import { commonjsNotice, componentsOf, packageDirOf, pageFile, pageWords, PAGE_LANGUAGES, renderPage, type Component } from '../../vite-licenses';
 
 const UI = resolve(__dirname, '../..');
 
@@ -236,5 +236,35 @@ describe('renderPage', () => {
     expect(body.startsWith('<!--email_off-->')).toBe(true);
     expect(body.endsWith('<!--/email_off-->')).toBe(true);
     expect(body.indexOf('marijn@haverbeke.berlin')).toBeGreaterThan(body.indexOf('<!--email_off-->'));
+  });
+});
+
+describe('the page in each language', () => {
+  const c = (name: string): Component =>
+    ({ name, version: '1.0.0', licence: 'MIT', url: `https://example.com/${name}`, note: '', texts: [{ file: 'LICENSE', text: 'Permission is hereby granted' }] });
+  const locales = join(__dirname, 'i18n', 'locales');
+
+  it("is written for every language the app has, licenses.html staying the English one the apps open", () => {
+    const languages = readdirSync(locales).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
+    expect(Object.keys(PAGE_LANGUAGES).sort()).toEqual(languages);
+    expect(pageFile('en')).toBe('licenses.html');
+    expect(pageFile('fr')).toBe('licenses-fr.html');
+  });
+
+  it("the English page's words are en.json's, word for word", () => {
+    expect(renderPage([c('a')])).toBe(renderPage([c('a')], pageWords('en', locales)));
+  });
+
+  it("says its language, words its own lines, and keeps the source link and the licence texts as they are", () => {
+    for (const lang of Object.keys(PAGE_LANGUAGES)) {
+      const words = pageWords(lang, locales);
+      const html = renderPage([c('a'), c('b')], words);
+      expect(html, lang).toContain(`<html lang="${PAGE_LANGUAGES[lang]}">`);
+      expect(html, lang).toContain(`<h1>${words.title}</h1>`);
+      expect(html, lang).toContain(`<h2>${words.components.replace('{count}', '2')}</h2>`);
+      expect(html, lang).toContain('<a href="https://github.com/pingolindev/note-web-public">https://github.com/pingolindev/note-web-public</a>');
+      expect(html, lang).toContain('<pre>Permission is hereby granted</pre>');
+      expect(html, lang).not.toMatch(/<script/i);
+    }
   });
 });

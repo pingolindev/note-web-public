@@ -29,10 +29,20 @@
  * the reload.
  */
 
+import { shownLanguageTag, t } from './i18n';
+
 /** The request header naming the tab's account (canonical form). */
 export const ACCOUNT_HEADER = 'X-Pingolin-Account';
 /** The note server's error_code on a request made for another account. */
 export const ACCOUNT_MISMATCH = 'account_mismatch';
+
+/**
+ * The request header naming the language the page shows. Auth keeps it as the
+ * language the account last used, for the mail it sends: inside the apps the
+ * WebView's Accept-Language follows the phone's list, not what the page shows,
+ * so Accept-Language is left as the browser sends it.
+ */
+export const LANGUAGE_HEADER = 'Pingolin-Language';
 
 const UUID_HYPHENATED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const UUID_BARE = /^[0-9a-f]{32}$/;
@@ -103,7 +113,7 @@ export function onAccountMismatch(fn: (() => void) | null): void {
 /** Thrown for a request refused because it was, or would be, another account's. */
 export class AccountMismatchError extends Error {
   constructor() {
-    super('This tab belongs to another account');
+    super(t('errors.otherAccount'));
     this.name = 'AccountMismatchError';
   }
 }
@@ -152,10 +162,29 @@ async function isMismatchResponse(resp: Response): Promise<boolean> {
  * when one is confirmed, and turns the note server's 409 `account_mismatch`
  * into a stop (wipe + reload) and an `AccountMismatchError`, never a retry.
  */
+/**
+ * A same-origin /api request: the only kind the language header goes on, as
+ * Track web does (accountBinding.ts). A same-origin request is never
+ * preflighted, so no server's CORS list has to name the header.
+ */
+function sameOriginApi(input: string): boolean {
+  try {
+    const origin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
+    const url = new URL(input, origin);
+    return url.origin === origin && url.pathname.startsWith('/api/');
+  } catch {
+    return false;
+  }
+}
+
 export async function accountFetch(input: string, init: RequestInit = {}): Promise<Response> {
   if (stopped) throw new AccountMismatchError();
   const headers = new Headers(init.headers);
-  if (tabAccount) headers.set(ACCOUNT_HEADER, tabAccount);
+  // Both only once an account is confirmed: an anonymous request names neither.
+  if (tabAccount) {
+    headers.set(ACCOUNT_HEADER, tabAccount);
+    if (sameOriginApi(input)) headers.set(LANGUAGE_HEADER, shownLanguageTag());
+  }
   const resp = await fetch(input, { ...init, headers });
   if (await isMismatchResponse(resp)) {
     reportAccountMismatch();

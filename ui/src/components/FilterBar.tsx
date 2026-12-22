@@ -20,6 +20,7 @@ import { For, Show, createMemo } from 'solid-js';
 import type { Filters } from '../lib/filters';
 import { emptyFilters, filtersActive } from '../lib/filters';
 import { greyed, toggleLabel, type LabelFacet } from '../lib/labelFacets';
+import { t } from '../lib/i18n';
 
 /**
  * The one filter row above the notes grid, matching Android's.
@@ -72,6 +73,14 @@ function IconChecklist() {
       <line x1="11" y1="6" x2="21" y2="6" />
       <line x1="11" y1="12" x2="21" y2="12" />
       <line x1="11" y1="18" x2="21" y2="18" />
+    </svg>
+  );
+}
+
+function IconBoard() {
+  return (
+    <svg width={ICON_SIZE} height={ICON_SIZE} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="8" y1="7" x2="8" y2="15" /><line x1="12" y1="7" x2="12" y2="11" /><line x1="16" y1="7" x2="16" y2="13" />
     </svg>
   );
 }
@@ -151,6 +160,8 @@ interface FilterBarProps {
   labels: LabelFacet[];
   /** Offer "Only mine": true in the plain Notes grid, the one place it acts. */
   showOnlyMine?: boolean;
+  /** Offer "Only boards": where boards are made, or where any board is (lib/board/offered). */
+  showBoards?: boolean;
 }
 
 export function FilterBar(props: FilterBarProps) {
@@ -168,14 +179,14 @@ export function FilterBar(props: FilterBarProps) {
   // features behind an unrelated action: a label would have to be invented
   // before one could filter by attachment. Labels merely extend the row.
 
-  const setType = (t: 'text' | 'checklist') => {
+  const setType = (kind: 'text' | 'checklist' | 'board') => {
     // Tapping the active one clears it; tapping the other switches, so the two
     // stay mutually exclusive through the single `type` field.
-    props.onChange({ ...props.filters, type: props.filters.type === t ? 'any' : t });
+    props.onChange({ ...props.filters, type: props.filters.type === kind ? 'any' : kind });
   };
 
   return (
-    <div class="filter-bar" role="group" aria-label="Filter notes">
+    <div class="filter-bar" role="group" aria-label={t('filters.filterNotes')}>
       <button
         class={!anyActive() ? 'filter-chip active' : 'filter-chip'}
         onClick={() => {
@@ -183,62 +194,75 @@ export function FilterBar(props: FilterBarProps) {
           // of it would leave a filter on with no obvious way back.
           props.onChange({ ...emptyFilters });
         }}
-      >All</button>
+      >{t('filters.all')}</button>
 
       <button
         class={props.filters.type === 'text' ? 'filter-chip icon active' : 'filter-chip icon'}
         onClick={() => setType('text')}
-        title="Only notes"
-        aria-label="Only notes"
+        title={t('filters.onlyNotes')}
+        aria-label={t('filters.onlyNotes')}
         aria-pressed={props.filters.type === 'text'}
       >
         <IconNote />
-        <Show when={props.filters.type === 'text'}><span>Only notes</span></Show>
+        <Show when={props.filters.type === 'text'}><span>{t('filters.onlyNotes')}</span></Show>
       </button>
 
       <button
         class={props.filters.type === 'checklist' ? 'filter-chip icon active' : 'filter-chip icon'}
         onClick={() => setType('checklist')}
-        title="Only lists"
-        aria-label="Only lists"
+        title={t('filters.onlyLists')}
+        aria-label={t('filters.onlyLists')}
         aria-pressed={props.filters.type === 'checklist'}
       >
         <IconChecklist />
-        <Show when={props.filters.type === 'checklist'}><span>Only lists</span></Show>
+        <Show when={props.filters.type === 'checklist'}><span>{t('filters.onlyLists')}</span></Show>
       </button>
+
+      <Show when={props.showBoards || props.filters.type === 'board'}>
+        <button
+          class={props.filters.type === 'board' ? 'filter-chip icon active' : 'filter-chip icon'}
+          onClick={() => setType('board')}
+          title={t('filters.onlyBoards')}
+          aria-label={t('filters.onlyBoards')}
+          aria-pressed={props.filters.type === 'board'}
+        >
+          <IconBoard />
+          <Show when={props.filters.type === 'board'}><span>{t('filters.onlyBoards')}</span></Show>
+        </button>
+      </Show>
 
       <button
         class={props.filters.hasReminder ? 'filter-chip icon active' : 'filter-chip icon'}
         onClick={() => props.onChange({ ...props.filters, hasReminder: !props.filters.hasReminder })}
-        title="Has reminder"
-        aria-label="Has reminder"
+        title={t('filters.hasReminder')}
+        aria-label={t('filters.hasReminder')}
         aria-pressed={props.filters.hasReminder}
       >
         <IconAlarm />
-        <Show when={props.filters.hasReminder}><span>Has reminder</span></Show>
+        <Show when={props.filters.hasReminder}><span>{t('filters.hasReminder')}</span></Show>
       </button>
 
       <button
         class={props.filters.hasAttachment ? 'filter-chip icon active' : 'filter-chip icon'}
         onClick={() => props.onChange({ ...props.filters, hasAttachment: !props.filters.hasAttachment })}
-        title="Has attachment"
-        aria-label="Has attachment"
+        title={t('filters.hasAttachment')}
+        aria-label={t('filters.hasAttachment')}
         aria-pressed={props.filters.hasAttachment}
       >
         <IconAttach />
-        <Show when={props.filters.hasAttachment}><span>Has attachment</span></Show>
+        <Show when={props.filters.hasAttachment}><span>{t('filters.hasAttachment')}</span></Show>
       </button>
 
       <Show when={props.showOnlyMine}>
         <button
           class={props.filters.onlyMine ? 'filter-chip icon active' : 'filter-chip icon'}
           onClick={() => props.onChange({ ...props.filters, onlyMine: !props.filters.onlyMine })}
-          title="Only mine"
-          aria-label="Only mine"
+          title={t('filters.onlyMine')}
+          aria-label={t('filters.onlyMine')}
           aria-pressed={props.filters.onlyMine}
         >
           <IconMine />
-          <Show when={props.filters.onlyMine}><span>Only mine</span></Show>
+          <Show when={props.filters.onlyMine}><span>{t('filters.onlyMine')}</span></Show>
         </button>
       </Show>
 
@@ -256,7 +280,7 @@ export function FilterBar(props: FilterBarProps) {
                 follow(tapped, hadFocus, leftBefore);
               }}
               aria-pressed={chip().selected}
-              aria-label={`${label}, ${chip().count} ${chip().count === 1 ? 'note' : 'notes'}`}
+              aria-label={t('filters.labelChip', { label, count: chip().count })}
             >
               <span>{label}</span>
               <span class="filter-chip-count">{chip().count}</span>

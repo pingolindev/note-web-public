@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dropOnClose, hasWords, newNoteItem, startingItems } from './newNote';
+import { boardWritten, dropOnClose, hasWords, newNoteItem, startingItems } from './newNote';
 
 /** A new note is created at its first words and saved as it is written. */
 describe('a new note', () => {
@@ -36,5 +36,19 @@ describe('a new note', () => {
     expect(dropOnClose(empty, true, 0)).toBe(false);
     expect(dropOnClose(empty, false, 1)).toBe(false);
     expect(dropOnClose({ title: 'x', body: '' }, false, 0)).toBe(false);
+  });
+});
+
+describe('a new board is written', () => {
+  const start = '## To do\n\n## Doing\n\n## Done';
+  it('once it has a title or any change to the board it opened with', () => {
+    expect(boardWritten({ title: '', body: start }, start, false)).toBe(false);
+    expect(boardWritten({ title: '  ', body: start }, start, false)).toBe(false);
+    expect(boardWritten({ title: 'Plans', body: start }, start, false)).toBe(true);
+    expect(boardWritten({ title: '', body: start + '\n- a card' }, start, false)).toBe(true);
+  });
+
+  it('a duplicate always: it came with its board, untitled or not, so it is made at once and never dropped', () => {
+    expect(boardWritten({ title: '', body: start }, start, true)).toBe(true);
   });
 });

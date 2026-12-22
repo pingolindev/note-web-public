@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nextBaseStep, sameSnap, type NoteSnap } from './openNoteBase';
+import { nextBaseStep, sameSnap, savesAgainstBase, type NoteSnap } from './openNoteBase';
 
 /**
  * An open note never overwrites a newer edit it has not seen.
@@ -54,5 +54,30 @@ describe('nextBaseStep', () => {
     expect(sameSnap(snap('x', { color: '#fff' }), snap('x'))).toBe(false);
     expect(sameSnap(snap('x', { notebookId: 'n1' }), snap('x'))).toBe(false);
     expect(sameSnap(snap('x', { labels: ['a', 'b'] }), snap('x', { labels: ['a', 'b'] }))).toBe(true);
+  });
+});
+
+describe('savesAgainstBase', () => {
+  /**
+   * A shared checklist is saved against its base, although someone else
+   * could be in it: saved on the newest version the store has, with no
+   * check, it would drop the other person's change. Only a live session
+   * merges what others typed, and only text notes have one.
+   */
+  it('a checklist always, shared or not', () => {
+    expect(savesAgainstBase({ checklist: true, liveText: false })).toBe(true);
+  });
+
+  it('a text note whose live session is not connected', () => {
+    expect(savesAgainstBase({ checklist: false, liveText: false })).toBe(true);
+  });
+
+  it('not a text note whose live session is connected: the session merges the words', () => {
+    expect(savesAgainstBase({ checklist: false, liveText: true })).toBe(false);
+  });
+
+  it('items do not count as content of their own: the body says what they say', () => {
+    expect(sameSnap(snap('- [ ] a', { items: [{ id: '1', text: 'a', checked: false }] }),
+      snap('- [ ] a', { items: [{ id: '2', text: 'a', checked: false }] }))).toBe(true);
   });
 });

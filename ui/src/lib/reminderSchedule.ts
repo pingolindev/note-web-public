@@ -21,6 +21,8 @@
  */
 import { Reminder } from '../stores/reminders';
 import { NoteItem } from '../stores/notes';
+import { localNotificationAllowed } from './vermont';
+import { localeTag, t } from './i18n';
 
 export interface Preset {
   id: string;
@@ -45,7 +47,7 @@ function setDaysFromNow(days: number, hours: number, minutes = 0): Date {
 export const presets: Preset[] = [
   {
     id: 'later-today',
-    label: 'Later today',
+    get label() { return t('reminders.laterToday'); },
     compute() {
       const now = new Date();
       // 6pm if before 5pm, 9pm if between 5-8pm, else null
@@ -56,12 +58,12 @@ export const presets: Preset[] = [
   },
   {
     id: 'tomorrow-morning',
-    label: 'Tomorrow morning',
+    get label() { return t('reminders.tomorrowMorning'); },
     compute: () => setDaysFromNow(1, 9),
   },
   {
     id: 'next-week',
-    label: 'Next week',
+    get label() { return t('reminders.nextWeek'); },
     compute: () => setDaysFromNow(7, 9),
   },
 ];
@@ -73,18 +75,18 @@ export function formatReminder(triggerAt: string): string {
   const diffMs = d.getTime() - now.getTime();
   const diffDays = Math.round(diffMs / (24 * 60 * 60 * 1000));
 
-  const timeStr = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const timeStr = d.toLocaleTimeString(localeTag(), { hour: 'numeric', minute: '2-digit' });
 
-  if (d.toDateString() === now.toDateString()) return `Today, ${timeStr}`;
+  if (d.toDateString() === now.toDateString()) return t('reminders.today', { time: timeStr });
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  if (d.toDateString() === tomorrow.toDateString()) return `Tomorrow, ${timeStr}`;
+  if (d.toDateString() === tomorrow.toDateString()) return t('reminders.tomorrow', { time: timeStr });
   if (diffDays < 0) {
     // Past: "Yesterday" / date
     const yesterday = new Date(now);
     yesterday.setDate(yesterday.getDate() - 1);
-    if (d.toDateString() === yesterday.toDateString()) return `Yesterday, ${timeStr}`;
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    if (d.toDateString() === yesterday.toDateString()) return t('reminders.yesterday', { time: timeStr });
+    return d.toLocaleDateString(localeTag(), { month: 'short', day: 'numeric' });
   }
   // Beyond tomorrow the weekday alone is ambiguous, and worst exactly where it
   // is used most: the "Next week" preset lands 7 days out, which late in the
@@ -92,8 +94,10 @@ export function formatReminder(triggerAt: string): string {
   // already is, "Next week, Wed, 9:00 AM", read on a Wednesday. The weekday
   // is still worth having (it is what people plan around), so keep it and add
   // the date that disambiguates it.
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-    + `, ${timeStr}`;
+  return t('reminders.dateAndTime', {
+    date: d.toLocaleDateString(localeTag(), { weekday: 'short', month: 'short', day: 'numeric' }),
+    time: timeStr,
+  });
 }
 
 /** Ask the user for Notification permission. Returns the final permission state. */
@@ -111,10 +115,13 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
 export function fireLocal(reminder: Reminder, note: NoteItem | undefined, onClick: () => void) {
   if (!('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
-  const title = note?.title?.trim() || 'Reminder';
+  // A minor whose device is in Vermont: only with reminders on, and never from 00:00 until
+  // 06:01 (lib/vermont.ts). The reminder still shows in the app when they open it.
+  if (!localNotificationAllowed('reminders')) return;
+  const title = note?.title?.trim() || t('reminders.notificationTitle');
   const bodyText = note?.body
     ? note.body.slice(0, 120) + (note.body.length > 120 ? '…' : '')
-    : 'Open your note';
+    : t('reminders.notificationBody');
   try {
     const n = new Notification(title, {
       body: bodyText,

@@ -30,11 +30,14 @@
 import { apiRequest } from './apiClient';
 import { SW_URL, isIosShell } from './offlineShell';
 import { scopedGetItem, scopedRemoveItem, scopedSetItem } from './account';
+import { refreshVermont, vermontReport } from './vermont';
 
 /** How long a push subscription will wait for the worker to become active. */
 const READY_TIMEOUT_MS = 15_000;
 
 const STORED_ENDPOINT_KEY = 'pingolin_note_push_endpoint';
+/** The Vermont answer the server last took for this subscription (lib/vermont.ts); sent again when it changes. */
+const STORED_VERMONT_KEY = 'pingolin_note_push_vermont';
 
 /** VAPID public key is injected at build time or fetched from config endpoint. */
 let cachedVapidKey: string | null = null;
@@ -106,9 +109,13 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
       });
     }
 
-    // Register with backend (idempotent: server upserts by endpoint)
+    // Register with backend (idempotent: the server upserts by endpoint). A minor's page
+    // sends whether this browser is in Vermont, and sends it again when that changes.
+    await refreshVermont();
+    const vermont = vermontReport();
     const previous = scopedGetItem(STORED_ENDPOINT_KEY);
-    if (previous !== sub.endpoint) {
+    const previousVermont = scopedGetItem(STORED_VERMONT_KEY) ?? '';
+    if (previous !== sub.endpoint || previousVermont !== String(vermont ?? '')) {
       const p256dh = bufferToBase64Url(sub.getKey('p256dh'));
       const auth = bufferToBase64Url(sub.getKey('auth'));
       const r = await apiRequest('/api/v1/push/subscribe', {
@@ -118,9 +125,13 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
           p256dh,
           auth,
           user_agent: navigator.userAgent.slice(0, 200),
+          vermont,
         },
       });
-      if (r.success) scopedSetItem(STORED_ENDPOINT_KEY, sub.endpoint);
+      if (r.success) {
+        scopedSetItem(STORED_ENDPOINT_KEY, sub.endpoint);
+        scopedSetItem(STORED_VERMONT_KEY, String(vermont ?? ''));
+      }
     }
     return sub;
   } catch (e) {
@@ -144,6 +155,7 @@ export async function unsubscribePush(): Promise<boolean> {
       body: { endpoint },
     });
     scopedRemoveItem(STORED_ENDPOINT_KEY);
+    scopedRemoveItem(STORED_VERMONT_KEY);
     return true;
   } catch {
     return false;

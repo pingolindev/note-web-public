@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  keysUnavailableCopy, lockedNotesHeadline, LOCKED_NOTES_HOW_TO, PRE_RESET_SETTINGS_PATH,
+  keysUnavailableCopy, lockedNotesHeadline, lockedNotesHowTo, PRE_RESET_SETTINGS_PATH,
   offersPortalUnlock, type KeysUnavailableReason,
 } from './lockedCopy';
 
@@ -49,8 +49,8 @@ describe('lockedNotesHeadline', () => {
   });
 
   it('points at the portal card that restores them', () => {
-    expect(LOCKED_NOTES_HOW_TO).toMatch(/recovery key/);
-    expect(LOCKED_NOTES_HOW_TO).toMatch(/account settings/);
+    expect(lockedNotesHowTo()).toMatch(/recovery key/);
+    expect(lockedNotesHowTo()).toMatch(/account settings/);
     expect(PRE_RESET_SETTINGS_PATH).toBe('/settings#pre-reset-data');
   });
 });

@@ -18,6 +18,7 @@
 
 import { For, Show, createSignal } from 'solid-js';
 import { sharesInboxStore } from '../stores/sharesInbox';
+import { t } from '../lib/i18n';
 
 /**
  * Security banner shown when a share sender's directory signing/sharing key no
@@ -68,19 +69,18 @@ function AlarmCard(props: { userId: string; email: string | null; affected: numb
   return (
     <div class="notice-warning notice-warning-static">
       <div style={{ 'font-weight': '600' }}>
-        ⚠️ Is this really {props.email ?? 'this sender'}?
+        {props.email != null ? t('keyChange.isThisReally', { email: props.email }) : t('keyChange.isThisReallySender')}
       </div>
       <div style={{ 'margin-top': '4px' }}>
         <Show
           when={props.affected > 0}
-          fallback={<>Anything they share stays hidden until you confirm it's them.</>}
+          fallback={<>{t('keyChange.anythingStaysHidden')}</>}
         >
-          {props.affected} shared note{props.affected === 1 ? '' : 's'} from this sender{' '}
-          {props.affected === 1 ? 'is' : 'are'} hidden until you confirm it's them.
+          {t('keyChange.notesHidden', { count: props.affected })}
         </Show>
       </div>
       <div style={{ 'margin-top': '6px' }}>
-        They may have reset their password. If you weren't expecting this, don't confirm.
+        {t('keyChange.mayHaveResetDontConfirm')}
       </div>
 
       <Show
@@ -91,18 +91,18 @@ function AlarmCard(props: { userId: string; email: string | null; affected: numb
             style={{ 'margin-top': '8px', 'text-decoration': 'underline', background: 'none' }}
             onClick={() => setRevealed(true)}
           >
-            Show security code
+            {t('keyChange.showSecurityCode')}
           </button>
         }
       >
         <code class="notice-warning-code">
-          {sharesInboxStore.safetyNumber(props.userId) ?? 'Security code unavailable'}
+          {sharesInboxStore.safetyNumber(props.userId) ?? t('keyChange.securityCodeUnavailable')}
         </code>
       </Show>
 
       <div style={{ 'margin-top': '10px', display: 'flex', gap: '8px' }}>
         <button class="btn" disabled={busy()} onClick={approve}>
-          {busy() ? 'Confirming…' : "It's them"}
+          {busy() ? t('keyChange.confirming') : t('keyChange.itsThem')}
         </button>
         {/* Secondary on purpose: a bare `.btn` is the accent primary, so leaving
             this one bare would put two competing primaries side by side on a
@@ -113,7 +113,7 @@ function AlarmCard(props: { userId: string; email: string | null; affected: numb
           disabled={busy()}
           onClick={() => sharesInboxStore.dismissKeyChange(props.userId)}
         >
-          Dismiss
+          {t('common.dismiss')}
         </button>
       </div>
     </div>

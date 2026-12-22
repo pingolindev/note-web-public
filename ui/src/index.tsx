@@ -38,6 +38,12 @@ import './index.css';
 // classes would arrive only once the list's code had run.
 import './stores/settings';
 import { registerOfflineShell } from './lib/offlineShell';
+import { startLanguage } from './lib/i18n';
+import { askKeyboardToResizeContent } from './lib/keyboardResizesContent';
+
+// Before anything is drawn: Chrome on Android then makes the page shorter for
+// its keyboard instead of laying the keyboard over it (lib/keyboardResizesContent).
+askKeyboardToResizeContent();
 
 // Lazy-loaded so the critical bundle stays small: the notes app pulls in Yjs,
 // CodeMirror and libsodium.
@@ -60,6 +66,10 @@ const ImportView = lazy(() => import('./pages/ImportView'));
 const forgetting = window.location.pathname === '/forget-account';
 
 if (!forgetting) void NotesView.preload();
+
+// The language's words are fetched beside the list chunk and the auth check;
+// App holds the skeleton until they are in (lib/i18n).
+if (!forgetting) void startLanguage();
 
 // Fire-and-forget: the app must not wait on it, and a failure is survivable.
 // Registered for everyone, not only people who enabled notifications:

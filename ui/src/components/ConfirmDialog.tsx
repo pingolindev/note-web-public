@@ -18,6 +18,7 @@
 
 import { Component, Show, createSignal, createEffect, onCleanup, onMount } from 'solid-js';
 import { registerBackHandler } from '../lib/backHandlers';
+import { t } from '../lib/i18n';
 
 /**
  * The app's own confirmation dialog, used instead of `window.confirm()`.
@@ -199,7 +200,7 @@ export const ConfirmHost: Component = () => {
                 }}
                 onClick={() => answer(false)}
               >
-                {p().cancelLabel ?? 'Cancel'}
+                {p().cancelLabel ?? t('common.cancel')}
               </button>
               <button
                 class={p().destructive ? 'btn btn-sm btn-danger' : 'btn btn-sm'}

@@ -51,3 +51,33 @@ export function typingHasFocus(doc: Document = document): boolean {
   if (el.tagName === 'TEXTAREA') return true;
   return el.tagName === 'INPUT' && !NOT_TEXT.has((el as HTMLInputElement).type);
 }
+
+/**
+ * Hold the phone's keyboard for a text field that is not on the page yet.
+ *
+ * iOS (Safari and the app's WKWebView) and Android open the keyboard for a
+ * field focused inside the user's tap, never for one focused afterwards. A new
+ * note's title is focused as its window mounts, which is inside the tap once
+ * the window's code is loaded; on an open before that, the code arrives later
+ * and the title would get the cursor without the keyboard. So inside the tap
+ * a stand-in field takes the focus, which opens the keyboard, and when the
+ * title takes the focus the keyboard stays and the stand-in goes. It also goes
+ * when anything else takes the focus, or after `ms`.
+ */
+export function holdKeyboard(doc: Document = document, ms = 8000): void {
+  const stand = doc.createElement('input');
+  stand.type = 'text';
+  stand.tabIndex = -1;
+  stand.setAttribute('aria-hidden', 'true');
+  stand.className = 'keyboard-hold';
+  const done = () => {
+    clearTimeout(timer);
+    doc.removeEventListener('focusin', moved, true);
+    stand.remove();
+  };
+  const moved = (e: Event) => { if (e.target !== stand) done(); };
+  const timer = setTimeout(done, ms);
+  doc.addEventListener('focusin', moved, true);
+  doc.body.appendChild(stand);
+  stand.focus({ preventScroll: true });
+}

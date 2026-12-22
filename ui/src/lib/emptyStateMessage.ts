@@ -42,8 +42,13 @@
  *   first sign-in after a password reset).
  *
  * Pure, so the wording is testable: the wording is the point.
+ *
+ * The words are the locale files' (lib/i18n): a whole sentence for each case,
+ * so every language words each one its own way and never has to fit a name
+ * into an English sentence.
  */
 
+import { t } from './i18n';
 import type { Filters } from './filters';
 
 export type NotesViewName = 'active' | 'archived' | 'trash' | 'reminders' | 'inbox';
@@ -69,6 +74,10 @@ export interface EmptyStateInput {
    *  nothing, so none is blamed. Absent: not worked out, and a chip that is on
    *  is blamed as it was before anyone asked the place. */
   placeHasNotes?: boolean;
+  /** The Trash has not been read from the server yet this page load
+   *  (notesStore.trashComplete): what it shows is not known to be all of it,
+   *  and "No notes in trash" would read as if the notes in it were gone. */
+  trashIncomplete?: boolean;
 }
 
 /**
@@ -89,8 +98,8 @@ export function chipsEmptiedIt(input: Pick<EmptyStateInput, 'filters' | 'placeHa
  * carries the explanation and the way back; this line only points at it.
  */
 function lockedLine(input: EmptyStateInput): string | null {
-  if (input.keysLocked) return 'Your notes are locked in this browser. Unlock them to see them here.';
-  if ((input.lockedNotes ?? 0) > 0) return 'Your older notes are locked. See the notice above to restore them.';
+  if (input.keysLocked) return t('empty.lockedTab');
+  if ((input.lockedNotes ?? 0) > 0) return t('empty.lockedOlder');
   return null;
 }
 
@@ -99,27 +108,73 @@ export function filtersNarrowing(f: Filters): boolean {
   return f.color !== null || f.labels.length > 0 || f.type !== 'any' || f.hasReminder || f.hasAttachment || f.onlyMine;
 }
 
-/** “a”, “a” and “b”, “a”, “b” and “c”: labels quoted back the way the chips read. */
+/**
+ * “a”, “a” and “b”, “a”, “b” and “c”: labels quoted back the way the chips read.
+ * The quotes and the list are each language's own (labels.quoted, listJoin,
+ * listEnd): the labels before the last are joined one by one, then the last.
+ */
 export function quotedLabels(labels: readonly string[]): string {
-  const q = labels.map(l => `“${l}”`);
-  return q.length <= 1 ? q.join('') : `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`;
+  const q = labels.map(label => t('labels.quoted', { label }));
+  if (q.length <= 1) return q.join('');
+  let list = q[0];
+  for (const next of q.slice(1, -1)) list = t('labels.listJoin', { list, next });
+  return t('labels.listEnd', { list, last: q[q.length - 1] });
+}
+
+/** The filter a message names: the first one on, in the chip row's order. */
+type NamedFilter =
+  | { kind: 'lists' | 'boards' | 'notes' | 'reminder' | 'attachment' | 'mine' | 'colour' }
+  | { kind: 'labels'; labels: readonly string[] };
+
+/**
+ * Order matches the chip row, and the first active one wins: with two chips
+ * on, naming one of them is enough, and listing both reads like an error dump.
+ */
+function namedFilter(f: Filters): NamedFilter | null {
+  if (f.type === 'checklist') return { kind: 'lists' };
+  if (f.type === 'board') return { kind: 'boards' };
+  if (f.type === 'text') return { kind: 'notes' };
+  if (f.hasReminder) return { kind: 'reminder' };
+  if (f.hasAttachment) return { kind: 'attachment' };
+  if (f.onlyMine) return { kind: 'mine' };
+  if (f.labels.length > 0) return { kind: 'labels', labels: f.labels };
+  if (f.color !== null) return { kind: 'colour' };
+  return null;
 }
 
 /**
- * A human name for whichever filter is on, so the message can quote it back.
- * Order matches the chip row, and the first active one wins: with two chips on,
- * naming one of them is right, and listing both reads like an error dump.
+ * A human name for whichever filter is on (namedFilter): a chip by the name it
+ * has in the row.
  */
 export function activeFilterName(f: Filters): string | null {
-  if (f.type === 'checklist') return 'Only lists';
-  if (f.type === 'text') return 'Only notes';
-  if (f.hasReminder) return 'Has reminder';
-  if (f.hasAttachment) return 'Has attachment';
-  if (f.onlyMine) return 'Only mine';
-  if (f.labels.length === 1) return `label ${quotedLabels(f.labels)}`;
-  if (f.labels.length > 1) return `labels ${quotedLabels(f.labels)}`;
-  if (f.color !== null) return 'that colour';
-  return null;
+  const named = namedFilter(f);
+  switch (named?.kind) {
+    case 'lists': return t('filters.onlyLists');
+    case 'boards': return t('filters.onlyBoards');
+    case 'notes': return t('filters.onlyNotes');
+    case 'reminder': return t('filters.hasReminder');
+    case 'attachment': return t('filters.hasAttachment');
+    case 'mine': return t('filters.onlyMine');
+    case 'labels': return t('empty.labelFilter', { count: named.labels.length, labels: quotedLabels(named.labels) });
+    case 'colour': return t('empty.colourFilter');
+    default: return null;
+  }
+}
+
+/** "No notes match …" for the filter namedFilter names, a whole sentence for each. */
+function noMatch(f: Filters): string {
+  const named = namedFilter(f);
+  switch (named?.kind) {
+    case 'lists': return t('empty.noMatchOnlyLists');
+    case 'boards': return t('empty.noMatchOnlyBoards');
+    case 'notes': return t('empty.noMatchOnlyNotes');
+    case 'reminder': return t('empty.noMatchHasReminder');
+    case 'attachment': return t('empty.noMatchHasAttachment');
+    case 'mine': return t('empty.noMatchOnlyMine');
+    case 'labels': return t('empty.noMatchLabels', { count: named.labels.length, labels: quotedLabels(named.labels) });
+    case 'colour': return t('empty.noMatchColour');
+    default: return t('empty.noMatchFilters');
+  }
 }
 
 export function emptyStateMessage(input: EmptyStateInput): string {
@@ -130,14 +185,12 @@ export function emptyStateMessage(input: EmptyStateInput): string {
   // Search wins: the user typed something, and that is the thing to tell them
   // about even inside a filtered view. Unless the search did find notes and a
   // chip is what hides them.
-  if (searchQuery && !chips) return 'No notes match your search';
+  if (searchQuery && !chips) return t('empty.noSearchMatch');
 
   if (!chips) {
-    if (view === 'trash') return 'No notes in trash';
-    if (view === 'reminders') return 'No reminders yet. Open a note and tap the bell to set one.';
-    if (view === 'inbox') {
-      return "Nothing shared with you yet. When someone shares a note or notebook with you, it'll show up here.";
-    }
+    if (view === 'trash') return input.trashIncomplete ? t('common.loading') : t('empty.trash');
+    if (view === 'reminders') return t('empty.reminders');
+    if (view === 'inbox') return t('empty.inbox');
   }
 
   // A chip is named unless the place is known to be empty without it.
@@ -146,7 +199,7 @@ export function emptyStateMessage(input: EmptyStateInput): string {
     // it is the one the reader can act on (the last label they lit), so it is
     // said before any other chip is named.
     if (input.labelsNeverTogether && filters.labels.length > 1) {
-      return `No note here has the labels ${quotedLabels(filters.labels)} together.`;
+      return t('empty.labelsNeverTogether', { labels: quotedLabels(filters.labels) });
     }
 
     // "Only mine" on its own hides nothing that is missing: what it left out is
@@ -155,21 +208,17 @@ export function emptyStateMessage(input: EmptyStateInput): string {
     // But never to an account whose own notes are locked: to it this sentence
     // says "you have none", which is the one thing it must not be told.
     if (filters.onlyMine && !filtersNarrowing({ ...filters, onlyMine: false })) {
-      return lockedLine(input)
-        ?? 'No notes of your own yet. Notes shared with you are under Shared with me.';
+      return lockedLine(input) ?? t('empty.noneOfYourOwn');
     }
 
-    const name = activeFilterName(filters);
-    return name
-      ? `No notes match ${name}`
-      : 'No notes match these filters';
+    return noMatch(filters);
   }
 
-  if (notebookName) return `“${notebookName}” has no notes yet`;
+  if (notebookName) return t('empty.notebookEmpty', { name: notebookName });
 
-  if (view === 'archived') return 'Nothing archived yet';
+  if (view === 'archived') return t('empty.archive');
 
-  return lockedLine(input) ?? 'Notes you add appear here';
+  return lockedLine(input) ?? t('empty.onboarding');
 }
 
 /** A way out of an empty grid that a filter emptied. */
@@ -197,9 +246,9 @@ export function emptyStateActions(f: Filters): EmptyStateAction[] {
 
 /** What the button for a step says. */
 export function emptyStateActionLabel(action: EmptyStateAction): string {
-  if (action.kind === 'remove-last') return `Remove ${quotedLabels([action.label])}`;
-  if (action.kind === 'only-last') return `Show only ${quotedLabels([action.label])}`;
-  return 'Clear filters';
+  if (action.kind === 'remove-last') return t('empty.removeLabel', { label: quotedLabels([action.label]) });
+  if (action.kind === 'only-last') return t('empty.onlyLabel', { label: quotedLabels([action.label]) });
+  return t('empty.clearFilters');
 }
 
 /** The filters after a step. `cleared` is the row's resting state (lib/filters emptyFilters). */

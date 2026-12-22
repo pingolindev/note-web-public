@@ -94,7 +94,7 @@ describe('the flag', () => {
     expect(store).toMatch(/const opened = openAttachmentMeta\(att, opts\.noteId, key, retired\);/);
     expect(store).toMatch(/blobUrl: blobs\[card\],\n\s*opened,\n\s*unconfirmed: opened\.unconfirmed,\n/);
     expect(read('components/AttachmentButton.tsx')).toMatch(
-      /<Show when=\{att\.unconfirmed\}>\n\s*<div class="notice-warning attachment-unconfirmed">\n\s*<div class="attachment-unconfirmed-title">\{UNCONFIRMED_ATTACHMENT_TITLE\}<\/div>\n\s*<div>\{UNCONFIRMED_ATTACHMENT_BODY\}<\/div>/,
+      /<Show when=\{att\.unconfirmed\}>\n\s*<div class="notice-warning attachment-unconfirmed">\n\s*<div class="attachment-unconfirmed-title">\{unconfirmedAttachmentTitle\(\)\}<\/div>\n\s*<div>\{unconfirmedAttachmentBody\(\)\}<\/div>/,
     );
   });
 });

@@ -28,15 +28,16 @@
  * "could not tell" is never "nothing left".
  */
 import type { ConfirmOptions } from '../components/ConfirmDialog';
+import { t } from './i18n';
 
 export const SEND_FIRST_MS = 10_000;
 
-/** What the person is asked when changes are still waiting. */
+/** What the person is asked when changes are still waiting, worded when it is asked (getters). */
 export const LEFT_QUESTION: ConfirmOptions = {
-  message: "Some changes haven't synced yet.",
-  detail: "If you sign out now, they'll be lost.",
-  confirmLabel: 'Sign out anyway',
-  cancelLabel: 'Stay signed in',
+  get message() { return t('app.unsyncedQuestion'); },
+  get detail() { return t('app.unsyncedDetail'); },
+  get confirmLabel() { return t('app.signOutAnyway'); },
+  get cancelLabel() { return t('app.staySignedIn'); },
   destructive: true,
 };
 

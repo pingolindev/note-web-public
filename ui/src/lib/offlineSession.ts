@@ -34,7 +34,10 @@
  * The shape follows what password managers do with cached vaults: allow offline
  * use for a bounded window, and enforce revocation on reconnect rather than by
  * refusing to start. The compensating control: `checkAuth` calls
- * `wipeLocalUserData()` on a definitive denial.
+ * `wipeLocalUserData()` on a definitive denial. In a browser a denial is
+ * definitive only once auth has refused the session's refresh too
+ * (lib/sessionRefresh): a lapsed or revoked access cookie under a live session
+ * gets the same JSON 401.
  */
 
 /** What a failed `/auth/me` actually proves. */

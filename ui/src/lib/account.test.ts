@@ -96,6 +96,30 @@ describe('accountFetch: the header, and the stop', () => {
     respond(200, { ok: true });
     await account.accountFetch('/api/v1/auth/me');
     expect(sentHeader()).toBeNull();
+    expect(new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers).get(account.LANGUAGE_HEADER)).toBeNull();
+  });
+
+  it("names the language the page shows, once an account is confirmed, and leaves Accept-Language as it is", async () => {
+    const i18n = await import('./i18n');
+    account.setTabAccount(A);
+    respond(200, { ok: true });
+    await account.accountFetch('/api/v1/items', { headers: { 'Accept-Language': 'en-US,en' } });
+    const sent = new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers);
+    expect(sent.get(account.LANGUAGE_HEADER)).toBe(i18n.shownLanguageTag());
+    expect(sent.get(account.LANGUAGE_HEADER)).toBe('en');
+    expect(sent.get('accept-language')).toBe('en-US,en');
+    expect(account.LANGUAGE_HEADER).toBe('Pingolin-Language');
+  });
+
+  it('names the language on same-origin /api requests only, never on another origin or path', async () => {
+    account.setTabAccount(A);
+    for (const url of ['https://elsewhere.example/api/v1/items', '/assets/x.js']) {
+      respond(200, { ok: true });
+      await account.accountFetch(url);
+    }
+    for (const call of [0, 1]) {
+      expect(new Headers((fetchMock.mock.calls[call][1] as RequestInit).headers).get(account.LANGUAGE_HEADER)).toBeNull();
+    }
   });
 
   it("a 409 account_mismatch stops the tab: handler once, a throw, and no request after it", async () => {

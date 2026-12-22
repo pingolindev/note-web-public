@@ -19,6 +19,7 @@
 import { Component, JSX, onCleanup, onMount } from 'solid-js';
 import { registerBackHandler } from '../lib/backHandlers';
 import { typingHasFocus } from '../lib/keepKeyboard';
+import { t } from '../lib/i18n';
 
 /**
  * A titled dialog for one of the note's tools: colour, labels, attachments.
@@ -37,6 +38,13 @@ interface Props {
   title: string;
   onClose: () => void;
   children: JSX.Element;
+  /**
+   * Open with the focus on the title, not on Done: for a dialog taller than a
+   * phone's screen (a board's card), where focusing Done at the bottom opened
+   * it scrolled past its first fields. Tab goes on from the title to the first
+   * field, and a screen reader reads the dialog from its top.
+   */
+  focusTitle?: boolean;
 }
 
 const NoteToolDialog: Component<Props> = (props) => {
@@ -80,7 +88,13 @@ const NoteToolDialog: Component<Props> = (props) => {
     >
       <div class="modal-card note-tool-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div class="modal-header">
-          <h2 id={titleId}>{props.title}</h2>
+          <h2
+            id={titleId}
+            tabIndex={props.focusTitle ? -1 : undefined}
+            ref={(el) => {
+              if (props.focusTitle && !typingHasFocus()) queueMicrotask(() => el.focus({ preventScroll: true }));
+            }}
+          >{props.title}</h2>
         </div>
         <div class="modal-content note-tool-content">{props.children}</div>
         <div class="modal-actions">
@@ -89,9 +103,9 @@ const NoteToolDialog: Component<Props> = (props) => {
             // Focus Done for keyboard users. Not while someone is typing: a
             // touch opened us without moving the focus (keepKeyboardOnTouch),
             // and taking it now would close the phone's keyboard anyway.
-            ref={(el) => { if (!typingHasFocus()) queueMicrotask(() => el.focus()); }}
+            ref={(el) => { if (!props.focusTitle && !typingHasFocus()) queueMicrotask(() => el.focus()); }}
             onClick={props.onClose}
-          >Done</button>
+          >{t('common.done')}</button>
         </div>
       </div>
     </div>

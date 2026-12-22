@@ -25,6 +25,7 @@
  * widest page fills the width (up to PDF_FIT_MAX on a big screen); zoom goes
  * up to PDF_ZOOM_MAX, and the column then scrolls both ways.
  */
+import { t } from './i18n';
 
 export const PDF_ZOOM_MIN = 1;
 export const PDF_ZOOM_MAX = 4;
@@ -115,5 +116,5 @@ export function zoomScroll(scroll: number, at: number, factor: number): number {
 
 /** What the viewer says when a PDF will not open. */
 export function pdfFailureText(errorName: string | undefined): string {
-  return errorName === 'PasswordException' ? 'This PDF has a password.' : "Couldn't open this PDF.";
+  return errorName === 'PasswordException' ? t('pdf.hasPassword') : t('pdf.couldNotOpen');
 }

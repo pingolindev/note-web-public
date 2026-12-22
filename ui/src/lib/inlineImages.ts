@@ -16,6 +16,8 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t } from './i18n';
+
 /**
  * A note's own images,
  * shown in its text.
@@ -43,7 +45,8 @@ const INLINE_IMAGE_ANY = new RegExp(`(!\\[[^\\]\\n]*\\]\\(attachment:)(${UUID})(
 
 /** The reference for an attachment: its name kept to what the syntax can hold. */
 export function inlineImageRef(id: string, name: string): string {
-  const alt = name.replace(/[[\]\n\r\\]/g, ' ').replace(/\s+/g, ' ').trim() || 'image';
+  // Written into the note: a nameless image is called that in the language shown.
+  const alt = name.replace(/[[\]\n\r\\]/g, ' ').replace(/\s+/g, ' ').trim() || t('editor.imageFallback');
   return `![${alt}](attachment:${id.toLowerCase()})`;
 }
 

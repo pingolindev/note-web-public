@@ -17,7 +17,6 @@
  */
 
 import { Component, For, Show, createMemo, createSignal } from 'solid-js';
-import { apiRequest } from '../lib/apiClient';
 import { sharesInboxStore } from '../stores/sharesInbox';
 import { notebooksStore } from '../stores/notebooks';
 import { notesStore } from '../stores/notes';
@@ -29,7 +28,9 @@ import {
   displayName, inviteGrantText, invitesFrom, type NotebookInvite,
 } from '../lib/notebookInvites';
 import { noteIsInNotebook } from '../lib/notebookId';
-import { REPORT_COPY } from '../lib/reportCopy';
+import { ShareReport } from './ShareReport';
+import { t } from '../lib/i18n';
+import { Marked } from '../lib/i18n/Marked';
 
 interface Props {
   selectedNotebook: string | null;
@@ -60,53 +61,7 @@ const SharedNotebooks: Component<Props> = (props) => {
   // ---- Article 16 DSA: notice and action ---------------------------------
   // The control lives beside Accept and Decline because this is the moment a
   // recipient is deciding about a share, and reporting is the third thing they
-  // might want to do with it. Article 16 attaches to being a hosting service
-  // rather than to publishing, so it applies although notes are shared only
-  // with named people: the person a note was shared with is the only one who
-  // can encounter a note they did not write.
-  const [reporting, setReporting] = createSignal<string | null>(null);
-  const [reason, setReason] = createSignal('');
-  const [reportEmail, setReportEmail] = createSignal('');
-  const [goodFaith, setGoodFaith] = createSignal(false);
-  const [reportError, setReportError] = createSignal<string | null>(null);
-  const [reference, setReference] = createSignal<string | null>(null);
-
-  // Article 16(2)(a) wants a substantiated explanation and 16(2)(d) the
-  // good-faith statement. Both are gated here as well as on the server so the
-  // reporter learns what is missing while they are still looking at the form.
-  const canReport = () => reason().trim().length >= 20 && goodFaith() && !busy();
-
-  const resetReport = () => {
-    setReporting(null);
-    setReason('');
-    setReportEmail('');
-    setGoodFaith(false);
-    setReportError(null);
-  };
-
-  const submitReport = async (invite: NotebookInvite) => {
-    if (!canReport()) return;
-    setBusy(true);
-    setReportError(null);
-    const res = await apiRequest<{ reference: string }>(
-      `/api/v1/shares/inbox/${invite.shareId}/report`,
-      {
-        method: 'POST',
-        body: {
-          reason: reason().trim(),
-          reporter_email: reportEmail().trim() || null,
-          good_faith: goodFaith(),
-        },
-      },
-    );
-    setBusy(false);
-    if (res.success) {
-      setReference(res.data.reference);
-      setReporting(null);
-    } else {
-      setReportError(res.error || "Couldn't send the report. Email abuse@mail.pingolin.com instead.");
-    }
-  };
+  // might want to do with it (components/ShareReport).
 
   const invites = createMemo<NotebookInvite[]>(() =>
     invitesFrom(
@@ -152,10 +107,11 @@ const SharedNotebooks: Component<Props> = (props) => {
     if (!email) return;
     // The same question a note's card asks before a block, word for word
     // (NotesView `handleBlock`; kept the same by lib/blockedPeople.test).
+    const question = t('notes.blockQuestion', { email });
     if (!(await confirmAction({
-      message: `Block ${email}?`,
-      detail: "Their shared notes will be removed from your inbox and you won't receive future shares from them. You can unblock them later in Settings.",
-      confirmLabel: 'Block sender',
+      message: question,
+      detail: t('notes.blockDetail'),
+      confirmLabel: t('notes.blockSender'),
       destructive: true,
     }))) return;
     setBusy(true);
@@ -247,7 +203,7 @@ const SharedNotebooks: Component<Props> = (props) => {
     <Show when={invites().length > 0}>
       <div class="sidebar-section">
         <div class="sidebar-section-header">
-          <span>Shared Notebooks</span>
+          <span>{t('sharedNotebooks.title')}</span>
         </div>
 
         <For each={invites()}>
@@ -260,16 +216,20 @@ const SharedNotebooks: Component<Props> = (props) => {
                   if (invite.accepted) props.onSelect(invite.notebookId);
                   else setDeciding(deciding() === invite.notebookId ? null : invite.notebookId);
                 }}
-                title={invite.accepted
-                  ? `Shared by ${invite.sharer}`
-                  : `${invite.sharer} wants to share this notebook with you`}
+                title={invite.sharerEmail
+                  ? (invite.accepted
+                    ? t('sharedNotebooks.sharedBy', { sharer: invite.sharer })
+                    : t('sharedNotebooks.wantsToShare', { sharer: invite.sharer }))
+                  : (invite.accepted
+                    ? t('sharedNotebooks.sharedByUnknown')
+                    : t('sharedNotebooks.wantsToShareUnknown'))}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
                 <span class="sidebar-item-name">{displayName(invite)}</span>
                 <div class="sidebar-item-right">
                   <Show when={invite.accepted} fallback={
-                    <span class="sidebar-item-count sidebar-item-unread" title="Awaiting your answer">
-                      new
+                    <span class="sidebar-item-count sidebar-item-unread" title={t('sharedNotebooks.awaitingAnswer')}>
+                      {t('sharedNotebooks.new')}
                     </span>
                   }>
                     <span class="sidebar-item-count">{noteCount(invite.notebookId)}</span>
@@ -280,8 +240,12 @@ const SharedNotebooks: Component<Props> = (props) => {
               <Show when={deciding() === invite.notebookId}>
                 <div class="notebook-invite">
                   <p class="notebook-invite-text">
-                    <strong>{invite.sharer}</strong> shared{' '}
-                    <strong>{displayName(invite)}</strong> with you.
+                    <Marked
+                      words={invite.sharerEmail
+                        ? t('sharedNotebooks.sharedWithYou', { sharer: invite.sharer, name: displayName(invite) })
+                        : t('sharedNotebooks.sharedWithYouUnknown', { name: displayName(invite) })}
+                      tags={{ b: (s) => <strong>{s}</strong> }}
+                    />
                   </p>
                   <Show when={invite.unreadable} fallback={
                     <p class="notebook-invite-text">{inviteGrantText(invite)}</p>
@@ -290,7 +254,7 @@ const SharedNotebooks: Component<Props> = (props) => {
                   </Show>
                   <Show when={failed() === invite.notebookId}>
                     <p class="notebook-invite-warning">
-                      That didn't go through. Check your connection and try again.
+                      {t('common.tryAgainConnection')}
                     </p>
                   </Show>
                   <div class="notebook-invite-actions">
@@ -299,21 +263,21 @@ const SharedNotebooks: Component<Props> = (props) => {
                       disabled={busy() || invite.unreadable}
                       onClick={() => void accept(invite)}
                     >
-                      Accept
+                      {t('sharedNotebooks.accept')}
                     </button>
                     <button
                       class="btn-secondary"
                       disabled={busy()}
                       onClick={() => void decline(invite)}
                     >
-                      Decline
+                      {t('sharedNotebooks.decline')}
                     </button>
                     <Show when={invite.sharerEmail}>
                       <button
                         class="btn-secondary"
                         disabled={busy()}
-                        title={`${BLOCKED_PEOPLE.block} ${invite.sharerEmail}`}
-                        aria-label={`${BLOCKED_PEOPLE.block} ${invite.sharerEmail}`}
+                        title={t('sharedNotebooks.blockNamed', { email: invite.sharerEmail ?? '' })}
+                        aria-label={t('sharedNotebooks.blockNamed', { email: invite.sharerEmail ?? '' })}
                         onClick={() => void block(invite)}
                       >
                         {BLOCKED_PEOPLE.block}
@@ -321,96 +285,7 @@ const SharedNotebooks: Component<Props> = (props) => {
                     </Show>
                   </div>
 
-                  <section class="share-report">
-                    <Show when={reference()}>
-                      {(ref) => (
-                        <div class="share-report-done" role="status">
-                          <p><strong>{REPORT_COPY.received}</strong> {REPORT_COPY.reference} <code>{ref()}</code>.</p>
-                          <p>{REPORT_COPY.next}</p>
-                          <p>{REPORT_COPY.timeframe}</p>
-                          <p>
-                            {REPORT_COPY.support}{' '}
-                            <a href={REPORT_COPY.supportUrl} target="_blank" rel="noopener noreferrer">{REPORT_COPY.supportLink}</a>.
-                          </p>
-                        </div>
-                      )}
-                    </Show>
-
-                    <Show when={!reference() && reporting() !== invite.notebookId}>
-                      <button
-                        type="button"
-                        class="share-report-open"
-                        onClick={() => setReporting(invite.notebookId)}
-                      >
-                        Report this as unlawful
-                      </button>
-                    </Show>
-
-                    <Show when={reporting() === invite.notebookId}>
-                      <form
-                        class="share-report-form"
-                        onSubmit={(e) => { e.preventDefault(); void submitReport(invite); }}
-                      >
-                        <label>
-                          <span>Why do you believe this is unlawful?</span>
-                          <textarea
-                            rows="3"
-                            value={reason()}
-                            onInput={(e) => setReason(e.currentTarget.value)}
-                            placeholder="Tell us what is wrong with it, in enough detail that we can weigh it."
-                            required
-                          />
-                        </label>
-
-                        {/* Article 16(2)(c) exempts reports concerning offences
-                            against a child from naming the reporter. We know who
-                            you are because you are signed in, but the address is
-                            how we write back, and somebody in that position must
-                            be able to withhold it without withholding the
-                            report. */}
-                        <p class="share-report-note">
-                          We use the email address to write back. You can leave it out and your
-                          report still counts. Leave it out if this concerns an offence against a
-                          child. Without it we can't tell you what we decided.
-                        </p>
-
-                        <label>
-                          <span>Email for our reply (optional)</span>
-                          <input
-                            type="email"
-                            value={reportEmail()}
-                            onInput={(e) => setReportEmail(e.currentTarget.value)}
-                            autocomplete="email"
-                          />
-                        </label>
-
-                        <label class="share-report-check">
-                          <input
-                            type="checkbox"
-                            checked={goodFaith()}
-                            onChange={(e) => setGoodFaith(e.currentTarget.checked)}
-                          />
-                          <span>
-                            I believe in good faith that what I have told you here is accurate and
-                            complete.
-                          </span>
-                        </label>
-
-                        <Show when={reportError()}>
-                          <p class="share-report-error" role="alert">{reportError()}</p>
-                        </Show>
-
-                        <div class="share-report-actions">
-                          <button type="button" onClick={resetReport} disabled={busy()}>
-                            Cancel
-                          </button>
-                          <button type="submit" disabled={!canReport()}>
-                            {busy() ? 'Sending…' : 'Send report'}
-                          </button>
-                        </div>
-                      </form>
-                    </Show>
-                  </section>
+                  <ShareReport shareId={invite.shareId} />
                 </div>
               </Show>
             </>

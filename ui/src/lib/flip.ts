@@ -57,6 +57,8 @@
  * one continuous motion rather than snap/restart/snap/restart.
  */
 
+import { motionAllowed } from './motion';
+
 const FLIP_ANIM_KEY = '__flipSlide';
 
 /**
@@ -237,6 +239,8 @@ export function playSlide(oldSnapshots: Map<string, CardSnapshot>, duration = SL
   // one small query per reorder and cannot clear a card that is
   // still moving (clearWhenSettled tests for a running animation).
   document.querySelectorAll<HTMLElement>(`.${SETTLING}`).forEach(clearWhenSettled);
+  // Motion off (lib/motion): the cards simply take their new slots.
+  if (!motionAllowed()) return;
 
   const scrolls = new Map<Element, ScrollOffset>();
   const cards = document.querySelectorAll<HTMLElement>(CARDS);

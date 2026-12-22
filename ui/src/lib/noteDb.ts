@@ -497,6 +497,19 @@ export interface PendingEdit {
    * words nobody wrote here and drop the move.
    */
   sharingOnly?: boolean;
+  /**
+   * On an UPDATE only: the version its changes were made on. Its replay is
+   * checked against it, so a newer version on the server is put together
+   * with it instead of written over (lib/pendingNotes `nextUpdate`, stores/notes
+   * drainPending). Absent on an entry an older page queued: `note.version`.
+   */
+  baseVersion?: number;
+  /**
+   * On an UPDATE only: the note as it was at `baseVersion`, what its changes
+   * are measured from (lib/noteMerge). Absent when not known (an older page's
+   * entry, a board's): a replay the server refuses then keeps both, as a copy.
+   */
+  base?: NoteItem;
 }
 
 export async function queuePending(edit: PendingEdit): Promise<void> {
@@ -597,6 +610,8 @@ export interface NoteDraft {
   title: string;
   body: string;
   checklistItems?: { text: string; checked: boolean }[];
+  /** A board's state (lib/board/model): restored by merging, so any version will do. */
+  boardState?: string;
   labels: string[];
   color: string | null;
   notebookId: string | null;

@@ -25,10 +25,11 @@ import { apiRequest } from './apiClient';
 import { SHELL_SAVE_PARTS_MAX_BYTES, shellSave, shellSaveAvailable, shellSaveOk } from './shellSave';
 import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, type BackupAttachmentRef, type NoteBackup } from './backupFormat';
 import { backupSealer } from './backupContainer';
-import { BACKUP_FILES_MAX_BYTES, BACKUP_JSON, packBackupFiles, sizeText, type PackedFiles } from './backupFiles';
+import { BACKUP_FILES_MAX_BYTES, BACKUP_JSON, packBackupFiles, sizeTextInFile, type PackedFiles } from './backupFiles';
 import { ZipWriter, crc32 } from './backupZip';
 import { decryptWithContentKey, unwrapContentKeyWithVault } from './crypto';
 import { getRetained } from './retainedKeys';
+import { t } from './i18n';
 import type { NoteItem } from '../stores/notes';
 
 /** What goes in the file. */
@@ -40,6 +41,8 @@ export interface BackupSource {
   notebooks: readonly { id: string; name: string }[];
   labelColors: Record<string, string>;
   editorModes: Record<string, string>;
+  /** The account's default editor mode, or null while it has none. */
+  defaultEditorMode?: string | null;
   /** Who each notebook is shared with. A restore never applies it. */
   notebookShares: Record<string, readonly { email: string; permission: 'edit' | 'view' }[]>;
   /** Every reminder: all are counted, the dismissed ones are left out. */
@@ -139,6 +142,11 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
     const notes = source.notes;
     const incompleteReasons: string[] = [];
 
+    // The reasons are part of the file, not of this page: every client writes
+    // them in English (Android's BackupFormat, iOS's BackupExport), and a
+    // restore shows them as written and looks for "attachment" in them
+    // (importers/restoreBackup backupWarnings). So they stay English here.
+    //
     // Notes this client could not open are not in `notes` at all (the sync
     // loop skips a row it cannot decrypt), so without the count below they
     // would leave the file silently short while `isComplete` covered only
@@ -175,7 +183,7 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
         filesKey: sealer?.filesKey,
         // The app saves a file in parts up to its limit; the JSON goes too.
         maxBytes: shellSaveAvailable() ? SHELL_SAVE_PARTS_MAX_BYTES - 32 * 1024 * 1024 : BACKUP_FILES_MAX_BYTES,
-        onProgress: (done, total) => opts.onProgress?.(`Adding files: ${done} of ${total}`),
+        onProgress: (done, total) => opts.onProgress?.(t('backup.addingFiles', { done, total })),
       });
     }
     const carried = packed && !packed.tooBig ? packed : null;
@@ -193,7 +201,7 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
       }
     } else if (withAttachments.length > 0) {
       incompleteReasons.push(packed?.tooBig
-        ? `${withAttachments.length} note(s) have attachments, ${sizeText(packed.bytes)} in all, more than one backup can hold here. This backup lists them but does not contain the files.`
+        ? `${withAttachments.length} note(s) have attachments, ${sizeTextInFile(packed.bytes)} in all, more than one backup can hold here. This backup lists them but does not contain the files.`
         : `${withAttachments.length} note(s) have attachments. Backups list attachments but do not contain the files themselves.`);
     }
 
@@ -222,6 +230,7 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
       notebooks: source.notebooks.map(nb => ({ id: nb.id, name: nb.name })),
       labelColors: source.labelColors,
       editorModes: source.editorModes,
+      ...(source.defaultEditorMode ? { defaultEditorMode: source.defaultEditorMode } : {}),
       notebookShares,
       notes: notes.map(n => ({
         id: n.id,
@@ -233,6 +242,7 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
         isArchived: n.isArchived,
         labels: n.labels,
         ...(n.checklistItems ? { checklistItems: n.checklistItems } : {}),
+        ...(n.boardState ? { boardState: n.boardState } : {}),
         sortOrder: n.sortOrder,
         editMode: n.editMode,
         notebookId: n.notebookId,
@@ -281,8 +291,8 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
         return {
           ok: false,
           error: result === 'too-large'
-            ? 'This backup is too large to save from the app. Use the web app to export it.'
-            : "Couldn't save the backup.",
+            ? t('backup.tooLargeForApp')
+            : t('backup.saveFailed'),
         };
       }
       return { ok: true };
@@ -297,7 +307,7 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
     return { ok: true };
   } catch (e) {
     console.error('export failed:', e);
-    return { ok: false, error: "Couldn't make the backup. Try again." };
+    return { ok: false, error: t('backup.exportFailed') };
   } finally {
     sealer?.dispose();
     opts.onProgress?.('');

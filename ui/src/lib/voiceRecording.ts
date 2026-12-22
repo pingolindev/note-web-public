@@ -31,6 +31,7 @@
  */
 import { createSignal, onCleanup } from 'solid-js';
 import { withWebmDuration } from './webmDuration';
+import { t } from './i18n';
 
 /** Tried in this order. Plain MP4 is AAC in Safari, and Opus where there is
  *  no AAC encoder (Chrome on Linux); Firefox records no MP4 at all. */
@@ -65,10 +66,16 @@ function extensionFor(mime: string): string {
   return type === 'audio/mp4' ? 'm4a' : type === 'audio/ogg' ? 'ogg' : 'webm';
 }
 
-/** "Recording 2026-11-27 14.05.m4a" */
+/**
+ * "Recording 2026-11-27 14.05.m4a": the name the file is kept under in the
+ * note, so the word is in the language shown, the date and time the same in
+ * every language.
+ */
 export function recordingName(at: Date, mime: string): string {
   const p = (n: number) => String(n).padStart(2, '0');
-  return `Recording ${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())} ${p(at.getHours())}.${p(at.getMinutes())}.${extensionFor(mime)}`;
+  const date = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`;
+  const time = `${p(at.getHours())}.${p(at.getMinutes())}`;
+  return `${t('voice.recordingName', { date, time })}.${extensionFor(mime)}`;
 }
 
 /** 0:07, 12:34, 1:02:03 */
@@ -82,9 +89,9 @@ export function clockText(totalSeconds: number): string {
 
 /** Why the microphone could not be had, in one line. */
 export function micErrorText(name: string | undefined): string {
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Microphone access is off.';
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone found.';
-  return "Couldn't start recording.";
+  if (name === 'NotAllowedError' || name === 'SecurityError') return t('voice.micOff');
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return t('voice.noMic');
+  return t('voice.startFailed');
 }
 
 /** Whether this browser or app can record: Record is offered only where it can. */
@@ -92,7 +99,7 @@ export function canRecord(): boolean {
   return typeof window !== 'undefined'
     && typeof MediaRecorder !== 'undefined'
     && typeof navigator.mediaDevices?.getUserMedia === 'function'
-    && pickRecordingType(t => MediaRecorder.isTypeSupported(t)) !== null;
+    && pickRecordingType(type => MediaRecorder.isTypeSupported(type)) !== null;
 }
 
 export type RecorderState = 'idle' | 'starting' | 'recording' | 'saving';
@@ -129,7 +136,7 @@ export function createVoiceRecorder(save: (file: File) => Promise<boolean>) {
   const release = () => {
     clearInterval(timer);
     timer = 0;
-    stream?.getTracks().forEach(t => t.stop());
+    stream?.getTracks().forEach(track => track.stop());
     stream = null;
     recorder = null;
   };
@@ -145,7 +152,7 @@ export function createVoiceRecorder(save: (file: File) => Promise<boolean>) {
     if (state() !== 'idle') return;
     setError('');
     setState('starting');
-    const type = pickRecordingType(t => MediaRecorder.isTypeSupported(t));
+    const type = pickRecordingType(candidate => MediaRecorder.isTypeSupported(candidate));
     let got: MediaStream;
     try {
       got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -155,7 +162,7 @@ export function createVoiceRecorder(save: (file: File) => Promise<boolean>) {
       return;
     }
     // Cancelled while the microphone was being asked for.
-    if (state() !== 'starting') { got.getTracks().forEach(t => t.stop()); return; }
+    if (state() !== 'starting') { got.getTracks().forEach(track => track.stop()); return; }
     stream = got;
     const chunks: Blob[] = [];
     let rec: MediaRecorder;
@@ -164,7 +171,7 @@ export function createVoiceRecorder(save: (file: File) => Promise<boolean>) {
     } catch {
       release();
       setState('idle');
-      setError("Couldn't start recording.");
+      setError(t('voice.startFailed'));
       return;
     }
     recorder = rec;

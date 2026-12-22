@@ -38,12 +38,13 @@ import { getRetained } from './retainedKeys';
 import {
   uploadFile, fetchAttachmentCiphertext, fitsUploadLimit, keepAttachment, type AttachmentRow,
 } from './attachmentUpload';
-import { openAttachmentMeta, blobKeysFor, type OpenedMeta, KEEP_ATTACHMENT_FAILED } from './attachmentTrust';
+import { openAttachmentMeta, blobKeysFor, type OpenedMeta, keepAttachmentFailed } from './attachmentTrust';
 import { autoLoads, notHereText, prepareForUpload, progressFill, reuseRows } from './attachmentMedia';
 import { toJpeg } from './heicConvert';
 import { FILE_CACHE_MAX_ENTRY_BYTES, forgetFile, keepFile, keptFile } from './fileCache';
 import { isVisual } from './receivedImages';
 import { confirmAction } from '../components/ConfirmDialog';
+import { t } from './i18n';
 
 export interface ShownAttachment {
   id: string;
@@ -84,12 +85,18 @@ export interface AttachmentStoreOptions {
    * the reader's own act. Absent: always.
    */
   imagesAllowed?: Accessor<boolean>;
+  /**
+   * The note is shared with this reader to read only (lib/noteAccess): its
+   * files are shown and saved, never added, removed or kept. Absent: never.
+   */
+  readOnly?: Accessor<boolean>;
 }
 
 export type AttachmentStore = ReturnType<typeof createAttachmentStore>;
 
 export function createAttachmentStore(opts: AttachmentStoreOptions) {
   const imagesAllowed = opts.imagesAllowed ?? (() => true);
+  const readOnly = opts.readOnly ?? (() => false);
   /** A picture this note may not show yet (`imagesAllowed`). */
   const held = (contentType: string) => isVisual(contentType) && !imagesAllowed();
   const [loadedBlobs, setLoadedBlobs] = createSignal<Record<string, string>>({}); // by card
@@ -200,16 +207,21 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
     const rows = opts.rows().map((att): ShownAttachment => {
       const card = cardOf(att);
       const opened = openAttachmentMeta(att, opts.noteId, key, retired);
+      // Metadata that opened under no key: a name to show it by, in the
+      // language shown (nothing writes it into the note: Put in text and
+      // Keep need opened metadata).
       if (!opened) {
         return {
-          id: att.id, card, filename: `File ${att.id.slice(0, 6)}`, contentType: '', size: att.size_bytes,
+          id: att.id, card, filename: t('attachments.unopenedFileName', { id: att.id.slice(0, 6) }), contentType: '', size: att.size_bytes,
           blobUrl: blobs[card], opened: null, unconfirmed: false,
         };
       }
       return {
         id: att.id,
         card,
-        filename: opened.filename || 'Untitled',
+        // Put in text writes the name into the note (its alt text): in the
+        // language shown, the word every Note app uses for no title.
+        filename: opened.filename || t('common.untitled'),
         contentType: opened.contentType,
         size: att.size_bytes,
         blobUrl: blobs[card],
@@ -330,13 +342,13 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
   /** Add files to the note, one at a time, with a real progress bar. */
   /** Add files to the note; the ones added, with their ids (the others say why in `error`). */
   const upload = async (files: File[]): Promise<{ id: string; file: File }[]> => {
-    if (files.length === 0) return [];
+    if (files.length === 0 || readOnly()) return [];
     setError('');
     setStorageLimit(false);
     if (!(await opts.ensureNote())) return [];
     const key = opts.contentKey();
     if (!key) {
-      setError("Couldn't add the file. Try again.");
+      setError(t('attachments.addFailed'));
       return [];
     }
     const added: { id: string; file: File }[] = [];
@@ -347,7 +359,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
         setProgress(null);
         const file = await prepareForUpload(picked, toJpeg);
         if (!fitsUploadLimit(file.size)) {
-          setError(`File too large: ${file.name} (max 100 MB)`);
+          setError(t('attachments.fileTooLarge', { count: 1, names: file.name }));
           continue;
         }
         let result;
@@ -355,7 +367,9 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
           // Sealed with the per-note content key so share recipients can open it.
           result = await uploadFile(opts.noteId, file, key, (p) => setProgress(progressFill(p)));
         } catch (e) {
-          setError(`Upload error: ${e instanceof Error ? e.message : 'Unknown'}`);
+          setError(e instanceof Error
+            ? t('attachments.uploadError', { message: e.message })
+            : t('attachments.uploadErrorUnknown'));
           continue;
         }
         if (!result.success) {
@@ -365,7 +379,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
             setStorageLimit(true);
             break;
           }
-          setError(result.error || 'Upload failed');
+          setError(result.error || t('attachments.uploadFailed'));
           continue;
         }
         added.push({ id: result.id ?? '', file });
@@ -405,13 +419,13 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
         const result = blob ? await shellSave(att.filename, att.contentType, blob) : 'failed';
         if (shellSaveOk(result)) { markSeen(att.card); return; }
         setError(result === 'too-large'
-          ? 'This file is too large to save from the app. Use the web app to download it.'
-          : "Couldn't save the file.");
+          ? t('attachments.tooLargeToSave')
+          : t('attachments.saveFailed'));
       } catch (e) {
         // console.error is forwarded to logcat by the shell; an unhandled
         // rejection here would be invisible.
         console.error('shell save failed:', e);
-        setError('Saving failed: ' + (e instanceof Error ? e.message : String(e)));
+        setError(t('attachments.savingFailed', { message: e instanceof Error ? e.message : String(e) }));
       }
       return;
     }
@@ -424,10 +438,11 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
 
   /** Delete one attachment, after asking. True when it was deleted. */
   const remove = async (attId: string): Promise<boolean> => {
+    if (readOnly()) return false;
     if (!(await confirmAction({
-      message: 'Delete this attachment?',
-      detail: 'The file is removed from the note and from storage. This cannot be undone.',
-      confirmLabel: 'Delete attachment',
+      message: t('attachments.deleteQuestion'),
+      detail: t('attachments.deleteDetail'),
+      confirmLabel: t('attachments.deleteConfirm'),
       destructive: true,
     }))) return false;
     await apiRequest(`/api/v1/attachments/${attId}`, { method: 'DELETE' });
@@ -443,7 +458,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
   // re-reads its list when it lands (attachmentsResealed).
   const keep = async (att: ShownAttachment) => {
     const key = opts.contentKey();
-    if (!key) return;
+    if (!key || readOnly()) return;
     setError('');
     setKeeping(att.card);
     try {
@@ -456,10 +471,10 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
         held: blob && opened ? { blob, opened } : undefined,
         currentKey: key,
       });
-      if (!ok) setError(KEEP_ATTACHMENT_FAILED);
+      if (!ok) setError(keepAttachmentFailed());
     } catch (e) {
       console.warn('[note] keep attachment failed', att.id, e);
-      setError(KEEP_ATTACHMENT_FAILED);
+      setError(keepAttachmentFailed());
     } finally {
       setKeeping(null);
     }
@@ -481,5 +496,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
     pdfThumbs: () => (imagesAllowed() ? pdfThumbs() : {}),
     /** Whether the note's pictures may show (`imagesAllowed`). */
     imagesAllowed,
+    /** Files are only shown and saved here (`readOnly`). */
+    readOnly,
   };
 }

@@ -99,3 +99,90 @@ describe("the contacts' ML-DSA pin pass", () => {
     expect(o.pinned).toEqual([]);
   });
 });
+
+// The same pass keeps contacts' post-quantum-only
+// statements. The inbox's word is the reason to ask; the statement is kept only through `keep`
+// (crypto keepContactPqOnly), after the contact's ML-DSA key is pinned; a contact with a
+// statement kept, or with an entry that does not read, is not asked about.
+describe('the pass keeps post-quantum-only statements', () => {
+  const said = { pq_only_signature: '51', pq_only_mldsa_signature: '52' };
+
+  function keeping(over: { kept?: Record<string, 'kept' | 'none' | 'unreadable'>; outcomes?: Record<string, string | Error>; withKey?: Set<string>;
+    list?: ListedMlDsaUser[] } = {}) {
+    const keeps: Array<{ id: string; pinnedThen: boolean; served: { signatureHex: string; mldsaSignatureHex: string } }> = [];
+    const withKey = new Set(over.withKey ?? []);
+    const d = deps({
+      batch: 10,
+      pinnedKey: (id) => (withKey.has(id) ? 'pinned' : null),
+      lookup: async (emails) => {
+        d.lookups.push(emails);
+        return over.list ?? [user(BOB, 'bob@x.test', said), user(CAROL, 'carol@x.test'), user(DAN, 'dan@x.test', said)];
+      },
+      kept: (id) => over.kept?.[id] ?? 'none',
+      keep: async (id, served) => {
+        keeps.push({ id, pinnedThen: withKey.has(id), served });
+        const outcome = over.outcomes?.[id] ?? 'kept';
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+      },
+    });
+    const pin = d.pin;
+    d.pin = async (id, served) => { const state = await pin(id, served); withKey.add(id); return state; };
+    return Object.assign(d, { keeps });
+  }
+  const contact = (userId: string, email: string, saidPqOnly = false) => ({ userId, email, saidPqOnly });
+
+  it('asks about a contact the inbox named with nothing kept, even with their ML-DSA key pinned, and keeps what verifies', async () => {
+    const d = keeping({ withKey: new Set([BOB, CAROL]) });
+    const r = await pinContactsMldsaKeys([contact(BOB, 'bob@x.test', true), contact(CAROL, 'carol@x.test')], d);
+    expect(d.lookups).toEqual([['bob@x.test']]);
+    expect(d.keeps).toEqual([{ id: BOB, pinnedThen: true, served: { signatureHex: '51', mldsaSignatureHex: '52' } }]);
+    expect(r.keptOnly).toEqual([BOB]);
+    expect(d.pins, 'nobody needed pinning').toEqual([]);
+  });
+
+  it('does not ask for a contact whose statement is kept or whose entry does not read, nor for one the inbox did not name', async () => {
+    for (const state of ['kept', 'unreadable'] as const) {
+      const d = keeping({ withKey: new Set([BOB]), kept: { [BOB]: state } });
+      expect((await pinContactsMldsaKeys([contact(BOB, 'bob@x.test', true)], d)).asked, state).toEqual([]);
+      expect(d.keeps).toEqual([]);
+    }
+    const d = keeping({ withKey: new Set([BOB]) });
+    expect((await pinContactsMldsaKeys([contact(BOB, 'bob@x.test', false)], d)).asked).toEqual([]);
+    expect(d.lookups).toEqual([]);
+  });
+
+  it('keeps only after the pin: a contact whose ML-DSA key is pinned on this pass is kept on the same pass', async () => {
+    const d = keeping();
+    const r = await pinContactsMldsaKeys([contact(BOB, 'bob@x.test', true)], d);
+    expect(r.pinned).toEqual([BOB]);
+    expect(d.keeps).toHaveLength(1);
+    expect(d.keeps[0], 'the pin came first').toMatchObject({ id: BOB, pinnedThen: true });
+    expect(r.keptOnly).toEqual([BOB]);
+  });
+
+  it('keeps a statement that comes with a key lookup the inbox did not name, and nothing with one signature', async () => {
+    // Dan is asked about for his key; his statement comes with the answer and is kept too.
+    const d = keeping({ list: [user(DAN, 'dan@x.test', said), user(BOB, 'bob@x.test', { pq_only_signature: '51' })] });
+    const r = await pinContactsMldsaKeys([contact(DAN, 'dan@x.test'), contact(BOB, 'bob@x.test')], d);
+    expect(d.keeps.map((k) => k.id)).toEqual([DAN]);
+    expect(r.keptOnly).toEqual([DAN]);
+  });
+
+  it('reports a statement that was not kept without failing, and asks again only after the hour', async () => {
+    const d = keeping({ withKey: new Set([BOB, DAN]), outcomes: { [BOB]: 'not-verified', [DAN]: new Error('storage') } });
+    const both = [contact(BOB, 'bob@x.test', true), contact(DAN, 'dan@x.test', true)];
+    const r = await pinContactsMldsaKeys(both, d);
+    expect(r.keptOnly).toEqual([]);
+    expect(r.notKept).toEqual([{ userId: BOB, outcome: 'not-verified' }, { userId: DAN, outcome: 'error' }]);
+    expect((await pinContactsMldsaKeys(both, d)).asked).toEqual([]);
+    d.advance(MLDSA_ASK_INTERVAL_MS);
+    expect((await pinContactsMldsaKeys(both, d)).asked).toEqual([BOB, DAN]);
+  });
+
+  it('without the keep functions the pass is the key pass it was', async () => {
+    const d = deps({ withKey: new Set([BOB]) });
+    const r = await pinContactsMldsaKeys([contact(BOB, 'bob@x.test', true)], d);
+    expect(r).toMatchObject({ asked: [], keptOnly: [], notKept: [] });
+  });
+});

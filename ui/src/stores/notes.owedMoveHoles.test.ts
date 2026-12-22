@@ -569,7 +569,19 @@ describe('the sign-out\'s flush while a drain is already going', () => {
 });
 
 describe('the conflict copy a replay makes', () => {
-  it('words typed offline on a card in nb, and another device moved the note to solo meanwhile: the copy is filed where the server has it', async () => {
+  it('words typed offline on a card in nb, and another device moved the note to solo and wrote other words meanwhile: the copy is filed where the server has it', async () => {
+    const id = await onTheServerIn('nb');
+    server.down = true;
+    await notesStore.updateNote(id, { body: 'typed offline on the train' });
+    const row = server.rows.get(id)!;
+    row.encrypted_content = JSON.stringify({ ...JSON.parse(row.encrypted_content), notebook_id: 'solo', body: 'written at home' });
+    row.notebook_id = 'solo'; row.version += 1; row.updated_at = tick();
+    server.down = false;
+    await notesStore.flushPending();
+    expect(conflictCopies().map(p => p.notebook_id ?? null)).toEqual(['solo']);
+  });
+
+  it('words typed offline on a card in nb, and another device only moved the note to solo: no copy, the words go in, in solo', async () => {
     const id = await onTheServerIn('nb');
     server.down = true;
     await notesStore.updateNote(id, { body: 'typed offline on the train' });
@@ -578,7 +590,8 @@ describe('the conflict copy a replay makes', () => {
     row.notebook_id = 'solo'; row.version += 1; row.updated_at = tick();
     server.down = false;
     await notesStore.flushPending();
-    expect(conflictCopies().map(p => p.notebook_id ?? null)).toEqual(['solo']);
+    expect(conflictCopies()).toEqual([]);
+    expect(JSON.parse(server.rows.get(id)!.encrypted_content)).toMatchObject({ body: 'typed offline on the train', notebook_id: 'solo' });
   });
 
   it('words typed and the note moved to solo offline, and another device\'s words meanwhile: the copy is filed where the move puts it, never with nb\'s people', async () => {

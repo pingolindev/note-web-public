@@ -23,6 +23,8 @@
  * The store maintains a local cache in memory and syncs via delta pull/push.
  */
 
+import { t } from '../lib/i18n';
+import { boardBodyHash, editedElsewhere } from '../lib/board/bodyHash';
 import { createSignal, createMemo, createRoot } from 'solid-js';
 import { apiRequest } from '../lib/apiClient';
 import {
@@ -49,6 +51,7 @@ import { listAttachmentsForRekey } from '../lib/attachmentUpload';
 import { needsKeyLookup, recipientsForNewNote, withLookedUpKeys, type FanOutRecipient } from '../lib/notebookFanOut';
 import { lookupDirectoryKeys } from '../lib/recipientKeys';
 import { shareHealthStore } from './shareHealth';
+import { takedownsStore } from './takedowns';
 import { planDrop, compareNoteOrder, isPositionOnly, canWriteNote,
          createSwapGate, resetSwapGate, releaseLatch, considerSwap, type Pointer } from '../lib/dropOrder';
 import * as noteDb from '../lib/noteDb';
@@ -57,12 +60,15 @@ import { awaitsInvitation, pendingNotebookIds, unansweredFrom, type InvitationSt
 import { matchesSearch } from '../lib/noteSearch';
 import { moveOfPeople, sameNotebook, serverNotebook, settled, withChange, type Addressed } from '../lib/notebookMove';
 import { noteDocument } from '../lib/noteDocument';
+import { readOnlyNote } from '../lib/noteAccess';
 import { parseCover, type NoteCover } from '../lib/noteCover';
 import { askTwice } from '../lib/askTwice';
 import { positivelyOwn, rescuePlan, type RescueOutcome } from '../lib/noteRescue';
 import {
   placeNote, shouldShowQueued, editsIn, hasEdits, foldIntoCreate, createFromCard, afterCreate, afterLanding, carriesText,
+  nextUpdate, type UpdateBase,
 } from '../lib/pendingNotes';
+import { mergeNotes } from '../lib/noteMerge';
 import { isAccountStop, isStopped, scopedGetItem, scopedRemoveItem, scopedSetItem, tryCanonicalAccountId } from '../lib/account';
 import { awaitingParentRefusal } from '../lib/family';
 import { registerOwnNoteCheck } from '../lib/ownNotes';
@@ -112,7 +118,7 @@ export function ownsSharedCache(): boolean {
 const KNOWN_CONTENT_KEYS = new Set([
   'title', 'body', 'note_type', 'color', 'is_pinned', 'is_archived',
   'labels', 'checklist_items', 'sort_order', 'edit_mode', 'notebook_id',
-  'has_attachments', 'cover',
+  'has_attachments', 'cover', 'board_state', 'board_body_hash',
 ]);
 
 /** Everything in the decrypted JSON that isn't ours, kept verbatim. */
@@ -135,6 +141,14 @@ export interface NoteItem {
   isArchived: boolean;
   labels: string[];
   checklistItems?: { text: string; checked: boolean }[];
+  /**
+   * A board's own state (note type "board"): its Yjs document, base64
+   * (lib/board/model). The board is read from this; `body` is written from it
+   * at every save. Absent on every other note.
+   */
+  boardState?: string;
+  /** The hash of the text the board last wrote beside its state (lib/board/bodyHash). */
+  boardBodyHash?: string;
   sortOrder: number;
   editMode: 'rich' | 'markdown';
   notebookId: string | null;
@@ -291,6 +305,10 @@ interface NewNoteContent {
   edit_mode: string;
   notebook_id: string | null;
   has_attachments: boolean;
+  /** A board's state; only on a board. */
+  board_state?: string;
+  /** Its text's hash, written with it (lib/board/bodyHash). */
+  board_body_hash?: string;
 }
 
 /**
@@ -322,6 +340,8 @@ function localNote(
     isArchived: false,
     labels: content.labels,
     checklistItems: content.checklist_items || undefined,
+    ...(content.board_state ? { boardState: content.board_state } : {}),
+    ...(content.board_body_hash ? { boardBodyHash: content.board_body_hash } : {}),
     sortOrder: content.sort_order,
     editMode: content.edit_mode as 'rich' | 'markdown',
     notebookId: content.notebook_id,
@@ -459,11 +479,24 @@ const [lastSync, setLastSync] = createSignal<string | null>(null);
 // cursor). Sent back as `since_id`; null on first sync → backend safely
 // falls back to a plain `updated_at > since`.
 const [lastSyncId, setLastSyncId] = createSignal<string | null>(null);
+/**
+ * A pull has finished since this page loaded: the notes are the server's as
+ * of then, not only this browser's cache. What acts on a note's content as
+ * the server has it waits for this (a board's card reminders, NoteModal).
+ */
+const [pulledThisPage, setPulledThisPage] = createSignal(false);
 const [cacheLoaded, setCacheLoaded] = createSignal(false);
 // Raised when note creation is rejected for hitting the free note cap (402
 // quota_notes_exceeded). NotesView watches this to show the upgrade prompt
 // instead of the create silently returning null.
 const [noteLimitReached, setNoteLimitReached] = createSignal(false);
+/**
+ * The free plan's shared notes (its `max_shared_items`) when a restore just
+ * brought a note back without its people: it would have made one shared note
+ * too many.
+ * NotesView says so once; null when there is nothing to say.
+ */
+const [restoredUnshared, setRestoredUnshared] = createSignal<number | null>(null);
 /**
  * Ids of rows the server sent that this client could not open.
  *
@@ -665,6 +698,30 @@ const rescuingNotes = new Set<string>();
 const deletedWhileSaving = new Set<string>();
 
 /**
+ * How a queued update goes again: checked against the version it was made on,
+ * and, when the server has moved on, put together with the newer version
+ * (lib/noteMerge) and saved on it; only a real clash is kept as a copy. Sent
+ * on whatever the store holds instead, as it is, it would replace what changed
+ * elsewhere meanwhile: on a page's first load the sync comes before the
+ * replay, so the store holds the server's newer row by then. An entry an
+ * older page queued says no base: its replay is checked against the version
+ * on its card, and a refusal keeps both. A board goes as it always has: its
+ * own path merges its state when it is sent (withStoredBoard).
+ */
+export function replayOf(p: noteDb.PendingEdit): [number | undefined, ConflictMerge | undefined, number, Partial<NoteItem> | undefined] {
+  // A board: on its version too, but nothing is put together here. Its own
+  // 409 path takes the server's board in by union, keeps the fields this edit
+  // did not change as the server has them (unchangedLeftOut), and never makes
+  // a copy. One queued with no base goes as it always has.
+  if (isBoardWrite(p.note, {})) {
+    return p.base ? [p.baseVersion ?? p.note.version, undefined, 0, p.base] : [undefined, undefined, 0, undefined];
+  }
+  const base = p.base;
+  const version = p.baseVersion ?? (p.note.version > 0 ? p.note.version : undefined);
+  return [version, base ? (theirs) => mergeNotes(base, p.note, theirs) : undefined, 0, base];
+}
+
+/**
  * One pass over the offline queue.
  *
  * op:'create' replays as a create reusing the original id, so a still-offline
@@ -686,7 +743,7 @@ async function drainPending(): Promise<void> {
       : p.sharingOnly
         // Only a move's sharing is owed: no words are sent.
         ? await notesStore.carryOwedMove(p.id, p.note)
-        : await notesStore.updateNote(p.id, p.note);
+        : await notesStore.updateNote(p.id, p.note, false, ...replayOf(p));
     // A create and an update each end their own entry: removed, kept, or (a
     // create whose card was edited meanwhile) turned into the update of those
     // edits. Removing it here as well would delete that update, and with it the
@@ -941,16 +998,31 @@ function wordsOf(doc: Record<string, unknown>): string {
  * edit is folded into it instead, and never takes its place
  * (lib/pendingNotes).
  *
- * @returns the create that now carries the edit, or null when the edit was
- *   queued as an update, as for any note the server has.
+ * An update waits with the version it was made on (`made`) and the note as it
+ * was then, and takes in a change still waiting for the note (lib/pendingNotes
+ * `nextUpdate`): so its replay is put together with whatever the server has
+ * by then (drainPending), never written over it. A waiting change that cannot
+ * be put together with this one is kept as a note of its own. A board waits
+ * as it always has: its own path merges its state when it is sent.
+ *
+ * @returns `create`: the create that now carries the edit, or null when the
+ *   edit was queued as an update, as for any note the server has. `carried`:
+ *   that update, when it holds a change still waiting that this edit's card
+ *   does not show; the save sends it instead of the edit alone.
  */
-async function queueEdit(id: string, existing: NoteItem, content: Partial<NoteItem>): Promise<noteDb.PendingEdit | null> {
+async function queueEdit(
+  id: string,
+  existing: NoteItem,
+  content: Partial<NoteItem>,
+  made: UpdateBase<NoteItem>,
+  ownedNote: boolean,
+): Promise<{ create: noteDb.PendingEdit | null; carried: noteDb.PendingEdit | null }> {
   const entry = await noteDb.getPending(id);
   const change = editsIn(content);
   if (entry?.op === 'create') {
     const folded = foldIntoCreate(entry, change);
     await noteDb.queuePending(folded);
-    return folded;
+    return { create: folded, carried: null };
   }
   // A card that says it is waiting, and no create behind it: a state an
   // older version can leave in a browser. The card is the only copy of the
@@ -959,18 +1031,46 @@ async function queueEdit(id: string, existing: NoteItem, content: Partial<NoteIt
   if (waitsForItsCreate(card)) {
     const remade = createFromCard(card, change, new Date().toISOString());
     await noteDb.queuePending(remade);
-    return remade;
+    return { create: remade, carried: null };
   }
-  await noteDb.queuePending({
+  // The whole card as it will be, remembering where the note's sharing is
+  // while a move is owed: a pull or a conflict may take that off the card
+  // before the drain comes.
+  const note = withOwedMove(existing, content);
+  const queuedAt = new Date().toISOString();
+  if (isBoardWrite(existing, content)) {
+    // A board's state merges by union when it is sent, so the entry is its
+    // card as before. It keeps the base its other fields are measured from
+    // (unchangedLeftOut): a waiting board edit's, on the same version.
+    const waitingBoard = entry?.op === 'update' && !entry.sharingOnly && isBoardWrite(entry.note, {})
+      && (entry.baseVersion ?? entry.note.version) === made.baseVersion ? entry : null;
+    const base = waitingBoard ? waitingBoard.base : made.base ?? undefined;
+    await noteDb.queuePending({ id, note, op: 'update', queuedAt, baseVersion: made.baseVersion, ...(base ? { base } : {}) });
+    return { create: null, carried: null };
+  }
+  // Only a move's sharing waiting (its words are up), a board's update, or
+  // none: nothing of it to take in.
+  const waiting = entry?.op === 'update' && !entry.sharingOnly && !isBoardWrite(entry.note, {})
+    ? { note: entry.note, baseVersion: entry.baseVersion ?? entry.note.version, base: entry.base ?? null }
+    : null;
+  // The card this edit was made on shows the waiting change: it is the card
+  // the change left (not one a pull put back as the server had it).
+  const onWaitingCard = waiting !== null && JSON.stringify(noteDocument(existing)) === JSON.stringify(noteDocument(waiting.note));
+  const next = nextUpdate(waiting, { note, ...made, onWaitingCard }, mergeNotes);
+  if (next.copy) await forkConflictCopy(next.copy, {}, ownedNote);
+  const update: noteDb.PendingEdit = {
     id,
-    // The whole card as it will be, remembering where the note's sharing is
-    // while a move is owed: a pull or a conflict may take that off the card
-    // before the drain comes.
-    note: withOwedMove(existing, content),
+    note: next.note,
     op: 'update',
-    queuedAt: new Date().toISOString(),
-  });
-  return null;
+    queuedAt,
+    baseVersion: next.baseVersion,
+    ...(next.base ? { base: next.base } : {}),
+  };
+  await noteDb.queuePending(update);
+  // A change still waiting that is not on the card (a pull put the server's
+  // note back over it) goes with this one: the save sends the queued card.
+  const alone = JSON.stringify(noteDocument(existing, note));
+  return { create: null, carried: JSON.stringify(noteDocument(existing, next.note)) === alone ? null : update };
 }
 
 /**
@@ -1007,7 +1107,10 @@ async function endCreate(
     await noteDb.removePending(id);
     return null;
   }
-  await noteDb.queuePending(next.queue);
+  // Made on the note as the server has it now (a board waits as it always has).
+  await noteDb.queuePending(isBoardWrite(onServer, {})
+    ? next.queue
+    : { ...next.queue, baseVersion: onServer.version, base: onServer });
   return next.edits;
 }
 
@@ -1086,8 +1189,10 @@ async function requeueWaitingCards(pending: noteDb.PendingEdit[]): Promise<boole
  * `ownedNote` decides whether the fork inherits the notebook: a recipient's
  * fork of a shared note must not try to join the owner's notebook (the
  * grouping id belongs to them, and the server would refuse or misfile it).
- * `extras` are not carried: createNote has no channel for them, and a
- * conflict copy losing unknown cross-client fields beats losing the body.
+ * `extras` go into the copy as they are, as both phone apps keep them in
+ * theirs: a field only another client knows (a newer kind of note's own
+ * data) would otherwise be gone from the copy, which holds the only copy of
+ * this edit.
  * A 402 at the cap leaves the fork uncreated and returns false, so the
  * editor keeps the text dirty rather than dropping it.
  */
@@ -1114,7 +1219,11 @@ async function forkConflictCopy(
   moves = false,
 ): Promise<boolean> {
   const local = { ...existing, ...content };
-  const title = `${(local.title ?? '').trim() || 'Untitled'} (conflict copy)`;
+  // Written into the note, so in the language shown, in the words all three
+  // apps write: "<title> (conflict copy)", and
+  // "Conflict copy" alone for a note with no title.
+  const kept = (local.title ?? '').trim();
+  const title = kept ? t('notes.conflictCopyTitle', { title: kept }) : t('notes.conflictCopyUntitled');
   const filedIn = !ownedNote ? undefined
     : moves || serverHas === undefined ? local.notebookId
     : serverHas === 'unread' ? null
@@ -1126,8 +1235,12 @@ async function forkConflictCopy(
     color: local.color,
     labels: local.labels,
     checklistItems: local.checklistItems,
+    // A board's copy is the board: without its state it would be rebuilt
+    // from its text and lose what the text does not carry.
+    boardState: local.boardState,
     editMode: local.editMode,
     notebookId: filedIn,
+    extras: local.extras,
   });
   if (created.note === null && !created.queued) return false;
   // Pull the server's winning state over the original. Fire-and-forget: the
@@ -1136,6 +1249,103 @@ async function forkConflictCopy(
   void notesStore.sync();
   return true;
 }
+
+/** A board (lib/board/model): its saves merge with what is there; they never replace it. */
+function isBoardWrite(existing: NoteItem, content: Partial<NoteItem>): boolean {
+  return (content.noteType ?? existing.noteType) === 'board';
+}
+
+/**
+ * The board a save writes, with everything the store's row holds of it too:
+ * a newer save a sync brought in while the board was open, or the server's,
+ * taken in after a refused save. The text is written again from the result.
+ */
+async function withStoredBoard(existing: NoteItem, content: Partial<NoteItem>): Promise<Partial<NoteItem>> {
+  if (!content.boardState || !existing.boardState || content.boardState === existing.boardState) return content;
+  const { mergeBoardFields } = await import('../lib/board/merge');
+  const merged = mergeBoardFields([content.boardState, existing.boardState]);
+  return merged ? { ...content, ...merged } : content;
+}
+
+/** A board's own text, written from its state (none for a state that does not read). */
+async function boardTextOf(state: string | undefined): Promise<Partial<NoteItem>> {
+  if (!state) return {};
+  const { mergeBoardFields } = await import('../lib/board/merge');
+  const fields = mergeBoardFields([state]);
+  return fields ? { body: fields.body } : {};
+}
+
+/** Older pages' text already kept from this page, by note and text: kept once. */
+const keptOlderText = new Set<string>();
+
+/**
+ * A board whose text an older page edited (lib/board/bodyHash): that text, as
+ * a note of its own in this person's notes, before the board's next write puts
+ * the board's own text back. The board wins; the text is not lost.
+ * Kept once a text, by this page.
+ */
+async function keepOlderPagesText(existing: NoteItem): Promise<void> {
+  if (!editedElsewhere(existing)) return;
+  const key = `${existing.id}:${boardBodyHash(existing.body)}`;
+  if (keptOlderText.has(key)) return;
+  keptOlderText.add(key);
+  const own = existing.openedVia !== 'share' && !existing.foreignOwner;
+  await notesStore.createNote({
+    title: t('board.olderAppText'),
+    body: existing.body,
+    noteType: 'text',
+    ...(own && existing.notebookId ? { notebookId: existing.notebookId } : {}),
+  });
+}
+
+/**
+ * What a board write refused as stale (409) goes again with: its own board and
+ * whatever this device still holds of it (the row, and a save waiting in the
+ * queue). A write that carries none of the board (a pin, a colour, a cover)
+ * would otherwise go again on the server's row alone, and a board save still
+ * waiting (refused by a server that was down) would be gone from the row and
+ * the queue alike. The retry then merges this
+ * with the server's board (withStoredBoard).
+ */
+async function boardRetryOf(id: string, existing: NoteItem, content: Partial<NoteItem>): Promise<Partial<NoteItem>> {
+  const entry = ownsSharedCache() ? await noteDb.getPending(id) : null;
+  const queued = entry?.op === 'update' ? entry.note.boardState : undefined;
+  const states = [...new Set([content.boardState, existing.boardState, queued].filter((s): s is string => !!s))];
+  if (states.length === 0) return content;
+  if (states.length === 1) return content.boardState === states[0] ? content : { ...content, boardState: states[0] };
+  const { mergeBoardFields } = await import('../lib/board/merge');
+  const merged = mergeBoardFields(states);
+  return merged ? { ...content, ...merged } : { ...content, boardState: content.boardState ?? existing.boardState };
+}
+
+/**
+ * A board edit going again after a refusal (409), less the fields it did not
+ * change: the ones still as they were on the version it was made on (`base`).
+ * The server's row keeps its own (a rename, a colour, a pin made on another
+ * device meanwhile); a queued board edit is its whole card, and would put
+ * the old ones back. The board and its text stay: they merge by union
+ * (boardRetryOf). Both sides changed a field: this edit's, never a copy.
+ */
+function unchangedLeftOut(content: Partial<NoteItem>, base: NoteItem | null): Partial<NoteItem> {
+  if (!base) return content;
+  const out: Partial<NoteItem> = { ...content };
+  const fields = ['title', 'color', 'labels', 'isPinned', 'isArchived', 'notebookId', 'sortOrder', 'editMode', 'hasAttachments', 'cover'] as const;
+  for (const field of fields) {
+    if (out[field] !== undefined && JSON.stringify(out[field] ?? null) === JSON.stringify(base[field] ?? null)) delete out[field];
+  }
+  return out;
+}
+
+/**
+ * How an open note's save is put together with the newer version the server
+ * refused it against (409): given that version, what to save on top of it, or
+ * null when the two edits clash, and a conflict copy keeps ours as before.
+ * The note window passes one for a checklist (lib/checklistMerge).
+ */
+export type ConflictMerge = (theirs: NoteItem) => Partial<NoteItem> | null;
+
+/** Refused again because someone saved meanwhile: put together again, this many times at most, then a copy. */
+const MERGE_ROUNDS = 3;
 
 /**
  * A server row → the decrypted note, or null when this client cannot open it.
@@ -1206,6 +1416,8 @@ function decryptServerItem(item: ServerItem, myUserId: string | null): NoteItem 
       isArchived: parsed.is_archived || false,
       labels: parsed.labels || [],
       checklistItems: parsed.checklist_items,
+      ...(typeof parsed.board_state === 'string' ? { boardState: parsed.board_state } : {}),
+      ...(typeof parsed.board_body_hash === 'string' ? { boardBodyHash: parsed.board_body_hash } : {}),
       sortOrder: parsed.sort_order ?? 0,
       editMode: parsed.edit_mode || 'rich',
       ...receiveNotebookId(parsed.notebook_id, fromIncomingShare),
@@ -1366,6 +1578,13 @@ async function passOnToNotebook(
    */
   contentKeyGeneration?: number,
 ): Promise<void> {
+  // A copyright takedown holds the notebook (stores/takedowns): nothing put in
+  // it goes to its people, whatever its standing list still names. The server
+  // can't tell this from a share the owner chose, and a note put in afterwards
+  // is not held itself, so its own Share panel still shares it.
+  // Read again first: a takedown made while the page is open counts at once.
+  await takedownsStore.load();
+  if (takedownsStore.isHeld(notebookId)) return;
   // Someone invited before they had an account, who has one now: their
   // invitation first, and the notebook with it (lib/finishInvitations).
   await finishInvitationsIn(notebookId);
@@ -1425,8 +1644,9 @@ async function resendUnsent(notebookId?: string, except?: string): Promise<void>
       // who were not in the one it left, taking them to have it, so this entry
       // must not be forgotten.
       const where = n?.notebookId ?? null;
+      // A notebook a copyright takedown holds owes its people nothing (passOnToNotebook).
       if (!n || n.deleted || !where || openedWith(n) === 'share'
-        || !n.wrappedContentKey || !n.wrappedContentKeyNonce) {
+        || !n.wrappedContentKey || !n.wrappedContentKeyNonce || takedownsStore.isHeld(where)) {
         forgetUnsent(e.noteId, e.email);
         continue;
       }
@@ -1959,6 +2179,7 @@ function askAgainForParent(): void {
 }
 
 export const notesStore = {
+  pulledThisPage,
   notes,
   syncing,
   cacheLoaded,
@@ -1978,6 +2199,11 @@ export const notesStore = {
   noteLimitReached,
   dismissNoteLimit() {
     setNoteLimitReached(false);
+  },
+  /** A restore brought a note back without its people (`restoredUnshared` above): the plan's number. */
+  restoredUnshared,
+  dismissRestoredUnshared() {
+    setRestoredUnshared(null);
   },
 
   /**
@@ -2086,6 +2312,18 @@ export const notesStore = {
   heldForInvitation: (n: NoteItem): boolean => awaitsInvitation(n, invitationState()),
 
   /**
+   * The note reached us through a share that lets us only read it
+   * (lib/noteAccess): a window showing it changes nothing in it. Reactive:
+   * the owner may change the share while it is open.
+   */
+  isReadOnly(id: string): boolean {
+    const share = sharesInboxStore.getByItemId(id);
+    if (!share) return false;
+    const note = notes().find(n => n?.id === id) ?? share.note;
+    return readOnlyNote(note ? openedWith(note) : 'share', share);
+  },
+
+  /**
    * The notebooks a block of `address` declines beside dismissing what that
    * person shared: their invitations not answered here (lib/notebookInvites
    * `unansweredFrom`). For `sharesInboxStore.blockSender`.
@@ -2105,10 +2343,35 @@ export const notesStore = {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   ),
 
+  /**
+   * The account's own notes in the Trash. Not a note someone shared with us
+   * that its owner trashed: only its owner can restore it or delete it for
+   * good (both routes are owner-scoped), and it is theirs to see there.
+   */
   trashNotes: createMemo(() =>
-    notes().filter(n => n.deleted)
+    notes().filter(n => n.deleted && openedWith(n) !== 'share')
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   ),
+
+  /**
+   * The Trash is about to be shown: have it hold every note the server keeps
+   * there. The cache keeps no trashed note (deleteNote, the sync), a page
+   * load's memory starts from the cache, and a pull from the cursor brings
+   * only what changed since. From those alone the Trash would show only what
+   * the current page load saw go there, and be empty after the next reload.
+   * A full pull brings every row, the trash included,
+   * so it is asked for once a page load, unless one has run already. Trashed
+   * notes still stay out of the cache: nothing of them is kept at rest here.
+   */
+  showTrash(): void {
+    if (!notebooksStore.hasPulled(true)) notesStore.requestFullPull();
+  },
+
+  /** Does memory hold the whole Trash: has this page load's full pull read
+   *  its last page? Until then an empty Trash is not known to be empty. */
+  trashComplete(): boolean {
+    return notebooksStore.hasPulled(true);
+  },
 
   /**
    * Sync, one at a time (lib/oneAtATime): asked while a sync is running, this
@@ -2426,6 +2689,7 @@ export const notesStore = {
         // "no information" (leave every count alone) while a present map that
         // omits an id means that id is shared with nobody, so it goes to 0.
         if (share_counts) {
+          const moved: NoteItem[] = [];
           setNotes(prev => {
             let touched = false;
             const next = prev.map(n => {
@@ -2437,10 +2701,16 @@ export const notesStore = {
               const shared = want > 0;
               if (n.sharedWithCount === want && n.isShared === shared) return n;
               touched = true;
-              return { ...n, sharedWithCount: want, isShared: shared };
+              const updated = { ...n, sharedWithCount: want, isShared: shared };
+              moved.push(updated);
+              return updated;
             });
             return touched ? next : prev;
           });
+          // Kept in this device's cache too: a page loaded from it would show
+          // the old marks again, and a pull with nothing new carries no map to
+          // correct them.
+          if (moved.length > 0) noteDb.putNotes(moved);
         }
 
         hasMore = has_more;
@@ -2567,6 +2837,7 @@ export const notesStore = {
       if (!inCharge()) return;
       setLastSync(cursor);
       setLastSyncId(cursorId);
+      setPulledThisPage(true);
       // Persist the cursor into the shared META store only if this tab still
       // owns the cache. A stale post-account-switch tab pulls account B's rows
       // under B's cookie; letting it advance the shared cursor would corrupt
@@ -2610,7 +2881,13 @@ export const notesStore = {
       edit_mode: content.editMode || 'rich',
       notebook_id: content.notebookId || null,
       has_attachments: content.hasAttachments || false,
+      ...(content.boardState ? { board_state: content.boardState, board_body_hash: boardBodyHash(content.body || '') } : {}),
     };
+    // Another client's fields (a conflict copy's, forkConflictCopy), sealed
+    // with the note and kept on its card, so its next save keeps them too.
+    // Ours go after them and win, as in lib/noteDocument.
+    const extras = content.extras ? extrasFrom(content.extras) : undefined;
+    const withExtras = extras ? { extras } : {};
 
     // Generate a per-note content key, encrypt the note body with it, and
     // wrap the content key with the vault key so the owner can decrypt
@@ -2623,7 +2900,7 @@ export const notesStore = {
     // re-flush overwrites the same pending entry instead of duplicating it.
     const itemId = existingId ?? freshId ?? crypto.randomUUID();
     const contentKey = generateContentKey();
-    const encrypted = encryptWithContentKey(JSON.stringify(noteContent), contentKey, itemId);
+    const encrypted = encryptWithContentKey(JSON.stringify({ ...(extras ?? {}), ...noteContent }), contentKey, itemId);
     const wrapped = wrapContentKeyWithVault(contentKey);
 
     // Local-first durability: the create is on disk before the network is
@@ -2674,7 +2951,7 @@ export const notesStore = {
       // there, and re-prepending it would move a note the user is looking
       // at.
       if (shouldShowQueued(existingId !== undefined)) {
-        const optimistic = localNote(itemId, noteContent, wrapped, { pendingSync: true });
+        const optimistic = localNote(itemId, noteContent, wrapped, { pendingSync: true, ...withExtras });
         setNotes(prev => placeNote(prev, optimistic));
         noteDb.putNote(optimistic);
       }
@@ -2918,6 +3195,7 @@ export const notesStore = {
         version: result.data.version,
         createdAt: result.data.created_at,
         updatedAt: result.data.updated_at,
+        ...withExtras,
       });
       onServer = note;
       // Deleted here while it was on its way (see `deletedWhileSaving`): the
@@ -2996,16 +3274,47 @@ export const notesStore = {
     return out;
   },
 
+  /**
+   * Words of an open note that cannot go into it (they clash with what
+   * someone changed meanwhile, lib/collabJoin), kept as a note of their own:
+   * the conflict copy a refused save makes, filed as that one would be.
+   */
+  async keepAsConflictCopy(id: string, content: Partial<NoteItem>): Promise<boolean> {
+    const incomingShare = sharesInboxStore.getByItemId(id);
+    const existing = notes().find(n => n?.id === id) ?? incomingShare?.note ?? null;
+    if (!existing) return false;
+    const viaShare = incomingShare !== undefined && openedWith(existing) === 'share';
+    return forkConflictCopy(existing, content, !viaShare);
+  },
+
   /** `retrying` is set only by the position-only 409 path below, so a re-based
    *  write that races again stops instead of looping.
    *
    *  `basedOn` is the version the caller's text was edited from, when it knows
-   *  better than this store. An open note does: a sync can move the store's row
-   *  past the text on screen, and a save checked against the store's version
-   *  then passes and silently overwrites the newer edit. Checked against the
-   *  version the text came from, the server refuses it and the 409 path below
-   *  keeps both. Without it, the store's version is used, as before. */
-  async updateNote(id: string, content: Partial<NoteItem>, retrying = false, basedOn?: number): Promise<boolean> {
+   *  better than this store. An open note does: a sync can move the store's
+   *  row past the text on screen, and a save checked against the store's
+   *  version then passes and silently overwrites the newer edit. Checked
+   *  against the version the text came from, the server refuses it and the 409
+   *  path below keeps both. Without it, the store's version is used.
+   *
+   *  `onConflict` puts such a refused save together with the server's newer
+   *  version, which is then saved on that version instead of making a copy
+   *  (ConflictMerge); `mergeRound` counts those saves.
+   *
+   *  `baseCard`: the note as it was at `basedOn`, when that is older than the
+   *  store's row (an open window that has not taken a newer version in). The
+   *  edit waits in the queue with it, so a replay is put together with what
+   *  the server has then (queueEdit). Without it such an edit's base is not
+   *  known, and a replay the server refuses is kept as a copy. */
+  async updateNote(
+    id: string,
+    content: Partial<NoteItem>,
+    retrying = false,
+    basedOn?: number,
+    onConflict?: ConflictMerge,
+    mergeRound = 0,
+    baseCard?: Partial<NoteItem>,
+  ): Promise<boolean> {
     if (!isCryptoReady()) return false;
     // A rescue of this note under way holds its turn: its new key first, or
     // this save would read the card on the old one and write it back so.
@@ -3023,13 +3332,33 @@ export const notesStore = {
     const existing = cached ?? incomingShare?.note ?? null;
     if (!existing) return false;
     const viaShare = incomingShare !== undefined && openedWith(existing) === 'share';
+    // A board's save carries what the row already holds of the board as well.
+    if (isBoardWrite(existing, content)) content = await withStoredBoard(existing, content);
+    if (isBoardWrite(existing, content)) {
+      // Text an older page typed into the board is kept as a note of its own,
+      // and the board's own text goes back over it (lib/board/bodyHash).
+      if (editedElsewhere(existing)) {
+        await keepOlderPagesText(existing);
+        if (content.body === undefined || content.body === existing.body) {
+          content = { ...content, ...(await boardTextOf(content.boardState ?? existing.boardState)) };
+        }
+      }
+      // The row says which text the board wrote, as the document does (lib/noteDocument).
+      if (content.boardState ?? existing.boardState) {
+        content = { ...content, boardBodyHash: boardBodyHash(content.body ?? existing.body) };
+      }
+    }
     // A move the queue still owes for this note, unknown to this card: carried
     // by this edit, whose entry takes that one's place.
     if (!viaShare && ownsSharedCache()) content = withQueuedMove(content, existing, await noteDb.getPending(id));
 
     // The document a save writes (lib/noteDocument): another client's fields
     // first, so ours always win on a key clash.
-    const merged = noteDocument(existing, content);
+    let merged = noteDocument(existing, content);
+    /** The note as it was on the version this edit was made on; null when not known. */
+    const editBase: NoteItem | null = basedOn === undefined || basedOn === existing.version
+      ? existing
+      : baseCard ? { ...existing, ...baseCard, version: basedOn } : null;
 
     // Shared-note branch. We never touch wrapped_content_key; only the
     // owner can rotate it. Version bumps are tracked on the inbox entry.
@@ -3051,11 +3380,21 @@ export const notesStore = {
       // that create and never takes its place: a PUT for a note the server was
       // never given is refused, and the entry it would replace is the only
       // thing that would send the note (lib/pendingNotes).
-      const waiting = await inTurn(id, async () => {
-        const create = await queueEdit(id, existing, content);
-        if (create === null) queuedAt = (await noteDb.getPending(id))?.queuedAt ?? null;
-        return create;
+      // The version this edit was made on, and the note as it was then.
+      const made: UpdateBase<NoteItem> = { baseVersion: basedOn ?? existing.version, base: editBase };
+      const { create: waiting, carried } = await inTurn(id, async () => {
+        const queued = await queueEdit(id, existing, content, made, !viaShare);
+        if (queued.create === null) queuedAt = (await noteDb.getPending(id))?.queuedAt ?? null;
+        return queued;
       });
+      if (carried) {
+        // A change still waiting for this note, which the card does not show
+        // any more, went into the queue with this one (queueEdit): the queued
+        // card is what is sent, on its version, as the drain would send it.
+        content = carried.note;
+        [basedOn, onConflict] = replayOf(carried);
+        merged = noteDocument(existing, content);
+      }
       if (waiting !== null) {
         showEdits(id, editsIn(content));
         // Its create is on its way right now (a drain's replay): that send
@@ -3105,6 +3444,31 @@ export const notesStore = {
             if (isPositionOnly(content)) {
               await adoptServerRow(id);
               return retrying ? false : notesStore.updateNote(id, content, true);
+            }
+            // A board merges: the server's board is taken in and the save goes
+            // again with both (withStoredBoard). That save owns the queue entry;
+            // one refused every round waits in it, and the window stays unsaved.
+            if (isBoardWrite(existing, content)) {
+              const ours = await boardRetryOf(id, existing, content);
+              const adopted = await adoptServerRowNote(id);
+              if (adopted?.note === null) return forkConflictCopy(existing, ours, false);
+              keepEntry = true;
+              return mergeRound < MERGE_ROUNDS
+                ? notesStore.updateNote(id, unchangedLeftOut(ours, editBase), false, adopted?.note?.version, undefined, mergeRound + 1)
+                : false;
+            }
+            // Put together with theirs and saved on their version, as for an
+            // own note below; only a clash is kept as a copy.
+            if (onConflict && mergeRound < MERGE_ROUNDS) {
+              const theirs = (await adoptServerRowNote(id))?.note ?? null;
+              const onTop = theirs ? onConflict(theirs) : null;
+              if (theirs && onTop) {
+                // That save owns this note's queue entry now.
+                keepEntry = true;
+                return notesStore.updateNote(id, onTop, false, theirs.version, onConflict, mergeRound + 1);
+              }
+              // The read above has re-based the original already.
+              return forkConflictCopy(existing, content, false);
             }
             const forked = await forkConflictCopy(existing, content, false);
             // Then re-base the original on the server's row, so the next edit
@@ -3326,6 +3690,18 @@ export const notesStore = {
             await adoptServerRow(id);
             return retrying ? false : notesStore.updateNote(id, content, true);
           }
+          // A board merges, as above on a shared note: the server's board in,
+          // then the save again. Deleted there meanwhile: kept as a copy, as
+          // an edit of any note deleted elsewhere is.
+          if (isBoardWrite(existing, content)) {
+            const ours = await boardRetryOf(id, existing, content);
+            const adopted = await adoptServerRowNote(id);
+            if (adopted?.note === null) return forkConflictCopy(existing, ours, true, serverPlacement(adopted), moved);
+            keepEntry = true;
+            return mergeRound < MERGE_ROUNDS
+              ? notesStore.updateNote(id, unchangedLeftOut(ours, editBase), false, adopted?.note?.version, undefined, mergeRound + 1)
+              : false;
+          }
           // The server's row first. Words it has already, sent from here
           // before (another tab replaying this save), are no conflict, and
           // no copy is made of them. And a move it has is still owed its
@@ -3333,6 +3709,17 @@ export const notesStore = {
           const adopted = await adoptServerRowNote(id);
           const theirs = adopted?.note ?? null;
           const sameWords = theirs !== null && wordsOf(noteDocument(theirs)) === wordsOf(merged);
+          // An open checklist puts its edit together with theirs and saves
+          // that on their version (ConflictMerge); only a clash is kept as a
+          // copy, below. A move it carries is carried by that save.
+          if (onConflict && theirs && !sameWords && mergeRound < MERGE_ROUNDS) {
+            const onTop = onConflict(theirs);
+            if (onTop) {
+              // That save owns this note's queue entry now.
+              keepEntry = true;
+              return notesStore.updateNote(id, onTop, false, theirs.version, onConflict, mergeRound + 1);
+            }
+          }
           const forked = sameWords ? true : await forkConflictCopy(existing, content, true, serverPlacement(adopted), moved);
           if (theirs && moved) {
             const there = theirs.notebookId ?? null;
@@ -3566,22 +3953,47 @@ export const notesStore = {
     return true;
   },
 
-  /** Restore a note from trash */
+  /**
+   * Restore a note from trash. On the free plan, a note that would make one
+   * shared note too many comes back without the people it was shared with
+   * (`unshared`): the page says so, and the note's key moves on, as after any
+   * removal (the people taken off still hold the old one). A server from
+   * before this answers with nothing to read.
+   */
   async restoreNote(id: string): Promise<boolean> {
-    const result = await apiRequest(`/api/v1/items/${id}/restore`, { method: 'POST' });
+    const result = await apiRequest<{ unshared?: number; max_shared_items?: number }>(`/api/v1/items/${id}/restore`, { method: 'POST' });
     if (!result.success) return false;
     setNotes(prev => prev.map(n => n.id === id ? { ...n, deleted: false } : n));
+    if ((result.data?.unshared ?? 0) > 0) {
+      const max = result.data?.max_shared_items;
+      setRestoredUnshared(typeof max === 'number' && max >= 0 ? max : null);
+      const rot = await rotateContentKey(id, []);
+      if (rot.rotated) notesStore.setLocallyShared(id, rot.remainingCount > 0, rot.remainingCount);
+      else console.warn(`Re-key after a restore that removed its people did not go through for ${id}`);
+    }
     return true;
   },
 
-  /** Permanently delete (remove from local state; server already soft-deleted) */
-  permanentlyDelete(id: string) {
+  /**
+   * Delete a trashed note for good: the server deletes it, its files and its
+   * live copy (DELETE /api/v1/trash/{id}), then it leaves this page. Taken off
+   * this page alone, it would stay in the server's Trash for 30 days and come back
+   * with the next full pull (showTrash).
+   *
+   * False when the server could not be asked: the note stays in the Trash. A
+   * 404 means it is gone already (another device, the 30-day purge) or was
+   * never ours to delete: it leaves this page all the same.
+   */
+  async permanentlyDelete(id: string): Promise<boolean> {
+    const result = await apiRequest(`/api/v1/trash/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!result.success && result.status !== 404) return false;
     setNotes(prev => prev.filter(n => n.id !== id));
     // Precise counterpart to the post-sync sweep: this is the one moment we
     // know a note is gone for good, so its pin can go with it. A note in the
     // trash keeps its pin: `restoreNote` brings it back and the user would
     // expect the mode to come back too.
     notebooksStore.gcEditorModes(notes().map(n => n.id));
+    return true;
   },
 
   /**
@@ -3782,6 +4194,8 @@ export const notesStore = {
         if (ownsSharedCache()) {
           if (owesMove) {
             // The move goes through the normal save, under the new key.
+            // No base: a refusal goes the 409 path's own way for a move
+            // (carryMoveThrough), which a merge would pass by.
             await noteDb.queuePending({ id, note: rescued, op: 'update', queuedAt: new Date().toISOString() });
           } else if (pending) {
             // What was waiting went up with the rescue; not an edit another

@@ -19,6 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { translate } from './i18n/translate';
 import { BLOCKED_PEOPLE, addressToBlock, blockedListView, inListOrder, isFrom, listAsKnown, readAfterAction, type Settled } from './blockedPeople';
 
 const read = (...p: string[]) => readFileSync(join(__dirname, '..', ...p), 'utf8');
@@ -50,14 +51,21 @@ describe('the words of "Blocked people"', () => {
    * card's, word for word.
    */
   it('the question before a block is the note card\'s, word for word, in both places', () => {
-    const asked = `    if (!(await confirmAction({
-      message: \`Block \${email}?\`,
-      detail: "Their shared notes will be removed from your inbox and you won't receive future shares from them. You can unblock them later in Settings.",
-      confirmLabel: 'Block sender',
+    const detail = "Their shared notes will be removed from your inbox and you won't receive future shares from them. You can unblock them later in Settings.";
+    // Both places ask in the same locale-file words (notes.block*), so they stay
+    // word for word in every language; in English, these.
+    for (const file of [['pages', 'NotesView.tsx'], ['components', 'SharedNotebooks.tsx']] as const) {
+      expect(read(...file)).toContain(`    const question = t('notes.blockQuestion', { email });
+    if (!(await confirmAction({
+      message: question,
+      detail: t('notes.blockDetail'),
+      confirmLabel: t('notes.blockSender'),
       destructive: true,
-    }))) return;`;
-    expect(read('pages', 'NotesView.tsx')).toContain(asked);
-    expect(read('components', 'SharedNotebooks.tsx')).toContain(asked);
+    }))) return;`);
+    }
+    expect(translate('en', 'notes.blockQuestion', { email: 'ben@example.test' })).toBe('Block ben@example.test?');
+    expect(translate('en', 'notes.blockDetail')).toBe(detail);
+    expect(translate('en', 'notes.blockSender')).toBe('Block sender');
   });
 });
 
@@ -82,7 +90,8 @@ describe('where the words and the block are used', () => {
     // "You haven't blocked anyone" only once the list has been read; one that could not be
     // read says so, in the words a block that did not go through uses.
     expect(settings).toContain("<Match when={blockedListView(blocks().length, blocksRead()) === 'nobody'}>\n                <p class=\"hint-text\">{BLOCKED_PEOPLE.empty}</p>");
-    expect(settings).toContain("<Match when={blockedListView(blocks().length, blocksRead()) === 'unread'}>\n                <p class=\"hint-text\" role=\"alert\">That didn't go through. Check your connection and try again.</p>");
+    expect(settings).toContain("<Match when={blockedListView(blocks().length, blocksRead()) === 'unread'}>\n                <p class=\"hint-text\" role=\"alert\">{t('common.tryAgainConnection')}</p>");
+    expect(translate('en', 'common.tryAgainConnection')).toBe("That didn't go through. Check your connection and try again.");
     expect(settings.match(/\{BLOCKED_PEOPLE\.empty\}/g)).toHaveLength(1);
     // The load keeps the two apart, and a block the server took is on the list whatever the read-back says.
     expect(settings).toContain("const listed = await sharesInboxStore.listBlocks();\n    if (listed) setBlocks((prev) => listAsKnown(listed, prev, settled));\n    setBlocksRead(listed ? 'read' : 'unread');");
@@ -118,14 +127,16 @@ describe('where the words and the block are used', () => {
   });
 
   it('a block that did not go through says so, in the words used elsewhere, and keeps what was typed', () => {
-    expect(settings).toContain('<p class="hint-text" role="alert">That didn\'t go through. Check your connection and try again.</p>');
+    expect(settings).toContain(`<p class="hint-text" role="alert">{t('common.tryAgainConnection')}</p>`);
+    expect(translate('en', 'common.tryAgainConnection')).toBe("That didn't go through. Check your connection and try again.");
     const blockTyped = settings.slice(settings.indexOf('const blockTyped = async'), settings.indexOf('const formatMb'));
     expect(blockTyped.indexOf("setBlockAddress('');")).toBeGreaterThan(blockTyped.indexOf('if (await sharesInboxStore.blockSender(address, undefined, notesStore.unansweredNotebooksFrom(address))) {'));
     expect(blockTyped.indexOf("setBlockAddress('');")).toBeLessThan(blockTyped.indexOf('} else {'));
   });
 
   it('each row can be unblocked, and says whom to someone who cannot see the row', () => {
-    expect(settings).toContain('aria-label={`${BLOCKED_PEOPLE.unblock} ${b.blocked_email}`}');
+    expect(settings).toContain("aria-label={t('blocked.unblockAddress', { email: b.blocked_email })}");
+    expect(translate('en', 'blocked.unblockAddress', { email: 'sam@example.test' })).toBe(`${BLOCKED_PEOPLE.unblock} sam@example.test`);
     expect(settings).toContain('onClick={() => unblock(b.blocked_email)}');
     expect(settings).toContain('<For each={inListOrder(blocks())}>');
   });
@@ -133,7 +144,8 @@ describe('where the words and the block are used', () => {
   it('an invitation offers Block beside Accept and Decline, when it says who sent it', () => {
     expect(invitations).toContain('<Show when={invite.sharerEmail}>');
     expect(invitations).toContain('onClick={() => void block(invite)}');
-    expect(invitations).toContain('aria-label={`${BLOCKED_PEOPLE.block} ${invite.sharerEmail}`}');
+    expect(invitations).toContain("aria-label={t('sharedNotebooks.blockNamed', { email: invite.sharerEmail ?? '' })}");
+    expect(translate('en', 'sharedNotebooks.blockNamed', { email: 'sam@example.test' })).toBe(`${BLOCKED_PEOPLE.block} sam@example.test`);
     // A block pressed on an invitation declines the notebook with it, in one request. The steps
     // and their order are lib/declineInvitation `blockFromInvitation`, tested there; here, that
     // the page asks first and then goes through it, with the stores' own calls.

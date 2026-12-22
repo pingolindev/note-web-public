@@ -19,6 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { translate } from '../lib/i18n/translate';
 
 /**
  * "Only mine", and the notes held for an invitation not yet accepted: the
@@ -62,7 +63,7 @@ describe('"Only mine" in the notes view', () => {
   });
 
   it('offers the chip only where it acts, and a change made elsewhere leaves the choice alone', () => {
-    expect(view).toContain('<FilterBar\n            filters={filtersHere()}\n            onChange={changeFilters}\n            labels={labelChips()}\n            showOnlyMine={onlyMineHere()}\n          />');
+    expect(view).toContain('<FilterBar\n            filters={filtersHere()}\n            onChange={changeFilters}\n            labels={labelChips()}\n            showOnlyMine={onlyMineHere()}\n            showBoards={boardsOffered() || notesStore.notes().some(n => n.noteType === \'board\')}\n          />');
     expect(view).not.toContain('onChange={setFilters}');
     expect(view).toContain('const kept = keepOutOfScope(next, filters(), onlyMineHere());');
     // Every way back from an empty grid, "Clear filters" among them, goes
@@ -80,7 +81,8 @@ describe('"Only mine" in the notes view', () => {
     expect(bar).toContain('<Show when={props.showOnlyMine}>\n        <button');
     expect(bar).toContain('onClick={() => props.onChange({ ...props.filters, onlyMine: !props.filters.onlyMine })}');
     expect(bar).toContain('aria-pressed={props.filters.onlyMine}');
-    expect(bar).toContain('<Show when={props.filters.onlyMine}><span>Only mine</span></Show>');
+    expect(bar).toContain("<Show when={props.filters.onlyMine}><span>{t('filters.onlyMine')}</span></Show>");
+    expect(translate('en', 'filters.onlyMine')).toBe('Only mine');
   });
 
   /**
@@ -285,12 +287,13 @@ describe('notes held for an invitation not yet accepted', () => {
     expect(panel).not.toContain('notebookItemAsked');
     const reseal = panel.slice(panel.indexOf('const resealAt = async ('));
     expect(reseal.indexOf('const first = await notebookBeforeItsNotes({')).toBeLessThan(reseal.indexOf('await shareOneNote(child'));
-    const invite = panel.slice(panel.indexOf("setErrorMsg('This notebook has no notes to share yet.');"));
+    const invite = panel.slice(panel.indexOf("setErrorMsg(t('share.notebookHasNoNotes'));"));
     expect(invite.indexOf('const first = await notebookBeforeItsNotes({')).toBeGreaterThan(-1);
     expect(invite.indexOf('const first = await notebookBeforeItsNotes({')).toBeLessThan(invite.indexOf('shareOneNote(children[i]'));
     // The words are the ones the invitation panel already uses.
-    expect(read('lib', 'notebookFirst.ts')).toContain('export const DID_NOT_GO_THROUGH = "That didn\'t go through. Check your connection and try again.";');
-    expect(read('components', 'SharedNotebooks.tsx')).toContain("That didn't go through. Check your connection and try again.");
+    expect(read('lib', 'notebookFirst.ts')).toContain("export function didNotGoThrough(): string {\n  return t('common.tryAgainConnection');\n}");
+    expect(read('components', 'SharedNotebooks.tsx')).toContain("{t('common.tryAgainConnection')}");
+    expect(translate('en', 'common.tryAgainConnection')).toBe("That didn't go through. Check your connection and try again.");
   });
 
   /**
@@ -320,7 +323,8 @@ describe('notes held for an invitation not yet accepted', () => {
     // A decline is all or nothing on the server, so one that failed took
     // nothing away and there is no half-declined notebook to keep Accept off.
     expect(shared).not.toContain('partDeclined');
-    expect(shared.replace(/\s+/g, ' ')).toContain('<div class="notebook-invite-actions"> <button class="btn-primary" disabled={busy() || invite.unreadable} onClick={() => void accept(invite)} > Accept </button>');
+    expect(shared.replace(/\s+/g, ' ')).toContain("<div class=\"notebook-invite-actions\"> <button class=\"btn-primary\" disabled={busy() || invite.unreadable} onClick={() => void accept(invite)} > {t('sharedNotebooks.accept')} </button>");
+    expect(translate('en', 'sharedNotebooks.accept')).toBe('Accept');
   });
 
   /** A held note is not counted against a label in the sidebar either. */

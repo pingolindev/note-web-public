@@ -52,6 +52,7 @@ import { isOwnNote, isOwnNotebook } from '../lib/ownNotes';
 import { firstByKey, keptPerList } from '../lib/listIndex';
 import { foldFloors, foldOwners } from '../lib/trustFolds';
 import { scheduleKeep } from '../lib/keptTrust';
+import { t } from '../lib/i18n';
 
 /** Server item_type for a note. Notebooks are 2, user metadata is 10. */
 const ITEM_TYPE_NOTE = 1;
@@ -91,6 +92,12 @@ interface ServerShare {
   owner_directory_user_id?: string | null;
   owner_directory_sharing_key?: string | null;
   owner_directory_signing_key?: string | null;
+  /**
+   * The directory says the sender has made their post-quantum-only statement for Note:
+   * true, or absent. Only a reason to ask for the statement itself
+   * (lib/mldsaPinPass): absent says nothing about a statement kept here.
+   */
+  owner_directory_pq_only?: boolean | null;
   /** The item's current content-key generation (base 1, bumped only on
    * content-key rotation). Passed into the wrap verify so a real-generation
    * sig verifies; verify-both still accepts a legacy-0 sig. Absent on an
@@ -355,6 +362,9 @@ const contactMldsaDeps: ContactMlDsaPassDeps = {
   },
   pinnedKey: (id) => pinCrypto.getPinnedUserMldsaKey(id),
   pin: (id, served) => pinCrypto.pinUserMldsaKey(id, served),
+  // Senders' post-quantum-only statements, verified under their pins and kept.
+  kept: (id) => pinCrypto.contactPqOnly(id).state,
+  keep: (id, served) => pinCrypto.keepContactPqOnly(id, served),
   canonical: (id) => tryCanonicalAccountId(id),
   now: () => Date.now(),
   asked: new Map(),
@@ -598,6 +608,7 @@ function toNoteItem(itemId: string, parsed: any, updatedAt: string, createdAt: s
     isArchived: parsed.is_archived || false,
     labels: parsed.labels || [],
     checklistItems: parsed.checklist_items,
+    ...(typeof parsed.board_state === 'string' ? { boardState: parsed.board_state } : {}),
     sortOrder: parsed.sort_order ?? 0,
     editMode: parsed.edit_mode || 'rich',
     // Always an incoming share here.
@@ -866,7 +877,7 @@ export const sharesInboxStore = {
         if (item === null) {
           return {
             item, owner, wrapTrust: 'invalid', pinned: null, senderInfo: undefined,
-            error: "This share is damaged, so it couldn't be opened. Ask the sender to share it again.",
+            error: t('inbox.shareDamaged'),
           };
         }
         if (owner === null) {
@@ -923,7 +934,7 @@ export const sharesInboxStore = {
         }
         if (!s.wrapped_key) {
           wrapTrust = 'no-key';
-          error = "Shared before your account existed. It opens once the sender's Note has finished sharing it.";
+          error = t('inbox.sharedBeforeAccount');
         } else if (!s.wrap_signature && pinned) {
           // Graduated fail-closed. We hold this sender's pin, so a
           // legitimate wrap from them would carry a signature that verifies
@@ -938,7 +949,7 @@ export const sharesInboxStore = {
           // error, no badge. So they render, marked unverified, and TOFU-pin
           // on first successful unwrap, as Note Android and Note iOS do.
           wrapTrust = 'unsigned-stripped';
-          error = "This share couldn't be confirmed as coming from its sender, so it wasn't opened. Ask them to share it again.";
+          error = t('inbox.notConfirmedAskAgain');
           console.warn('[note] REJECTING unsigned share from a PINNED sender (fail-closed)', {
             itemId: s.item_id, shareId: s.share_id, sender: s.owner_email ?? s.owner_id,
           });
@@ -1101,7 +1112,7 @@ export const sharesInboxStore = {
           g.wrapTrust = 'invalid';
         } else {
           g.wrapTrust = 'no-key';
-          g.error = "This share can't be opened on this device yet.";
+          g.error = t('inbox.notOnThisDeviceYet');
         }
       }
       saveFloors(sealFloorBumps);
@@ -1164,11 +1175,11 @@ export const sharesInboxStore = {
           // the pin is re-approved out-of-band (safety number); intended
           // fail-closed, matching the SDK's pin-gated rejection.
           if (wrapTrust === 'invalid') {
-            error = error ?? "This share couldn't be confirmed as coming from its sender, so it wasn't opened. Check with them another way before trusting a new copy.";
+            error = error ?? t('inbox.notConfirmedCheck');
           } else if (item !== null && owner !== null) {
             contentKey = openedByIndex.get(index) ?? null;
             if (!contentKey) {
-              error = "This share can't be opened on this device. Ask the sender to share it again.";
+              error = t('inbox.notOnThisDevice');
             } else {
               // TOFU-pin the sender's directory keys on first successful
               // unwrap when no pin existed yet. Future shares from this sender
@@ -1186,7 +1197,7 @@ export const sharesInboxStore = {
                 item,
               );
               if (!plaintext) {
-                error = "This share is damaged, so it couldn't be opened. Ask the sender to share it again.";
+                error = t('inbox.shareDamaged');
               } else {
                 try {
                   const parsed = JSON.parse(plaintext);
@@ -1194,7 +1205,7 @@ export const sharesInboxStore = {
                   // A first contact that opened: the item is its owner's now.
                   if (wrapTrust === 'unverified' && owners[item] === undefined) binds.set(item, owner);
                 } catch {
-                  error = "This share is damaged, so it couldn't be opened. Ask the sender to share it again.";
+                  error = t('inbox.shareDamaged');
                 }
               }
             }
@@ -1283,7 +1294,9 @@ export const sharesInboxStore = {
         result.data.flatMap((s, i) => {
           const owner = grades[i]?.owner;
           const accepted = out[i]?.wrapTrust === 'verified' || out[i]?.wrapTrust === 'unverified';
-          return accepted && owner && s.owner_email ? [{ userId: owner, email: s.owner_email }] : [];
+          return accepted && owner && s.owner_email
+            ? [{ userId: owner, email: s.owner_email, saidPqOnly: s.owner_directory_pq_only === true }]
+            : [];
         }),
         contactMldsaDeps,
       ).catch((e) => console.warn('[note] ML-DSA pin pass failed:', e));
@@ -1351,7 +1364,7 @@ export const sharesInboxStore = {
             ownerId: s.ownerId,
             sharerEmail: s.sharerEmail,
             sharedAt: s.sharedAt,
-            reason: s.error ?? 'This shared item could not be opened.',
+            reason: s.error ?? t('inbox.itemNotOpened'),
             wrapTrust: s.wrapTrust,
             itemType: s.itemType,
           })),

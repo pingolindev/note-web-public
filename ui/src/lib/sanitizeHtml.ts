@@ -29,6 +29,7 @@
  * additionally neutralizes dangerous URL schemes.
  */
 import DOMPurify from 'dompurify';
+import { linkHref } from './noteLinks';
 
 const DANGEROUS_SCHEME = /^\s*(?:javascript|data|vbscript):/i;
 const URL_ATTRS = ['href', 'src', 'xlink:href'] as const;
@@ -51,14 +52,25 @@ const HAS_DOM = typeof window !== 'undefined' && typeof window.document !== 'und
 
 // Belt-and-suspenders on top of DOMPurify's built-in URI filtering: drop
 // any href/src/xlink:href carrying a javascript:/data:/vbscript: scheme,
-// and pin rel on new-tab links to block reverse-tabnabbing.
+// and a link's address unless it is one a note may open (lib/noteLinks:
+// http, https, mailto; renderMarkdown writes no other).
+//
+// Then every link left opens in a new tab, cut off from this page. The
+// html profile does not keep `target`, so the renderer's target="_blank"
+// does not come through: without this a click on a card's link would take the
+// note's own tab to the other site (the phone apps hide it, sending any page
+// that is not theirs to the browser).
 if (HAS_DOM) DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   for (const attr of URL_ATTRS) {
     if (node.hasAttribute(attr) && DANGEROUS_SCHEME.test(node.getAttribute(attr) ?? '')) {
       node.removeAttribute(attr);
     }
   }
-  if (node.tagName === 'A' && node.getAttribute('target') === '_blank') {
+  if (node.tagName === 'A' && node.hasAttribute('href') && linkHref(node.getAttribute('href') ?? '') === null) {
+    node.removeAttribute('href');
+  }
+  if (node.tagName === 'A' && node.hasAttribute('href')) {
+    node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noopener noreferrer');
   }
 });

@@ -79,7 +79,8 @@ export interface UnfinishedShare {
 }
 
 /** What finishing one share came to. */
-export type SingleFinishOutcome = 'done' | 'not-here' | 'key-changed' | 'cannot-sign' | 'upgrade' | 'failed';
+/** 'taken-down': a copyright takedown holds the note (stores/takedowns); the server finishes nothing for it. */
+export type SingleFinishOutcome = 'done' | 'not-here' | 'key-changed' | 'cannot-sign' | 'upgrade' | 'taken-down' | 'failed';
 
 export interface SingleFinishSteps {
   /** The server's list; null when it could not be read. */

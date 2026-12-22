@@ -42,10 +42,13 @@ import type { NotebookItemState } from '../stores/notebooks';
 import type { NotebookShareOutcome, ShareFailure } from './shareUtils';
 import { signingUnavailableMessage } from './crypto';
 import { keyChangedMessage } from './recipientKeys';
+import { t } from './i18n';
 
 /** The words for a request that did not get through: the ones the invitation
  *  panel and Settings already use. */
-export const DID_NOT_GO_THROUGH = "That didn't go through. Check your connection and try again.";
+export function didNotGoThrough(): string {
+  return t('common.tryAgainConnection');
+}
 
 /** The words for a step that did not go through where the connection is not
  * why: the new key could not be signed for someone who stays, even tried
@@ -53,12 +56,14 @@ export const DID_NOT_GO_THROUGH = "That didn't go through. Check your connection
  * kept changing elsewhere, tried again each time
  * (`CHANGED_ELSEWHERE_ATTEMPTS`); or the server answered and refused it (a
  * 429, a 5xx, a 403). */
-export const TRY_AGAIN_LATER = "That didn't go through. Try again later, or contact support if it keeps happening.";
+export function tryAgainLater(): string {
+  return t('share.tryAgainLater');
+}
 
 /** What the Share panel says when a removal from a note did not go through:
  *  nothing was sent, and they stay listed. */
 export function removalDidNotGoThrough(result: { couldNotSign?: boolean; notOpenHere?: boolean; changedElsewhere?: boolean; refused?: boolean }): string {
-  return result.couldNotSign || result.notOpenHere || result.changedElsewhere || result.refused ? TRY_AGAIN_LATER : DID_NOT_GO_THROUGH;
+  return result.couldNotSign || result.notOpenHere || result.changedElsewhere || result.refused ? tryAgainLater() : didNotGoThrough();
 }
 
 /**
@@ -82,7 +87,8 @@ export function sayStop(why: NotebookStop, address: string): { upgrade: true } |
     case 'upgrade': return { upgrade: true };
     case 'cannot-sign': return { upgrade: false, error: signingUnavailableMessage() };
     case 'key-changed': return { upgrade: false, error: keyChangedMessage(address) };
-    case 'failed': return { upgrade: false, error: DID_NOT_GO_THROUGH };
+    case 'taken-down': return { upgrade: false, error: t('serverErrors.takenDown') };
+    case 'failed': return { upgrade: false, error: didNotGoThrough() };
   }
 }
 
@@ -108,6 +114,7 @@ function stopFor(outcome: NotebookShareOutcome): NotebookStop | null {
     case 'upgrade':
     case 'cannot-sign':
     case 'key-changed':
+    case 'taken-down':
       return outcome;
   }
 }

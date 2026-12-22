@@ -28,6 +28,8 @@
  * "Show images" on this note, which is kept on this device for this account.
  */
 
+import { t } from './i18n';
+
 /** What the rule reads of a note. */
 export interface ReceivedNote {
   id: string;
@@ -59,8 +61,15 @@ export function isVisual(contentType: string): boolean {
   return contentType.startsWith('image/') || contentType.startsWith('video/') || contentType === 'application/pdf';
 }
 
-export const IMAGES_HIDDEN = 'Images in this note are hidden.';
-export const SHOW_IMAGES = 'Show images';
+/** The line said where a received note's pictures are held back. */
+export function imagesHiddenText(): string {
+  return t('inbox.imagesHidden');
+}
+
+/** The button beside it. */
+export function showImagesText(): string {
+  return t('inbox.showImages');
+}
 
 /** How many notes' choices are kept; the oldest go first. */
 export const SHOWN_MAX = 5000;

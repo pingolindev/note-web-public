@@ -110,6 +110,20 @@ describe('restoring a Pingolin backup', () => {
     expect(n.createdAt).toBe(Date.parse('2026-01-01T10:00:00.000Z'));
   });
 
+  it('a board comes back as a board, with its own state', async () => {
+    const board = { ...fullNote, noteType: 'board', checklistItems: undefined, body: '## To do\n- one', boardState: 'AQIDBA==' };
+    const { notes } = await parseNotes(backupOf({ notes: [board as any] }));
+    expect(notes[0].noteType).toBe('board');
+    expect(notes[0].boardState).toBe('AQIDBA==');
+    // Without one it is still a board: it is read from its text.
+    const { notes: bare } = await parseNotes(backupOf({ notes: [{ ...board, boardState: undefined } as any] }));
+    expect(bare[0].noteType).toBe('board');
+    expect(bare[0].boardState).toBeUndefined();
+    // A state on a note that is not a board is not carried.
+    const { notes: text } = await parseNotes(backupOf({ notes: [{ ...board, noteType: 'text' } as any] }));
+    expect(text[0].boardState).toBeUndefined();
+  });
+
   it('drops a notebook reference the file does not define, rather than filing a note nowhere', async () => {
     const orphan = { ...fullNote, notebookId: '33333333-3333-4333-8333-333333333333' };
     const { notes } = await parseNotes(backupOf({ notes: [orphan] }));

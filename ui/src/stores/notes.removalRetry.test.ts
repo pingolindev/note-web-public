@@ -29,6 +29,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { ME } = vi.hoisted(() => ({ ME: '0e0e0e0e-0000-4000-8000-00000000000e' }));
 
 const apiRequest = vi.fn();
+// The classical path: this file's mocks know no seals, and the writers' own tests cover sealing.
+vi.mock('../lib/pqWriters', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/pqWriters')>()),
+  pqSealWritersEnabled: () => false,
+  pqSealAloneWritersEnabled: () => false,
+  pqSealFieldsFor: async () => ({}),
+}));
 vi.mock('../lib/apiClient', () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));
 
 // Ciphertext IS the plaintext: encrypt returns the JSON, decrypt returns it back.

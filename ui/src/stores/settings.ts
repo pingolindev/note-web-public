@@ -20,6 +20,7 @@
  * Settings store: theme, preferences, persisted to localStorage.
  */
 import { createSignal } from 'solid-js';
+import { applyMotion, followSystemMotion, useAnimationsSetting } from '../lib/motion';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type EditorMode = 'hybrid' | 'markdown' | 'preview';
@@ -34,7 +35,15 @@ export const LIST_LAYOUT_CLASS = 'notes-list';
 
 interface Settings {
   theme: Theme;
+  /**
+   * The default editor mode this device uses. It follows the account's default
+   * (stores/defaultEditorMode), which it keeps a copy of for the first paint and
+   * a locked tab, unless `editorModePerDevice` is on: then it is this device's own.
+   */
   editorMode: EditorMode;
+  /** "Use a different default on this device": off, this device follows the
+   *  account's default editor mode; on, it keeps its own. On this device only. */
+  editorModePerDevice: boolean;
   alwaysMaximize: boolean;
   /**
    * The notes list as the staggered grid, or as one column.
@@ -57,6 +66,13 @@ interface Settings {
    * suppressing it there would be incoherent.
    */
   interpretMarkdown: boolean;
+  /**
+   * Whether things move: the note window growing out of its card, cards
+   * sliding, a board paging (lib/motion). On by default, phones included;
+   * per device, as a slow phone and a desktop may want
+   * different answers. The system's own "reduce motion" wins over it.
+   */
+  animations: boolean;
 }
 
 const defaults: Settings = {
@@ -66,6 +82,7 @@ const defaults: Settings = {
   // the live-preview cursor-line behavior pick Hybrid, and power
   // users pick Markdown.
   editorMode: 'preview',
+  editorModePerDevice: false,
   alwaysMaximize: false,
   // The grid. Two columns on a phone is deliberate (the phone
   // `.notes-grid` rule in index.css); one column is only ever chosen.
@@ -79,6 +96,7 @@ const defaults: Settings = {
   // chose keeps their choice, since load() merges stored settings over
   // these defaults.
   interpretMarkdown: false,
+  animations: true,
 };
 
 function load(): Settings {
@@ -98,6 +116,8 @@ function load(): Settings {
       // mark neither button in Settings and leave the class off: the grid on
       // screen while the setting claims to be something else.
       if (parsed.layout !== 'grid' && parsed.layout !== 'list') delete parsed.layout;
+      if (typeof parsed.editorModePerDevice !== 'boolean') delete parsed.editorModePerDevice;
+      if (typeof parsed.animations !== 'boolean') delete parsed.animations;
       return { ...defaults, ...parsed };
     }
   } catch {}
@@ -127,6 +147,10 @@ function applyLayout(layout: NoteLayout) {
 
 applyTheme(settings().theme);
 applyLayout(settings().layout);
+// Motion follows this setting and the system's (lib/motion), on <html> too.
+useAnimationsSetting(() => settings().animations);
+applyMotion();
+followSystemMotion(() => applyMotion());
 
 export const settingsStore = {
   settings,
@@ -139,16 +163,16 @@ export const settingsStore = {
   },
 
   setEditorMode(mode: EditorMode) {
+    if (settings().editorMode === mode) return;
     const s = { ...settings(), editorMode: mode };
     setSettings(s);
     save(s);
   },
 
-  cycleEditorMode() {
-    const modes: EditorMode[] = ['hybrid', 'markdown', 'preview'];
-    const current = settings().editorMode;
-    const next = modes[(modes.indexOf(current) + 1) % modes.length];
-    settingsStore.setEditorMode(next);
+  setEditorModePerDevice(enabled: boolean) {
+    const s = { ...settings(), editorModePerDevice: enabled };
+    setSettings(s);
+    save(s);
   },
 
   setInterpretMarkdown(enabled: boolean) {
@@ -168,5 +192,12 @@ export const settingsStore = {
     setSettings(s);
     save(s);
     applyLayout(layout);
+  },
+
+  setAnimations(enabled: boolean) {
+    const s = { ...settings(), animations: enabled };
+    setSettings(s);
+    save(s);
+    applyMotion();
   },
 };

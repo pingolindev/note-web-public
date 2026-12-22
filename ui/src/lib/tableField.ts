@@ -49,7 +49,9 @@ import type { EditorMode } from './editorModeOverrides';
 import { renderMarkdown, tableBlocks } from './markdown';
 import { revealLineOf } from './markdownDecorations';
 import { sanitizeHtml } from './sanitizeHtml';
+import { LONG_PRESS_MS, linkAddressAt, openLink } from './linkOpen';
 import { blankRowFor, cellCaret, cellSpans, cellValue, isEmptyTableRow, setCellChange } from './tableEditing';
+import { t } from './i18n';
 
 /** tableBlocks for a document, once per document (Text is immutable). */
 const blocksCache = new WeakMap<Text, { start: number; end: number }[]>();
@@ -146,7 +148,14 @@ class TableWidget extends WidgetType {
     // the table's rows with it there; in Preview the cell is edited in place
     // (cellEditorPlugin), opened at once, inside the tap: iOS raises the
     // keyboard only for a field focused while the tap is handled.
-    const tap = (target: HTMLElement) => {
+    const tap = (target: HTMLElement, longPress = false) => {
+      // A link in a cell opens, as one in the text does (lib/linkOpen); the
+      // rest of the cell, or a long press, edits the cell.
+      const href = longPress ? null : linkAddressAt(target, box, 'a[href]', 'href');
+      if (href) {
+        openLink(href);
+        return;
+      }
       const cell = target.closest('th, td');
       const { row, col } = cell ? cellPlace(cell) : { row: 0, col: 0 };
       const doc = view.state.doc;
@@ -163,10 +172,10 @@ class TableWidget extends WidgetType {
     // where the finger was after the table has turned into its text (the
     // typing then goes to the end of the delimiter row). A press that moved
     // is a scroll and stays the browser's.
-    let start: { x: number; y: number } | null = null;
+    let start: { x: number; y: number; at: number } | null = null;
     box.addEventListener('touchstart', (e) => {
       const t = e.touches[0];
-      start = t && !inField(e) ? { x: t.clientX, y: t.clientY } : null;
+      start = t && !inField(e) ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
     }, { passive: true });
     box.addEventListener('touchend', (e) => {
       const begin = start;
@@ -174,10 +183,11 @@ class TableWidget extends WidgetType {
       const t = e.changedTouches[0];
       if (!begin || !t || Math.hypot(t.clientX - begin.x, t.clientY - begin.y) > 10) return;
       e.preventDefault();
-      tap(e.target as HTMLElement);
+      tap(e.target as HTMLElement, Date.now() - begin.at > LONG_PRESS_MS);
     }, { passive: false });
     // A mouse: its click (the editor ignores the table's own mousedown). The
-    // click also keeps a link in a cell from taking the note window away.
+    // click also keeps a link in a cell from taking the note window away: the
+    // link opens outside it, through tap.
     box.addEventListener('click', (e) => {
       if (inField(e)) return;
       e.preventDefault();
@@ -257,7 +267,8 @@ const cellEditorPlugin = ViewPlugin.fromClass(class {
     follow() {
       const view = this.view;
       const at = tableCellAt(view.state, this.modeOf(view.state), view.state.selection.main.head);
-      if (!at) { this.close(); return; }
+      // No cell is edited in a note this reader may only read (lib/noteAccess).
+      if (!at || view.state.readOnly) { this.close(); return; }
       const box = this.boxOf(at.first);
       if (!box) return;
       const same = this.input?.isConnected && this.place
@@ -294,7 +305,9 @@ const cellEditorPlugin = ViewPlugin.fromClass(class {
       input.type = 'text';
       input.className = 'cm-md-table-input';
       input.value = cellValue(at.line.text, col);
-      input.setAttribute('aria-label', row === 0 ? `Column ${col + 1} heading` : `Row ${row - 1}, column ${col + 1}`);
+      input.setAttribute('aria-label', row === 0
+        ? t('table.columnHeading', { column: col + 1 })
+        : t('table.rowColumn', { row: row - 1, column: col + 1 }));
       input.addEventListener('input', () => this.write(input.value));
       input.addEventListener('keydown', (e) => this.key(e));
       input.addEventListener('blur', () => {
@@ -329,7 +342,7 @@ const cellEditorPlugin = ViewPlugin.fromClass(class {
     }
 
     write(value: string) {
-      if (!this.place) return;
+      if (!this.place || this.view.state.readOnly) return;
       const { first, row, col } = this.place;
       const at = this.lines(first, row);
       if (!at) return;

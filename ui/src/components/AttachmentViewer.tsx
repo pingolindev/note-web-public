@@ -21,6 +21,7 @@ import { Portal } from 'solid-js/web';
 import type { AttachmentStore, ShownAttachment } from '../lib/attachmentStore';
 import { clampPan, isVideo, notHereText, swipeStep, TAP_ZOOM_SCALE, zoomAt } from '../lib/attachmentMedia';
 import { registerBackHandler } from '../lib/backHandlers';
+import { t } from '../lib/i18n';
 
 interface Props {
   store: AttachmentStore;
@@ -197,21 +198,23 @@ const AttachmentViewer: Component<Props> = (props) => {
 
   return (
     <Portal>
-      <div class="attachment-viewer" role="dialog" aria-modal="true" aria-label={item()?.filename ?? 'Attachment'}>
+      <div class="attachment-viewer" role="dialog" aria-modal="true" aria-label={item()?.filename ?? t('attachments.attachment')}>
         <div class="viewer-bar">
-          <button ref={closeButton} class="viewer-btn" onClick={props.onClose} aria-label="Close">
+          <button ref={closeButton} class="viewer-btn" onClick={props.onClose} aria-label={t('common.close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
           <span class="viewer-title">{item()?.filename}</span>
           <Show when={count() > 1}>
             <span class="viewer-count">{props.index + 1} / {count()}</span>
           </Show>
-          <button class="viewer-btn" onClick={() => { const a = item(); if (a) void props.store.download(a); }} aria-label="Download">
+          <button class="viewer-btn" onClick={() => { const a = item(); if (a) void props.store.download(a); }} aria-label={t('common.download')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
-          <button class="viewer-btn" onClick={() => void remove()} aria-label="Delete">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <Show when={!props.store.readOnly()}>
+            <button class="viewer-btn" onClick={() => void remove()} aria-label={t('common.delete')}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </Show>
         </div>
 
         <div
@@ -227,7 +230,7 @@ const AttachmentViewer: Component<Props> = (props) => {
             when={item()?.blobUrl}
             fallback={
               <div class="viewer-loading">
-                {props.store.unavailable()[item()?.card ?? ''] ? notHereText(navigator.onLine) : 'Loading...'}
+                {props.store.unavailable()[item()?.card ?? ''] ? notHereText(navigator.onLine) : t('common.loading')}
               </div>
             }
           >
@@ -247,10 +250,10 @@ const AttachmentViewer: Component<Props> = (props) => {
           </Show>
 
           <Show when={count() > 1}>
-            <button class="viewer-nav viewer-nav-prev" onClick={() => step(-1)} aria-label="Previous">
+            <button class="viewer-nav viewer-nav-prev" onClick={() => step(-1)} aria-label={t('attachments.previous')}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
-            <button class="viewer-nav viewer-nav-next" onClick={() => step(1)} aria-label="Next">
+            <button class="viewer-nav viewer-nav-next" onClick={() => step(1)} aria-label={t('attachments.next')}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           </Show>

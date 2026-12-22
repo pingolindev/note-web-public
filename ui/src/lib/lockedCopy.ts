@@ -25,29 +25,21 @@
  *  - some of the account's own notes do not open with its current key
  *    (lockedNotesHeadline): an email password reset replaced the keypair, and
  *    the recovery key from before the reset restores them.
+ *
+ * The words are the locale files' (lib/i18n `locked.*`), read when asked for.
  */
+
+import { t } from './i18n';
 
 export type KeysUnavailableReason = 'not-federated' | 'no-server-key' | 'unreachable' | 'app';
 
-const KEYS_UNAVAILABLE: Record<KeysUnavailableReason, { title: string; body: string }> = {
-  'not-federated': {
-    title: 'Your notes are locked in this tab',
-    body: "This tab couldn't unlock your notes, so they can't be opened or saved here. Unlock in your account to see them again.",
-  },
-  'no-server-key': {
-    title: 'Unlock your notes in this browser',
-    body: "This browser hasn't unlocked your notes yet. Unlock with your password in your account to open and save them here.",
-  },
-  unreachable: {
-    title: 'Your notes are locked for now',
-    body: "We couldn't connect to unlock your notes, so they can't be opened or saved yet. They unlock when the connection is back.",
-  },
+const KEYS_UNAVAILABLE: Record<KeysUnavailableReason, () => { title: string; body: string }> = {
+  'not-federated': () => ({ title: t('locked.tabTitle'), body: t('locked.tabBody') }),
+  'no-server-key': () => ({ title: t('locked.browserTitle'), body: t('locked.browserBody') }),
+  unreachable: () => ({ title: t('locked.unreachableTitle'), body: t('locked.unreachableBody') }),
   // The iOS shell keeps the keys in the app and hands this page only what it
   // needs; if it handed nothing, only the app can fix it.
-  app: {
-    title: 'Your notes are locked in this app',
-    body: "The app couldn't unlock your notes on this screen, so they can't be opened or saved. Sign out and sign in again in the app to unlock them.",
-  },
+  app: () => ({ title: t('locked.appTitle'), body: t('locked.appBody') }),
 };
 
 /** Whether the notice offers the portal's Unlock. Not in the iOS key-bridge
@@ -57,7 +49,7 @@ export function offersPortalUnlock(reason: KeysUnavailableReason): boolean {
 }
 
 export function keysUnavailableCopy(reason: KeysUnavailableReason): { title: string; body: string } {
-  return KEYS_UNAVAILABLE[reason];
+  return KEYS_UNAVAILABLE[reason]();
 }
 
 /** The account portal's card that restores notes from before a reset. The
@@ -65,10 +57,10 @@ export function keysUnavailableCopy(reason: KeysUnavailableReason): { title: str
 export const PRE_RESET_SETTINGS_PATH = '/settings#pre-reset-data';
 
 export function lockedNotesHeadline(count: number): string {
-  return count === 1
-    ? '1 note from before your password reset is locked.'
-    : `${count} notes from before your password reset are locked.`;
+  return t('locked.olderNotes', { count });
 }
 
-export const LOCKED_NOTES_HOW_TO =
-  'If you still have your recovery key, you can restore them in your account settings.';
+/** What restores them: the sentence after the headline. */
+export function lockedNotesHowTo(): string {
+  return t('locked.howTo');
+}

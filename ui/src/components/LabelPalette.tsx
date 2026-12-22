@@ -18,6 +18,7 @@
 
 import { Component, For, Show } from 'solid-js';
 import { notesStore } from '../stores/notes';
+import { t } from '../lib/i18n';
 
 interface Props {
   /** Labels already on the note. These are not offered again. */
@@ -64,7 +65,7 @@ const LabelPalette: Component<Props> = (props) => {
             ambiguous exactly where it matters. A verb fixes it: a heading that
             says what clicking does cannot be misread as a description of the
             note's current state. */}
-        <span class="label-palette-title">Add an existing label</span>
+        <span class="label-palette-title">{t('labels.addExisting')}</span>
         <div class="label-palette-chips">
           <For each={available()}>
             {(l) => (
@@ -73,7 +74,7 @@ const LabelPalette: Component<Props> = (props) => {
                 class="label-palette-chip"
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => props.onPick(l)}
-                title={`Add "${l}"`}
+                title={t('labels.addNamed', { label: l })}
               >
                 {/* The wording is half of it; the shape is the other half. An
                     applied label is a filled chip with a "×" to remove it, so a

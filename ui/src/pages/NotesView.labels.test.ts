@@ -19,6 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { translate } from '../lib/i18n/translate';
 
 /**
  * Several labels in the filter row: the wiring nothing else binds.
@@ -194,7 +195,9 @@ describe('the label chips in the row', () => {
   it('shows the count to the right of the name, and says both to a screen reader', () => {
     expect(flat(bar)).toContain(flat(`<span>{label}</span>
               <span class="filter-chip-count">{chip().count}</span>`));
-    expect(bar).toContain("aria-label={`${label}, ${chip().count} ${chip().count === 1 ? 'note' : 'notes'}`}");
+    expect(bar).toContain("aria-label={t('filters.labelChip', { label, count: chip().count })}");
+    expect(translate('en', 'filters.labelChip', { label: 'work', count: 1 })).toBe('work, 1 note');
+    expect(translate('en', 'filters.labelChip', { label: 'work', count: 3 })).toBe('work, 3 notes');
     expect(bar).toContain('aria-pressed={chip().selected}');
   });
 
@@ -294,7 +297,11 @@ describe('a folded filter row with a chip on', () => {
   it('is marked, in the title and to a screen reader too', () => {
     expect(view).toContain('const filtersHiddenButOn = () => filtersCollapsed() && filtersActive(filtersHere());');
     expect(view).toContain("classList={{ collapsed: filtersCollapsed(), 'has-active': filtersHiddenButOn() }}");
-    expect(view).toContain("aria-label={filtersCollapsed() ? (filtersHiddenButOn() ? 'Show filters (some are on)' : 'Show filters') : 'Hide filters'}");
+    expect(view).toContain("title={filtersCollapsed() ? (filtersHiddenButOn() ? t('filters.showSomeOn') : t('filters.show')) : t('filters.hide')}");
+    expect(view).toContain("aria-label={filtersCollapsed() ? (filtersHiddenButOn() ? t('filters.showSomeOn') : t('filters.show')) : t('filters.hide')}");
+    expect(translate('en', 'filters.showSomeOn')).toBe('Show filters (some are on)');
+    expect(translate('en', 'filters.show')).toBe('Show filters');
+    expect(translate('en', 'filters.hide')).toBe('Hide filters');
     expect(css).toMatch(/\.filter-collapse-caret\.has-active::after\s*\{/);
   });
 });

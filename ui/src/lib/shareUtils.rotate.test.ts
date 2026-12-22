@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { removalDidNotGoThrough, TRY_AGAIN_LATER, DID_NOT_GO_THROUGH } from './notebookFirst';
+import { removalDidNotGoThrough, tryAgainLater, didNotGoThrough } from './notebookFirst';
 
 /**
  * Characterization tests for content-key rotation.
@@ -32,6 +32,13 @@ import { removalDidNotGoThrough, TRY_AGAIN_LATER, DID_NOT_GO_THROUGH } from './n
  */
 
 const apiRequest = vi.fn();
+// The classical path: this file's mocks know no seals, and the writers' own tests cover sealing.
+vi.mock('./pqWriters', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pqWriters')>()),
+  pqSealWritersEnabled: () => false,
+  pqSealAloneWritersEnabled: () => false,
+  pqSealFieldsFor: async () => ({}),
+}));
 vi.mock('./apiClient', () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));
 
 const unwrapContentKeyWithVault = vi.fn();
@@ -776,14 +783,14 @@ describe('a key change that fails for a reason other than the connection', () =>
     expect(posts()).toHaveLength(1);
     // The server answered; "check your connection" was not why.
     expect(r.refused).toBe(true);
-    expect(removalDidNotGoThrough(r)).toBe(TRY_AGAIN_LATER);
+    expect(removalDidNotGoThrough(r)).toBe(tryAgainLater());
   });
 
   it('too many requests (429) is not the connection either', async () => {
     server([{ success: false, status: 429 }]);
     const r = await rotateContentKey(NOTE_ID, ['s1']);
     expect(r).toMatchObject({ rotated: false, refused: true });
-    expect(removalDidNotGoThrough(r)).toBe(TRY_AGAIN_LATER);
+    expect(removalDidNotGoThrough(r)).toBe(tryAgainLater());
   });
 
   it('the write gets no answer: that is the connection', async () => {
@@ -792,7 +799,7 @@ describe('a key change that fails for a reason other than the connection', () =>
     expect(r.rotated).toBe(false);
     expect(r.refused).toBeUndefined();
     expect(r.changedElsewhere).toBeUndefined();
-    expect(removalDidNotGoThrough(r)).toBe(DID_NOT_GO_THROUGH);
+    expect(removalDidNotGoThrough(r)).toBe(didNotGoThrough());
   });
 
   it('changed elsewhere, and its version cannot be read again: stops there', async () => {
@@ -815,7 +822,7 @@ describe('a key change that fails for a reason other than the connection', () =>
       // connection, not because the note kept changing elsewhere.
       expect(r.changedElsewhere).toBeUndefined();
       expect(r.refused).toBeUndefined();
-      expect(removalDidNotGoThrough(r)).toBe(DID_NOT_GO_THROUGH);
+      expect(removalDidNotGoThrough(r)).toBe(didNotGoThrough());
     } finally {
       vi.useRealTimers();
     }
@@ -840,7 +847,7 @@ describe('a key change that fails for a reason other than the connection', () =>
         const r = await p;
         expect(r.rotated).toBe(false);
         expect([url, r.refused]).toEqual([url, refused]);
-        expect(removalDidNotGoThrough(r)).toBe(refused ? TRY_AGAIN_LATER : DID_NOT_GO_THROUGH);
+        expect(removalDidNotGoThrough(r)).toBe(refused ? tryAgainLater() : didNotGoThrough());
       }
       expect(posts()).toHaveLength(0);
     } finally {
@@ -863,7 +870,7 @@ describe('a key change that fails for a reason other than the connection', () =>
       const r = await p;
       expect(r).toMatchObject({ rotated: false, refused: true });
       expect(r.changedElsewhere).toBeUndefined();
-      expect(removalDidNotGoThrough(r)).toBe(TRY_AGAIN_LATER);
+      expect(removalDidNotGoThrough(r)).toBe(tryAgainLater());
     } finally {
       vi.useRealTimers();
     }

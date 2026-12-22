@@ -18,6 +18,7 @@
 
 import JSZip from 'jszip';
 import type { ImportProgress, ImportedNote } from '../types';
+import { t } from '../../i18n';
 
 /**
  * Imports a single `.txt` / `.md` file as one note (first line → title),
@@ -49,7 +50,7 @@ async function* parsePlainTextZip(file: Blob): AsyncGenerator<ImportProgress> {
   try {
     zip = await JSZip.loadAsync(file);
   } catch {
-    yield { kind: 'error', message: "Couldn't open that .zip file." };
+    yield { kind: 'error', message: t('importer.zipUnreadable') };
     return;
   }
   const entries = Object.values(zip.files).filter((e) => {
@@ -85,7 +86,8 @@ function splitTitleBody(text: string): { title: string; body: string } {
 
 function toNote(title: string, body: string): ImportedNote {
   return {
-    title: title.length > 0 ? title : '(untitled)',
+    // Written into the note: in the language shown, in the words every Note app writes.
+    title: title.length > 0 ? title : t('importer.untitledNote'),
     body,
     noteType: 'text',
     checklistItems: null,

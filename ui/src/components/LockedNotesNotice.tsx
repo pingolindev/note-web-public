@@ -19,9 +19,10 @@
 import { Component, Show, createSignal } from 'solid-js';
 import { notesStore } from '../stores/notes';
 import { getAccountUrl } from '../stores/auth';
-import { LOCKED_NOTES_HOW_TO, PRE_RESET_SETTINGS_PATH, lockedNotesHeadline } from '../lib/lockedCopy';
+import { PRE_RESET_SETTINGS_PATH, lockedNotesHeadline, lockedNotesHowTo } from '../lib/lockedCopy';
 import { onTabAccountChange, scopedGetItem, scopedSetItem } from '../lib/account';
 import { LOCKED_NOTICE_HIDDEN_KEY, lockedNoticeShows, parseHidden } from '../lib/lockedNoticeHidden';
+import { t } from '../lib/i18n';
 
 /** The locked notes this account said not to be told about again (lib/lockedNoticeHidden). */
 const loadHidden = () => parseHidden(scopedGetItem(LOCKED_NOTICE_HIDDEN_KEY));
@@ -56,13 +57,13 @@ const LockedNotesNotice: Component = () => {
     <Show when={lockedNoticeShows(notesStore.lockedOwnIds(), hidden())}>
       <div class="notice-warning locked-notes-notice" role="status">
         <div>
-          <strong>{lockedNotesHeadline(count())}</strong>{' '}{LOCKED_NOTES_HOW_TO}
+          <strong>{lockedNotesHeadline(count())}</strong>{' '}{lockedNotesHowTo()}
         </div>
         <div class="locked-notes-actions">
           <a class="btn btn-sm locked-notes-action" href={`${getAccountUrl()}${PRE_RESET_SETTINGS_PATH}`}>
-            Open account settings
+            {t('locked.openAccountSettings')}
           </a>
-          <button class="btn btn-sm btn-secondary" onClick={dismiss}>Don't show again</button>
+          <button class="btn btn-sm btn-secondary" onClick={dismiss}>{t('locked.dontShowAgain')}</button>
         </div>
       </div>
     </Show>

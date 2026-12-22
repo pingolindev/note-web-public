@@ -26,6 +26,8 @@
  * shows, else that the note is untitled.
  */
 
+import { t } from './i18n';
+
 /** The fields a card's name is made from. Structurally a `NoteItem`. */
 export interface CardLabelSource {
   title: string;
@@ -55,6 +57,15 @@ export function plainLine(line: string): string {
 
 /** The first line a card shows for an untitled note, as plain text. */
 function firstShownLine(note: CardLabelSource): string {
+  if (note.noteType === 'board') {
+    // A board's card shows its columns' cards first (lib/board/model writes a
+    // card as "- title" under its column's heading).
+    for (const line of (note.body ?? '').split('\n')) {
+      const card = /^[-*+]\s+(.*)$/.exec(line);
+      const text = card ? plainLine(card[1]) : '';
+      if (text) return text;
+    }
+  }
   if (note.noteType === 'checklist' && note.checklistItems) {
     // The card lists the unchecked items, so the first of those is what it
     // shows first; a fully ticked list shows only its "n completed" line.
@@ -71,7 +82,7 @@ function firstShownLine(note: CardLabelSource): string {
 
 export function openNoteLabel(note: CardLabelSource): string {
   const text = note.title?.trim() || firstShownLine(note);
-  if (!text) return 'Open untitled note';
+  if (!text) return t('notes.openUntitled');
   const cut = text.length > MAX_LABEL_CHARS ? `${text.slice(0, MAX_LABEL_CHARS).trimEnd()}…` : text;
-  return `Open note: ${cut}`;
+  return t('notes.openNamed', { name: cut });
 }

@@ -35,10 +35,12 @@ import type { NoteItem } from '../stores/notes';
  * closed is removed, unless something hangs on it (a reminder, an attachment).
  */
 
-export type NewNoteMode = 'text' | 'checklist';
+export type NewNoteMode = 'text' | 'checklist' | 'board';
 
 export interface NewNoteInit {
   mode?: NewNoteMode;
+  /** A board's state, made already: a duplicate of another board (lib/board/duplicate). */
+  boardState?: string;
   title?: string;
   body?: string;
   /** A checklist's items, when already split (a restored composer draft). */
@@ -60,6 +62,16 @@ export function hasWords(snap: { title: string; body: string }): boolean {
  * as the composer did: that is what sharing a list into a checklist means. The
  * empty item at the end is the usual "type the next one" row.
  */
+/**
+ * A new board has something in it: a title, or any change to the board it
+ * opened with (`start`, its text then). A duplicate (`whole`: it came with
+ * its board) always has: it is made at once, untitled or not, and never
+ * dropped as empty.
+ */
+export function boardWritten(snap: { title: string; body: string }, start: string, whole: boolean): boolean {
+  return whole || snap.title.trim().length > 0 || snap.body !== start;
+}
+
 export function startingItems(init: NewNoteInit): { text: string; checked: boolean }[] {
   if (init.items?.length) return init.items;
   const lines = (init.body ?? '').split('\n').map(t => t.trim()).filter(Boolean);
@@ -70,11 +82,14 @@ export function startingItems(init: NewNoteInit): { text: string; checked: boole
 export function newNoteItem(id: string, init: NewNoteInit, notebookId: string | null): NoteItem {
   const now = new Date().toISOString();
   const checklist = init.mode === 'checklist';
+  const board = init.mode === 'board';
   return {
     id,
     title: init.title ?? '',
-    body: checklist ? '' : (init.body ?? ''),
-    noteType: checklist ? 'checklist' : 'text',
+    // A board's text is written from the board, by the window.
+    body: checklist || board ? '' : (init.body ?? ''),
+    noteType: board ? 'board' : checklist ? 'checklist' : 'text',
+    ...(board && init.boardState ? { boardState: init.boardState } : {}),
     color: init.color ?? null,
     isPinned: false,
     isArchived: false,

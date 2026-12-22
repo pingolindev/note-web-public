@@ -75,7 +75,7 @@ describe('the notes page', () => {
 
   /** A button that opens a composer that is not there does nothing: none is offered either. */
   it('and with it every button that opens it: the phone\'s row and the floating ones', () => {
-    const openers = page.match(/composerApi\(\)\?\.expand(Text|List)\(\)/g) ?? [];
+    const openers = page.match(/composerApi\(\)\?\.expand(Text|List)\(e\.currentTarget\)/g) ?? [];
     expect(openers).toHaveLength(4);
     const row = page.slice(page.indexOf('<div class="notebook-actions">') - 200, page.indexOf('<div class="notebook-actions">'));
     expect(row).toContain("<Show when={view() === 'active' && !selectionStore.isSelectionMode() && mayWriteHere()}>");

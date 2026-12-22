@@ -63,6 +63,15 @@ describe('record / clear', () => {
     expect(store.notReceiving('nb')).toEqual([]);
   });
 
+  /** A copyright takedown holds the note, not the person: nothing is recorded for them, and what was is kept. */
+  it('records nothing for a note a copyright takedown holds', () => {
+    store.record('nb', 'ben@example.test', { ok: false, reason: 'taken-down' });
+    expect(store.notReceiving('nb')).toEqual([]);
+    store.record('nb', 'ben@example.test', { ok: false, reason: 'cannot-sign' });
+    store.record('nb', 'ben@example.test', { ok: false, reason: 'taken-down' });
+    expect(store.notReceiving('nb')).toEqual([{ email: 'ben@example.test', reason: 'cannot-sign' }]);
+  });
+
   it('maps a 402 or any other failure to "failed", and a signing refusal to "cannot-sign"', () => {
     store.record('nb', 'a@example.test', { ok: false, reason: 'upgrade' });
     store.record('nb', 'b@example.test', { ok: false, reason: 'cannot-sign' });

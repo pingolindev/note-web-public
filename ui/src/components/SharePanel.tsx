@@ -34,7 +34,7 @@ import {
   computeSafetyNumber,
 } from '../lib/crypto';
 import { rotateContentKey, shareNotebookWithRecipientResult } from '../lib/shareUtils';
-import { DID_NOT_GO_THROUGH, notebookBeforeItsNotes, removalDidNotGoThrough, sayStop } from '../lib/notebookFirst';
+import { didNotGoThrough, notebookBeforeItsNotes, removalDidNotGoThrough, sayStop } from '../lib/notebookFirst';
 import { beginOwnerShare } from '../lib/ownerShareInFlight';
 import { canSign, signShareWrap } from '../lib/keyOps';
 import {
@@ -46,9 +46,13 @@ import { notebookGrantFrom, type NotebookPermission } from '../lib/notebookItem'
 import { cancelNotebookRemoval, removeNotebookMember } from '../lib/removeNotebookMember';
 import { repairNotebookNow } from '../lib/notebookRepairRun';
 import { authStore } from '../stores/auth';
-import { pqSealFieldsFor } from '../lib/pqWriters';
+import { pqSealFieldsFor, type ShareSealFields } from '../lib/pqWriters';
 import { invitationNote, noAccountAction } from '../lib/invitationLabels';
 import UpgradePrompt from './UpgradePrompt';
+import { countedPeople, isFull, readPlanNumbers, shareLine, shareRefusal, type PlanNumbers, type ShareLine } from '../lib/freePlan';
+import { ShareReport } from './ShareReport';
+import { takedownsStore } from '../stores/takedowns';
+import { t } from '../lib/i18n';
 
 interface ShareInfo {
   id: string;
@@ -65,6 +69,9 @@ interface ShareInfo {
   invite_expires_at?: string | null;
   /** It ran out with nobody signing up: sharing again invites them again. */
   invite_expired?: boolean;
+  /** The note's notebook's share (the notebook is shared with them, or is
+   *  theirs): the free plan does not count it. Absent on a server before it. */
+  via_notebook?: boolean;
 }
 
 /** A person's key as the directory publishes it now, and how it compares with
@@ -108,6 +115,10 @@ const SharePanel: Component<Props> = (props) => {
   const [shares, setShares] = createSignal<ShareInfo[]>([]);
   const [status, setStatus] = createSignal<'idle' | 'sharing' | 'success' | 'error' | 'upgrade'>('idle');
   const [errorMsg, setErrorMsg] = createSignal('');
+  /** The free plan's numbers (lib/freePlan), read when the panel opens and after each change. */
+  const [plan, setPlan] = createSignal<PlanNumbers | null>(null);
+  /** The limit a refused share named (its 402), shown with the upgrade button. */
+  const [refusedLine, setRefusedLine] = createSignal<ShareLine | null>(null);
   const [progress, setProgress] = createSignal<{ done: number; total: number } | null>(null);
 
   // Recipients can't share a note further; only the owner can invite
@@ -123,6 +134,14 @@ const SharePanel: Component<Props> = (props) => {
     return notesStore.notes().filter(n => !n.deleted && n.notebookId === nb.id);
   });
   const isNotebook = () => notebook() !== undefined;
+
+  /** A copyright takedown holds this note or notebook (stores/takedowns): it can't be shared until it is lifted. */
+  const takenDown = () => takedownsStore.isHeld(props.noteId);
+  // Read again whenever the panel opens: a takedown made while the page was open shows here.
+  onMount(() => { void takedownsStore.load(); });
+  /** In a notebook that is not held itself: how many of its notes a takedown holds. */
+  const takenDownNotesHere = () =>
+    isNotebook() && !takenDown() ? notebookChildren().filter(n => takedownsStore.isHeld(n.id)).length : 0;
 
   /**
    * Who has access to this notebook, and on what terms.
@@ -194,15 +213,18 @@ const SharePanel: Component<Props> = (props) => {
      *  invitation made so is finished by the owner's page on its own
      *  (lib/finishSingleInvitations); a notebook's is the notebook's. */
     single = false,
-  ): Promise<{ success: true } | { success: false; status?: number; error: string; keyChanged?: boolean }> => {
+  ): Promise<{ success: true } | {
+    success: false; status?: number; error: string; keyChanged?: boolean;
+    error_code?: string; quota?: { limit?: number };
+  }> => {
     if (!note.wrappedContentKey || !note.wrappedContentKeyNonce) {
       // Legacy note: can't be shared until it's re-saved under a content key.
-      return { success: false, error: `"${note.title || 'Untitled'}" needs one save to upgrade before sharing.` };
+      return { success: false, error: t('share.needsOneSave', { title: note.title || t('common.untitled') }) };
     }
     let wrappedForRecipient: string | null = null;
     // Post-quantum: the same content key sealed to the recipient's X-Wing key, beside
     // the classical box (lib/pqWriters; none when writers are off or the key doesn't verify).
-    let pqFields: { pq_wrapped_key?: string; pq_wrap_signature?: string; pq_wrap_signature_mldsa?: string; alone?: boolean } = {};
+    let pqFields: ShareSealFields = {};
     if (recipientPubKey) {
       // Send-side TOFU pin gate: refuse to seal the content key to a
       // directory key that no longer matches the recipient's pinned key: a
@@ -221,13 +243,18 @@ const SharePanel: Component<Props> = (props) => {
       // it replaces the one they hold (the server's upsert takes the new row's
       // key), and they could no longer open the note.
       if (!contentKey) {
-        return { success: false, error: "This note can't be shared from here right now. Try again once it has finished syncing." };
+        return { success: false, error: t('share.notReadyHere') };
       }
       wrappedForRecipient = wrapContentKeyForRecipient(contentKey, recipientPubKey);
       pqFields = await pqSealFieldsFor(
         contentKey, note.id, note.contentKeyGeneration ?? 1, { email: recipientEmail, userId: recipientUserId },
         authStore.user()?.id,
       );
+      // Only a post-quantum seal may go to them, and none could
+      // be made. Nothing is sent: a share written without a key would replace the one they hold.
+      if (pqFields.none) {
+        return { success: false, error: t('share.notWithThemNow') };
+      }
     }
     // Fail closed on the send side. An unsigned wrap is a dead letter: every
     // recipient that already holds a TOFU pin for us drops it (web, android
@@ -292,7 +319,10 @@ const SharePanel: Component<Props> = (props) => {
     });
     if (result.success) return { success: true };
     const err = result as any;
-    return { success: false, status: err.status, error: err.error || 'Failed to share' };
+    return {
+      success: false, status: err.status, error: err.error || t('share.failedToShare'),
+      error_code: err.error_code, quota: err.quota,
+    };
   };
 
   /** The signed-in person's own display name, for an invitation e-mail. */
@@ -310,9 +340,11 @@ const SharePanel: Component<Props> = (props) => {
     const r = await shareOneNote(note, share.recipient_email, null, null, null, share.permission === 'edit' ? 'edit' : 'view', true);
     if (r.success) {
       await reloadList();
+      void readPlan();
       setStatus('success');
       setTimeout(() => setStatus('idle'), 2000);
     } else if (r.status === 402) {
+      setRefusedLine(shareRefusal(r.error_code, r.quota));
       setStatus('upgrade');
     } else {
       setStatus('error');
@@ -333,6 +365,36 @@ const SharePanel: Component<Props> = (props) => {
       const list = await apiRequest<ShareInfo[]>(`/api/v1/items/${props.noteId}/shares`);
       if (list.success) setShares(list.data as ShareInfo[]);
     }
+  };
+
+  /** The free plan's numbers now. Not for a note shared with us: only its owner shares it. */
+  const readPlan = async () => {
+    if (isSharedWithMe()) return;
+    setPlan(await readPlanNumbers());
+  };
+  onMount(() => { void readPlan(); });
+  /** What the panel says about the plan: the limit a refusal named, else the numbers for this note. */
+  const planLine = createMemo<ShareLine | null>(() => refusedLine()
+    ?? shareLine(plan(), { notebook: isNotebook(), people: countedPeople(shares()) }));
+  const planWords = (line: ShareLine): string => {
+    switch (line.kind) {
+      case 'notes': return t('share.freeNotesUsed', { used: line.used, max: line.max });
+      case 'people': return t('share.freePeopleUsed', { used: line.used, max: line.max });
+      case 'notesFull': return t('share.freeNotesFull', { max: line.max });
+      case 'peopleFull': return t('share.freePeopleFull', { max: line.max });
+      case 'notebook': return t('share.notebookPremium');
+    }
+  };
+  /** The upgrade prompt's line in place of the invite field: no room left, or a 402 came back. */
+  const upgradeWords = (): string | null => {
+    const line = planLine();
+    if (isFull(line)) return planWords(line!);
+    return status() === 'upgrade' ? t('share.premiumFeature') : null;
+  };
+  /** The plan's count while there is room. */
+  const countWords = (): string | null => {
+    const line = planLine();
+    return line && !isFull(line) ? planWords(line) : null;
   };
 
   /** Show why a re-share (`resealAt`) did not happen: the upgrade prompt, or its words. */
@@ -428,7 +490,7 @@ const SharePanel: Component<Props> = (props) => {
     }
 
     const note = notesStore.notes().find(n => n.id === props.noteId);
-    if (!note) return { ok: false, error: 'Note not found.' };
+    if (!note) return { ok: false, error: t('share.noteNotFound') };
     const r = await shareOneNote(note, addr, entry.sharing_public_key, entry.user_id, entry.signing_public_key, notePerm, true);
     if (r.success) return { ok: true };
     // A plan that no longer includes sharing is shown the upgrade prompt here
@@ -469,12 +531,12 @@ const SharePanel: Component<Props> = (props) => {
       );
       if (!looked.answered) {
         setStatus('error');
-        setErrorMsg(DID_NOT_GO_THROUGH);
+        setErrorMsg(didNotGoThrough());
         return;
       }
       if (!looked.publicKey) {
         setStatus('error');
-        setErrorMsg('Couldn\'t look up that person. Try again.');
+        setErrorMsg(t('share.cannotLookUp'));
         return;
       }
       const r = await resealAt(addr, next, {
@@ -613,7 +675,7 @@ const SharePanel: Component<Props> = (props) => {
     // send the notes with nothing sealed and no invitation.
     if (!looked.answered) {
       setStatus('error');
-      setErrorMsg(DID_NOT_GO_THROUGH);
+      setErrorMsg(didNotGoThrough());
       return;
     }
     const recipientPubKey = looked.publicKey;
@@ -678,7 +740,7 @@ const SharePanel: Component<Props> = (props) => {
         const children = notebookChildren();
         if (children.length === 0) {
           setStatus('error');
-          setErrorMsg('This notebook has no notes to share yet.');
+          setErrorMsg(t('share.notebookHasNoNotes'));
           return;
         }
         // Share the notebook itself first: record the recipient in its roster and
@@ -745,13 +807,13 @@ const SharePanel: Component<Props> = (props) => {
         if (upgradeHit) { setStatus('upgrade'); return; }
         if (failures.length === children.length) {
           setStatus('error');
-          setErrorMsg(failures[0] || 'Failed to share notebook');
+          setErrorMsg(failures[0] || t('share.failedToShareNotebook'));
           return;
         }
         setStatus('success');
         setEmail('');
         if (failures.length > 0) {
-          setErrorMsg(`${failures.length} of ${children.length} notes couldn't be shared (${failures[0]}).`);
+          setErrorMsg(t('share.someNotesFailed', { count: failures.length, total: children.length, reason: failures[0] }));
         }
         // Record the recipient on the notebook's standing share list so
         // future notes added to this notebook get auto-shared too.
@@ -782,12 +844,12 @@ const SharePanel: Component<Props> = (props) => {
     const note = notesStore.notes().find(n => n.id === props.noteId);
     if (note && !note.wrappedContentKey) {
       setStatus('error');
-      setErrorMsg('Edit this note and save once to upgrade it, then share.');
+      setErrorMsg(t('share.saveOnceFirst'));
       return;
     }
     if (!note) {
       setStatus('error');
-      setErrorMsg('Note not found.');
+      setErrorMsg(t('share.noteNotFound'));
       return;
     }
     const r = await shareOneNote(note, addr, recipientPubKey, recipientUserId, recipientSigningKey, notePermission(), true);
@@ -809,8 +871,10 @@ const SharePanel: Component<Props> = (props) => {
         setShares(rows);
         notesStore.setLocallyShared(props.noteId, rows.length > 0, rows.length);
       }
+      void readPlan();
       setTimeout(() => setStatus('idle'), 2000);
     } else if (r.status === 402) {
+      setRefusedLine(shareRefusal(r.error_code, r.quota));
       setStatus('upgrade');
     } else {
       setStatus('error');
@@ -833,6 +897,12 @@ const SharePanel: Component<Props> = (props) => {
       signingPub: pin.signingPubkeyHex,
     });
   });
+
+  /** Who sees that same number: the owner, by address when the share carries one. */
+  const ownerSeesSameCode = (): string => {
+    const owner = sharesInboxStore.getByItemId(props.noteId)?.sharerEmail;
+    return owner != null ? t('keyChange.seesSameCode', { email: owner }) : t('keyChange.ownerSeesSameCode');
+  };
 
   /** Is this notebook's standing entry for `email` still on a key the directory
    *  no longer publishes, while the pin already trusts the new one? */
@@ -892,6 +962,10 @@ const SharePanel: Component<Props> = (props) => {
     if (status() === 'error') { setStatus('idle'); setErrorMsg(''); }
     const r = await rotateContentKey(props.noteId, [share.id]);
     if (r.rotated) {
+      // A place on the free plan may be free again.
+      setRefusedLine(null);
+      if (status() === 'upgrade') setStatus('idle');
+      void readPlan();
       setShares(prev => {
         const left = prev.filter(s => s.id !== share.id);
         // The badge goes when the last recipient does, and the count has to
@@ -915,12 +989,11 @@ const SharePanel: Component<Props> = (props) => {
 
   return (
     <div class="share-panel">
-      <h3>Share</h3>
+      <h3>{t('common.share')}</h3>
 
       <Show when={isSharedWithMe()}>
         <div class="share-readonly-banner">
-          This note was shared with you. Only the owner can invite more
-          people.
+          {t('share.onlyOwnerInvites')}
         </div>
         {/* The other half of a safety-number check: the person who shared
             this with you compares these digits with the ones Note shows them
@@ -928,61 +1001,80 @@ const SharePanel: Component<Props> = (props) => {
         <Show when={ownerSafetyNumber()}>
           {(num) => (
             <div class="share-security-details">
-              <div class="share-list-header">Security details</div>
+              <div class="share-list-header">{t('keyChange.securityDetails')}</div>
               <div class="hint-text">
-                {sharesInboxStore.getByItemId(props.noteId)?.sharerEmail ?? 'The owner'} sees the same security code for you.
+                {ownerSeesSameCode()}
               </div>
               <code class="notice-warning-code">{num()}</code>
             </div>
           )}
         </Show>
+        {/* Anything shared with you can be reported, a note in a shared
+            notebook too: each has its own share (components/ShareReport). */}
+        <Show when={sharesInboxStore.getByItemId(props.noteId)?.shareId}>
+          {(shareId) => <ShareReport shareId={shareId()} />}
+        </Show>
       </Show>
 
-      <Show when={status() === 'upgrade'}>
-        <UpgradePrompt message="Sharing is a Premium feature. Upgrade to invite people." />
+      <Show when={takenDown()}>
+        <div class="share-readonly-banner" role="status">
+          {isNotebook() ? t('share.takenDownNotebook') : t('share.takenDownNote')}
+        </div>
+      </Show>
+      <Show when={takenDownNotesHere() > 0}>
+        <p class="hint-text">{t('share.takenDownInNotebook', { count: takenDownNotesHere() })}</p>
       </Show>
 
-      <Show when={status() !== 'upgrade'}>
+      {/* The list stays when there is no room for anyone else: only the invite
+          field gives way to the upgrade prompt and the plan's line. */}
+      <Show when={!takenDown()}>
         <div class="share-invite-section">
+          <Show when={upgradeWords()} fallback={<>
           <div class="share-input-row">
             <input
               type="email"
               value={email()}
               onInput={(e) => setEmail(e.currentTarget.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleShare()}
-              placeholder="name@example.com"
+              placeholder={t('share.emailPlaceholder')}
               disabled={status() === 'sharing'}
             />
             <select
               value={permission()}
               onChange={(e) => setPermission(e.currentTarget.value as NotebookPermission)}
               title={isNotebook()
-                ? 'What this person may do in the notebook'
-                : 'What this person may do with the note'}
+                ? t('share.permissionInNotebook')
+                : t('share.permissionWithNote')}
             >
               <Show when={isNotebook()}>
-                <option value="contribute">Can add &amp; remove notes</option>
+                <option value="contribute">{t('share.canContribute')}</option>
               </Show>
-              <option value="edit">Can edit</option>
-              <option value="view">Can view</option>
+              <option value="edit">{t('share.canEdit')}</option>
+              <option value="view">{t('share.canView')}</option>
             </select>
             <button
               class="btn btn-sm btn-primary"
               onClick={handleShare}
               disabled={!email().trim() || status() === 'sharing'}
             >
-              {status() === 'sharing' ? '...' : 'Invite'}
+              {status() === 'sharing' ? '...' : t('share.invite')}
             </button>
           </div>
+          <Show when={countWords()}>
+            {(words) => <p class="hint-text share-plan-line" data-testid="share-plan-line">{words()}</p>}
+          </Show>
           <p class="hint-text">
-            <Show when={isNotebook()} fallback={<>If they don't have a Pingolin account yet, we'll email them an invitation, and the note reaches them when they sign up.</>}>
-              Sharing this notebook grants access to {notebookChildren().length} note{notebookChildren().length === 1 ? '' : 's'}, and to notes you add to it later. If they don't have a Pingolin account yet, we'll email them an invitation.
+            <Show when={isNotebook()} fallback={<>{t('share.inviteHintNote')}</>}>
+              {t('share.inviteHintNotebook', { count: notebookChildren().length })}
             </Show>
           </p>
+          </>}>
+            {(words) => <UpgradePrompt message={words()} />}
+          </Show>
         </div>
 
         <Show when={progress()}>
-          <div class="share-progress">Sharing {progress()!.done} of {progress()!.total}…</div>
+          <div class="share-progress">{t('share.progress', { done: progress()!.done, total: progress()!.total })}</div>
         </Show>
         <Show when={status() === 'error'}>
           <div class="error-message">{errorMsg()}</div>
@@ -1013,15 +1105,15 @@ const SharePanel: Component<Props> = (props) => {
             </strong>
             <ul>
               <For each={shareHealthStore.notReceiving(props.noteId)}>
-                {(p) => <li>{p.email}: {NOT_RECEIVING_WHY[p.reason]}</li>}
+                {(p) => <li>{NOT_RECEIVING_WHY[p.reason](p.email)}</li>}
               </For>
             </ul>
           </div>
         </Show>
         <Show when={status() === 'success'}>
           <div class="share-success">
-            <Show when={isNotebook()} fallback={<>Invite sent</>}>
-              Invites sent
+            <Show when={isNotebook()} fallback={<>{t('share.inviteSent')}</>}>
+              {t('share.invitesSent')}
             </Show>
           </div>
         </Show>
@@ -1029,7 +1121,7 @@ const SharePanel: Component<Props> = (props) => {
         {/* Existing shares */}
         <Show when={shares().length > 0}>
           <div class="share-list">
-            <div class="share-list-header">People with access</div>
+            <div class="share-list-header">{t('share.peopleWithAccess')}</div>
             <For each={shares()}>
               {(share) => {
                 const lc = () => share.recipient_email.toLowerCase();
@@ -1051,13 +1143,13 @@ const SharePanel: Component<Props> = (props) => {
                         onChange={(e) => void handleChangePermission(
                           share, e.currentTarget.value as NotebookPermission,
                         )}
-                        title="Change what this person may do"
+                        title={t('share.changePermission')}
                       >
                         <Show when={isNotebook()}>
-                          <option value="contribute">Can add &amp; remove notes</option>
+                          <option value="contribute">{t('share.canContribute')}</option>
                         </Show>
-                        <option value="edit">Can edit</option>
-                        <option value="view">Can view</option>
+                        <option value="edit">{t('share.canEdit')}</option>
+                        <option value="view">{t('share.canView')}</option>
                       </select>
                       <div class="share-row-status">
                         <Show when={key()?.status === 'changed'}>
@@ -1067,11 +1159,11 @@ const SharePanel: Component<Props> = (props) => {
                             aria-expanded={verifying() === lc()}
                             onClick={() => setVerifying(v => (v === lc() ? null : lc()))}
                           >
-                            ⚠ Confirm it's them
+                            {t('keyChange.confirmItsThemFlag')}
                           </button>
                         </Show>
                         <Show when={key()?.status === 'no-account'}>
-                          <span class="share-key-note">Not signed up yet</span>
+                          <span class="share-key-note">{t('share.notSignedUpYet')}</span>
                           <Show when={invitationNote(share)}>
                             <span class="share-key-note">{invitationNote(share)}</span>
                           </Show>
@@ -1096,7 +1188,7 @@ const SharePanel: Component<Props> = (props) => {
                             disabled={status() === 'sharing'}
                             onClick={() => void updateToNewKey(share)}
                           >
-                            Update their access
+                            {t('share.updateTheirAccess')}
                           </button>
                         </Show>
                         {/* Shared before they had an account, so the row holds
@@ -1108,7 +1200,7 @@ const SharePanel: Component<Props> = (props) => {
                             disabled={status() === 'sharing'}
                             onClick={() => void finishSharing(share)}
                           >
-                            Waiting: finish sharing
+                            {t('share.finishSharing')}
                           </button>
                         </Show>
                         <Show when={key()?.dir && key()?.status !== 'changed'}>
@@ -1118,13 +1210,13 @@ const SharePanel: Component<Props> = (props) => {
                             aria-expanded={showingNumber() === lc()}
                             onClick={() => setShowingNumber(v => (v === lc() ? null : lc()))}
                           >
-                            Security code
+                            {t('keyChange.securityCode')}
                           </button>
                         </Show>
                       </div>
                     </div>
                   </div>
-                  <button class="card-action" onClick={() => handleRemoveShare(share)} title="Remove">
+                  <button class="card-action" onClick={() => handleRemoveShare(share)} title={t('share.remove')}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                   </button>
                 </div>
@@ -1140,10 +1232,10 @@ const SharePanel: Component<Props> = (props) => {
                 <Show when={showingNumber() === lc() && key()?.dir}>
                   <div class="share-safety-number">
                     <code class="notice-warning-code">
-                      {safetyNumberFor(key()!.dir!) ?? 'Security code unavailable'}
+                      {safetyNumberFor(key()!.dir!) ?? t('keyChange.securityCodeUnavailable')}
                     </code>
                     <div class="hint-text">
-                      {share.recipient_email} sees the same security code for you.
+                      {t('keyChange.seesSameCode', { email: share.recipient_email })}
                     </div>
                   </div>
                 </Show>
@@ -1156,24 +1248,22 @@ const SharePanel: Component<Props> = (props) => {
       </Show>
 
       <div class="share-actions">
-        <button class="btn btn-sm btn-secondary" onClick={props.onClose}>Done</button>
+        <button class="btn btn-sm btn-secondary" onClick={props.onClose}>{t('common.done')}</button>
       </div>
     </div>
   );
 };
 
-/** Why a standing recipient is not receiving, in words (see shareHealth). */
-const NOT_RECEIVING_WHY: Record<NotReceivingReason, string> = {
-  'key-changed': "they may have reset their password. Confirm it's them below.",
-  'stale-key': "you confirmed it's them elsewhere, but this notebook hasn't caught up. Choose \"Update their access\" below.",
-  'cannot-sign': "this browser can't share right now. Sign in again at the account portal.",
-  failed: 'the last attempt failed. It is retried with the next note you add.',
+/** Why a standing recipient is not receiving, in words (see shareHealth): one line each, naming them. */
+const NOT_RECEIVING_WHY: Record<NotReceivingReason, (email: string) => string> = {
+  'key-changed': (email) => t('share.notReceivingKeyChanged', { email }),
+  'stale-key': (email) => t('share.notReceivingStaleKey', { email }),
+  'cannot-sign': (email) => t('share.notReceivingCannotSign', { email }),
+  failed: (email) => t('share.notReceivingFailed', { email }),
 };
 
 function notReceivingHeadline(count: number): string {
-  return count === 1
-    ? "1 person can't read everything in this notebook."
-    : `${count} people can't read everything in this notebook.`;
+  return t('share.notReceivingHeadline', { count });
 }
 
 /**
@@ -1190,18 +1280,18 @@ function VerifyNewKey(props: {
 }) {
   return (
     <div class="notice-warning notice-warning-static share-verify-card" role="group"
-      aria-label={`Confirm it's really ${props.email}`}>
+      aria-label={t('keyChange.confirmReally', { email: props.email })}>
       <div>{keyChangedMessage(props.email)}</div>
       <div class="share-verify-how">
-        If you weren't expecting this, don't confirm.
+        {t('keyChange.notExpecting')}
       </div>
-      <code class="notice-warning-code">{props.number ?? 'Security code unavailable'}</code>
+      <code class="notice-warning-code">{props.number ?? t('keyChange.securityCodeUnavailable')}</code>
       <div class="share-verify-actions">
         <button class="btn btn-sm" disabled={props.busy} onClick={props.onApprove}>
-          {props.busy ? 'Confirming…' : "It's them"}
+          {props.busy ? t('keyChange.confirming') : t('keyChange.itsThem')}
         </button>
         <button class="btn btn-sm btn-secondary" disabled={props.busy} onClick={props.onCancel}>
-          Not now
+          {t('common.notNow')}
         </button>
       </div>
     </div>

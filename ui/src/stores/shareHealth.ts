@@ -86,6 +86,9 @@ export const shareHealthStore = {
   /** Note the outcome of sealing a new note in `notebookId` to `email`. A
    *  success clears whatever was recorded for them. */
   record(notebookId: string, email: string, outcome: ShareOutcome): void {
+    // A copyright takedown holds that note (stores/takedowns): it says nothing
+    // about this person, either way. The notebook's panel counts such notes.
+    if (!outcome.ok && outcome.reason === 'taken-down') return;
     // A new note reaching them says nothing about the notes already sealed to
     // their old key: only re-sealing the notebook (clear) ends `stale-key`.
     const recorded = health()[notebookId]?.[email.toLowerCase()] ?? null;

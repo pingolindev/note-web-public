@@ -26,8 +26,9 @@
  * Toggle "Show markdown" to see raw syntax everywhere.
  */
 
-import { Component, onMount, onCleanup, createEffect } from 'solid-js';
-import { EditorState, StateEffect, StateField, RangeSetBuilder, Compartment, Transaction } from '@codemirror/state';
+import { t } from '../lib/i18n';
+import { Component, onMount, onCleanup, createEffect, on } from 'solid-js';
+import { EditorState, StateEffect, StateField, RangeSetBuilder, Compartment, Transaction, Annotation } from '@codemirror/state';
 import { EditorView, drawSelection, Decoration, DecorationSet, ViewPlugin, ViewUpdate, WidgetType, keymap } from '@codemirror/view';
 import { markdown, markdownLanguage, insertNewlineContinueMarkupCommand, deleteMarkupBackward } from '@codemirror/lang-markdown';
 import { LanguageDescription } from '@codemirror/language';
@@ -76,7 +77,11 @@ import { resolveMode } from '../lib/editorModeOverrides';
 // load it only when this editor is bound to a Y.Text (i.e. only
 // inside NoteModal's collab session). The notes-grid composer
 // never collaborates, so the cost should never reach those users.
-type YCollab = typeof import('y-codemirror.next').yCollab;
+import { collabBindingNow, loadCollabBinding, type YCollab } from '../lib/collabBinding';
+import { smallestChange } from '../lib/textChange';
+
+/** The live text put in as the editor is bound to it (below): no edit of anyone's. */
+const boundToLiveText = Annotation.define<boolean>();
 
 // Syntax highlight theme for code blocks
 const codeHighlightStyle = HighlightStyle.define([
@@ -162,6 +167,8 @@ interface Props {
   inlineImages?: Record<string, InlineImageSource>;
   /** An image in the text was tapped. */
   onOpenImage?: (id: string) => void;
+  /** Shown, never edited: a note shared with this reader to read only (lib/noteAccess). */
+  readOnly?: boolean;
 }
 
 
@@ -194,6 +201,7 @@ import { INLINE_IMAGE_LINE, inlineImageRef } from '../lib/inlineImages';
 import { closingFenceDedupSpec } from '../lib/fenceDedup';
 import { previewBackspaceSpec, imeVisibleRemapSpec, misplacedInsertSpec, bulletFlipGuardSpec, newlineSplitGuardSpec, onlyHiddenBetween } from '../lib/previewBackspace';
 import { createValueSync } from '../lib/editorValueSync';
+import { linkClicks } from '../lib/linkOpen';
 
 // --- Toolbar state ---
 
@@ -517,6 +525,12 @@ const NoteEditor: Component<Props> = (props) => {
   // lazy import resolves; reconfigured to the real extension once
   // y-codemirror.next is available.
   const collabCompartment = new Compartment();
+  // A note shared with this reader to read only (lib/noteAccess): no caret,
+  // no keyboard, and no widget edits it (each checks `state.readOnly`). The
+  // text still follows the note: a live session's changes and a newer
+  // version taken in are dispatched, not typed.
+  const accessCompartment = new Compartment();
+  const access = (readOnly: boolean) => (readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
 
   // An active IME composition wedges everything a toolbar action does:
   // CodeMirror defers decoration changes around the composition, and Gboard
@@ -954,11 +968,16 @@ const NoteEditor: Component<Props> = (props) => {
         tableExtension(s => s.field(editorModeField)),
         inlineImageOpen.of((id) => props.onOpenImage?.(id)),
         livePreviewPlugin,
+        // A tap or click on a drawn link opens it outside the note, and does
+        // not move the caret (lib/linkOpen).
+        linkClicks,
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             const text = update.state.doc.toString();
             valueSync.emitted(text);
-            props.onChange(text);
+            // The live text put in as the editor is bound: news to the parent
+            // only when it shows other words.
+            if (text !== props.value || !update.transactions.some(tr => tr.annotation(boundToLiveText))) props.onChange(text);
           }
           if (props.onStylesChange && (update.selectionSet || update.docChanged)) {
             props.onStylesChange(activeEditorStyles(update.state));
@@ -1003,6 +1022,7 @@ const NoteEditor: Component<Props> = (props) => {
         // y-protocols + y-codemirror payload only loads inside
         // NoteModal's collab session.
         collabCompartment.of([]),
+        accessCompartment.of(access(!!props.readOnly)),
       ],
     });
 
@@ -1016,28 +1036,46 @@ const NoteEditor: Component<Props> = (props) => {
 
     // Effect, not a one-shot: the collab session opens after first render
     // (NoteModal assigns it in a post-render effect), so props.yText is
-    // null when the view mounts and arrives later, and a mount-time `if`
+    // null when the view mounts and arrives later: a mount-time `if`
     // would bind the editor to nothing forever, so local edits would never
     // enter the Yjs doc even while presence works. Re-runs on every
-    // yText change (session open, rotation reopen) and swaps the
+    // yText change (session joined, rotation reopen) and swaps the
     // compartment accordingly.
     let boundYText: import('yjs').Text | null = null;
+    /** Whether the compartment holds a binding. */
+    let bindingInView = false;
     createEffect(() => {
       const yText = props.yText ?? null;
       const awareness = props.awareness ?? null;
       if (yText === boundYText) return;
       boundYText = yText;
-      if (!yText) {
+      // A binding comes out before another goes in: swapped in place, its
+      // plugin (the same one for every binding) would stay on the old text.
+      if (bindingInView) {
         view?.dispatch({ effects: collabCompartment.reconfigure([]) });
-        return;
+        bindingInView = false;
       }
-      import('y-codemirror.next').then(({ yCollab }: { yCollab: YCollab }) => {
+      if (!yText) return;
+      const bind = (yCollab: YCollab) => {
         // Re-check: unmounted, or rebound again while the chunk loaded.
         if (!view || boundYText !== yText) return;
+        // The editor takes the live text in the transaction that binds it:
+        // the binding carries changes from then on, never a difference the
+        // two held before, which it would send to everyone as an edit (the
+        // plugin made by this transaction does not see it). No undo step.
+        const change = smallestChange(view.state.doc.toString(), yText.toString());
         view.dispatch({
+          ...(change ? { changes: change } : {}),
           effects: collabCompartment.reconfigure(yCollab(yText, awareness)),
+          annotations: [Transaction.addToHistory.of(false), boundToLiveText.of(true)],
         });
-      });
+        bindingInView = true;
+      };
+      // Loaded already (the note window loads it while its session joins):
+      // bound in this task, with nothing typed or sent falling in between.
+      const loaded = collabBindingNow();
+      if (loaded) bind(loaded);
+      else void loadCollabBinding().then(bind, () => {});
     });
 
     // Expose handle for toolbar interaction
@@ -1187,7 +1225,8 @@ const NoteEditor: Component<Props> = (props) => {
             return;
           }
           const selected = view.state.sliceDoc(from, to);
-          const label = selected || 'link';
+          // Written into the note: the word for a link in the language shown.
+          const label = selected || t('editor.linkFallback');
           const url = 'https://';
           const text = `[${label}](${url})`;
           // Preview hides everything but the label, so selecting the URL
@@ -1255,6 +1294,11 @@ const NoteEditor: Component<Props> = (props) => {
     defer: (fn) => queueMicrotask(fn),
   });
   createEffect(() => valueSync.changed(props.value));
+  // Read only, or not: the share can change while the note is open.
+  createEffect(on(() => !!props.readOnly, (readOnly) => safeDispatch(
+    () => ({ effects: accessCompartment.reconfigure(access(readOnly)) }),
+    () => !view || view.state.readOnly === readOnly,
+  ), { defer: true }));
   // The images the text shows, as the note window gets them.
   createEffect(() => {
     const sources = props.inlineImages ?? {};

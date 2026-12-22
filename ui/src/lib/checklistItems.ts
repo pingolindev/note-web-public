@@ -47,7 +47,7 @@
  * ── WHAT "TRAILING" MEANS HERE ──────────────────────────────────────────────
  *
  * The end of the array, which is where `addRow` puts its new row:
- * `[...props.items, { text: '', checked: false }]`.
+ * `[...props.items, { id: newItemId(), text: '', checked: false }]`.
  *
  * It is worth being precise, because `toggleChecked` REORDERS: a newly
  * checked item moves to the top of the checked group, a newly unchecked one to
@@ -69,8 +69,39 @@
  */
 
 export interface ChecklistItem {
+  /**
+   * Which item this is, across edits and across people (lib/checklistMerge).
+   * Lists saved by older apps have none; an item gets one when a note window
+   * opens it (`withItemIds`), and keeps it from its next save on. Older apps
+   * keep it when they edit the item, and add their own items without one.
+   */
+  id?: string;
   text: string;
   checked: boolean;
+}
+
+/** A new item's id. */
+export function newItemId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * The items, each with an id of its own: an item without one, or with the id
+ * of an item before it, gets a new one. The same array when nothing changes.
+ */
+export function withItemIds<T extends ChecklistItem>(items: readonly T[]): (T & { id: string })[] {
+  const seen = new Set<string>();
+  let out: (T & { id: string })[] | null = null;
+  items.forEach((item, i) => {
+    if (item.id && !seen.has(item.id)) {
+      seen.add(item.id);
+      return;
+    }
+    const id = newItemId();
+    seen.add(id);
+    (out ??= items.slice() as (T & { id: string })[])[i] = { ...item, id };
+  });
+  return out ?? (items as (T & { id: string })[]);
 }
 
 /** An item with nothing in it and nothing set on it. */

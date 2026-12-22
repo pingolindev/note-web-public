@@ -24,6 +24,8 @@
  * same imported content. Don't drift.
  */
 
+import { t } from '../i18n';
+
 export interface ImportedChecklistItem {
   text: string;
   checked: boolean;
@@ -49,9 +51,11 @@ export interface ImportedAttachment {
 export interface ImportedNote {
   title: string;
   body: string;
-  /** "text" or "checklist". */
-  noteType: 'text' | 'checklist';
+  /** "text", "checklist" or "board" (a board only from a Pingolin backup). */
+  noteType: 'text' | 'checklist' | 'board';
   checklistItems: ImportedChecklistItem[] | null;
+  /** A board's own state, from a Pingolin backup (lib/board/model). */
+  boardState?: string;
   labels: string[];
   color: string | null;
   isPinned: boolean;
@@ -96,14 +100,13 @@ export interface ImportFiles {
 /** What the import page says about them, a line each. */
 export function importFileLines(files: ImportFiles | undefined): string[] {
   if (!files) return [];
-  const count = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
   const lines: string[] = [];
-  if (files.added > 0) lines.push(`Added ${count(files.added)}.`);
-  if (files.skipped > 0) lines.push(`Left out ${count(files.skipped)} of a kind Note doesn't take.`);
+  if (files.added > 0) lines.push(t('importer.filesAdded', { count: files.added }));
+  if (files.skipped > 0) lines.push(t('importer.filesLeftOut', { count: files.skipped }));
   if (files.failed > 0) {
     lines.push(files.storageFull
-      ? `Your storage is full, so ${count(files.failed)} weren't added.`
-      : `Couldn't add ${count(files.failed)}.`);
+      ? t('importer.filesStorageFull', { count: files.failed })
+      : t('importer.filesNotAdded', { count: files.failed }));
   }
   return lines;
 }

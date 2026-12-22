@@ -27,15 +27,25 @@
  * value just computed.
  */
 import type { NoteItem } from '../stores/notes';
+import { boardBodyHash } from './board/bodyHash';
+
+/** Someone else's note, opened with their share's key (only such a card carries `ownerNotebookId`). */
+function sharedWithUs(note: NoteItem): boolean {
+  return note.openedVia === 'share' || note.ownerNotebookId !== undefined;
+}
 
 export function noteDocument(existing: NoteItem, content: Partial<NoteItem> = {}) {
   // The cover is written only when there is one, so a note without images
   // carries no `cover` key at all; null in `content` clears it.
   const cover = content.cover !== undefined ? content.cover : (existing.cover ?? null);
+  // A board's state, written only on a board (lib/board/model), with its
+  // text's hash: a page from before boards edits the text alone (lib/board/bodyHash).
+  const boardState = content.boardState ?? existing.boardState;
+  const body = content.body ?? existing.body;
   return {
     ...(existing.extras ?? {}),
     title: content.title ?? existing.title,
-    body: content.body ?? existing.body,
+    body,
     note_type: content.noteType ?? existing.noteType,
     color: content.color !== undefined ? content.color : existing.color,
     is_pinned: content.isPinned ?? existing.isPinned,
@@ -44,13 +54,18 @@ export function noteDocument(existing: NoteItem, content: Partial<NoteItem> = {}
     checklist_items: content.checklistItems ?? existing.checklistItems ?? null,
     sort_order: content.sortOrder ?? existing.sortOrder ?? 0,
     edit_mode: content.editMode ?? existing.editMode ?? 'rich',
-    // `?? existing.ownerNotebookId` is needed on a shared note:
-    // notebookId is blanked on receive, and without this a recipient's save
-    // would write null and remove the note from the owner's notebook.
-    notebook_id: (content.notebookId !== undefined
-      ? content.notebookId
-      : (existing.notebookId ?? existing.ownerNotebookId ?? null)) as string | null,
+    // A note shared with us stays in the owner's notebook, whatever the save
+    // says. Its card's notebookId is blanked on receive (lib/notebookId), and
+    // the note window sends that blank (`notebookId: null`) with every save:
+    // written as it came, a recipient's edit would take the note out of the
+    // owner's notebook on the owner's devices.
+    notebook_id: (sharedWithUs(existing)
+      ? (existing.ownerNotebookId ?? null)
+      : content.notebookId !== undefined
+        ? content.notebookId
+        : (existing.notebookId ?? null)) as string | null,
     has_attachments: content.hasAttachments ?? existing.hasAttachments ?? false,
     ...(cover ? { cover } : {}),
+    ...(boardState ? { board_state: boardState, board_body_hash: boardBodyHash(body) } : {}),
   };
 }

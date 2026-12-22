@@ -38,6 +38,7 @@
 import { RangeSet, RangeSetBuilder, type EditorState } from '@codemirror/state';
 import { EditorView, GutterMarker, ViewPlugin, type ViewUpdate, gutter } from '@codemirror/view';
 import { foldable, foldedRanges, foldEffect, syntaxTree, unfoldEffect } from '@codemirror/language';
+import { t } from './i18n';
 
 type Range = { from: number; to: number };
 
@@ -87,7 +88,7 @@ class ChevronMarker extends GutterMarker {
   toDOM() {
     const span = document.createElement('span');
     span.className = `cm-md-foldmarker ${this.isOpen ? 'open' : 'closed'}`;
-    span.setAttribute('aria-label', this.isOpen ? 'Fold' : 'Unfold');
+    span.setAttribute('aria-label', this.isOpen ? t('editor.fold') : t('editor.unfold'));
     span.innerHTML =
       '<svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="3,1.5 6.5,4.5 3,7.5"/></svg>';
     return span;

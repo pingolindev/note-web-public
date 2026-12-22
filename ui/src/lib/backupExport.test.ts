@@ -114,8 +114,29 @@ describe('the backup file', () => {
     });
     expect(file.notes.map((n: { id: string }) => n.id)).toEqual(['n1', 'n2']);
     expect(file.notes[1].checklistItems).toEqual([{ text: 'milk', checked: false }]);
+    expect('boardState' in file.notes[0]).toBe(false);
     expect(file.incompleteReasons).toBeUndefined();
     expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it('carries a board with its own state', async () => {
+    await exportBackup(source({ notes: [note('b1', { noteType: 'board', body: '## To do', boardState: 'AQID' })] }), opts);
+    const file = await written();
+    expect(file.notes[0]).toMatchObject({ noteType: 'board', body: '## To do', boardState: 'AQID' });
+  });
+
+  it("carries the account's default editor mode when it has one, and reads it back", async () => {
+    await exportBackup(source({ defaultEditorMode: 'hybrid' }), opts);
+    const file = await written();
+    expect(file.defaultEditorMode).toBe('hybrid');
+    const { validateBackup } = await import('./backupFormat');
+    const read = validateBackup(file);
+    expect(read.ok && read.backup.defaultEditorMode).toBe('hybrid');
+    expect(validateBackup({ ...file, defaultEditorMode: 'wysiwyg' }).ok && 'defaultEditorMode' in (validateBackup({ ...file, defaultEditorMode: 'wysiwyg' }) as { backup: object }).backup).toBe(false);
+
+    downloads = [];
+    await exportBackup(source({ defaultEditorMode: null }), opts);
+    expect('defaultEditorMode' in (await written())).toBe(false);
   });
 
   it('says what it lacks: notes this browser could not open, and files it names but does not carry', async () => {

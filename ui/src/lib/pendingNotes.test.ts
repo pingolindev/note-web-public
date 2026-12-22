@@ -19,9 +19,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   placeNote, shouldShowQueued, editsIn, hasEdits, foldIntoCreate, createFromCard, afterCreate, afterLanding, carriesText, wordsOf,
-  EDITABLE, LANDED_AT,
+  EDITABLE, LANDED_AT, nextUpdate,
   type QueuedEdit,
 } from './pendingNotes';
+import { mergeNotes } from './noteMerge';
+import type { NoteItem } from '../stores/notes';
 
 const n = (id: string, title = '') => ({ id, title });
 
@@ -116,8 +118,10 @@ describe('what counts as an edit', () => {
   });
 
   it('every field of a note that an update can change is one', () => {
+    // A board's state is one (lib/board/model): folded into a waiting create,
+    // a board would otherwise land as its text alone.
     expect([...EDITABLE].sort()).toEqual([
-      'body', 'checklistItems', 'color', 'editMode', 'hasAttachments', 'isArchived', 'isPinned', 'labels',
+      'boardState', 'body', 'checklistItems', 'color', 'editMode', 'hasAttachments', 'isArchived', 'isPinned', 'labels',
       'noteType', 'notebookId', 'sortOrder', 'title',
     ]);
   });
@@ -281,5 +285,83 @@ describe('what a create that found its note on the server may still send', () =>
     expect(wordsOf({ title: 'a', checklistItems: [{ text: 'x', checked: false }] })).not.toBe(wordsOf({ title: 'a', checklistItems: [{ text: 'x', checked: true }] }));
     // A pin or a colour is not words.
     expect(wordsOf({ title: 'a', body: 'b', isPinned: true, color: 'teal' } as never)).toBe(wordsOf({ title: 'a', body: 'b' }));
+  });
+});
+
+describe('nextUpdate: an update waiting, and the next edit of the same note', () => {
+  type C = Partial<NoteItem> & { title: string; body: string };
+  const card = (body: string, over: Partial<NoteItem> = {}): C => ({ title: 'T', body, noteType: 'text', labels: [], isPinned: false, ...over });
+  const merge = (b: C, l: C, s: C) => mergeNotes(b, l, s) as Partial<C> | null;
+
+  it('nothing waiting: the edit, on its own version', () => {
+    const out = nextUpdate<C>(null, { note: card('x'), baseVersion: 4, base: card('') }, merge);
+    expect(out).toEqual({ note: card('x'), baseVersion: 4, base: card(''), copy: null });
+  });
+
+  it('made on the same version (offline, one after another): the first one\'s base stays', () => {
+    const base = card('a');
+    const out = nextUpdate<C>(
+      { note: card('A'), baseVersion: 3, base },
+      { note: card('A', { isPinned: true }), baseVersion: 3, base: card('A') /* the card, not the server's note */, onWaitingCard: true },
+      merge,
+    );
+    expect(out).toMatchObject({ note: { body: 'A', isPinned: true }, baseVersion: 3, base, copy: null });
+  });
+
+  it('same version, on the waiting card, undoing the waiting change: undone', () => {
+    const base = card('a', { notebookId: 'nb' });
+    const out = nextUpdate<C>(
+      { note: card('a', { notebookId: null }), baseVersion: 3, base },
+      { note: card('a', { notebookId: 'nb' }), baseVersion: 3, base: card('a', { notebookId: null }), onWaitingCard: true },
+      merge,
+    );
+    expect(out.note.notebookId).toBe('nb');
+  });
+
+  it('same version, on a card a full pull put back: the waiting change is kept too', () => {
+    const base = card('a\nb');
+    const out = nextUpdate<C>(
+      { note: card('A\nb'), baseVersion: 3, base },
+      { note: card('a\nb', { isPinned: true }), baseVersion: 3, base },
+      merge,
+    );
+    expect(out.note).toMatchObject({ body: 'A\nb', isPinned: true });
+  });
+
+  it('made on a newer version: the waiting change put together with it, then this one', () => {
+    const out = nextUpdate<C>(
+      { note: card('A\nb\nc', { isPinned: true }), baseVersion: 3, base: card('a\nb\nc') },
+      { note: card('a\nb\nC', { labels: ['weekly'] }), baseVersion: 4, base: card('a\nb\nC') },
+      merge,
+    );
+    expect(out).toMatchObject({ baseVersion: 4, base: { body: 'a\nb\nC' }, copy: null });
+    expect(out.note).toMatchObject({ body: 'A\nb\nC', isPinned: true, labels: ['weekly'] });
+  });
+
+  it('the waiting change clashes with the newer version: kept as a copy, and the edit goes on its own', () => {
+    const waiting = card('a\nmine\nc');
+    const out = nextUpdate<C>(
+      { note: waiting, baseVersion: 3, base: card('a\nb\nc') },
+      { note: card('a\ntheirs\nc', { isPinned: true }), baseVersion: 4, base: card('a\ntheirs\nc') },
+      merge,
+    );
+    expect(out.copy).toBe(waiting);
+    expect(out).toMatchObject({ baseVersion: 4, note: { body: 'a\ntheirs\nc', isPinned: true } });
+  });
+
+  it('a waiting entry with no base (an older page\'s): a copy only when its words are nowhere else', () => {
+    const older = { note: card('mine'), baseVersion: 3, base: null };
+    expect(nextUpdate<C>(older, { note: card('theirs'), baseVersion: 4, base: card('theirs') }, merge).copy).toEqual(card('mine'));
+    expect(nextUpdate<C>(older, { note: card('mine'), baseVersion: 4, base: card('theirs') }, merge).copy).toBeNull();
+    expect(nextUpdate<C>(older, { note: card('x'), baseVersion: 4, base: card('mine') }, merge).copy).toBeNull();
+  });
+
+  it('a waiting change of no words (a pin) is not copied when it cannot be put together', () => {
+    const out = nextUpdate<C>(
+      { note: card('a', { isPinned: true }), baseVersion: 3, base: card('a') },
+      { note: card('b'), baseVersion: 4, base: null },
+      merge,
+    );
+    expect(out.copy).toBeNull();
   });
 });

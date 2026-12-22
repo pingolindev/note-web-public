@@ -21,6 +21,8 @@
  */
 
 import { accountFetch, AccountMismatchError, ACCOUNT_MISMATCH } from './account';
+import { t } from './i18n';
+import { wordsForCode } from './serverWords';
 
 export interface ApiResult<T = unknown> {
   success: true;
@@ -218,7 +220,8 @@ export async function apiRequest<T = unknown>(
     if (!response.ok) {
       return {
         success: false,
-        error: json.error || `Request failed: ${response.status}`,
+        // A refusal the page has words for is said in the language shown (lib/serverWords).
+        error: wordsForCode(json.error_code) ?? (json.error || t('errors.requestFailed', { status: response.status })),
         status: response.status,
         error_code: json.error_code,
         quota: json.quota,
@@ -229,7 +232,7 @@ export async function apiRequest<T = unknown>(
     if (json.success === false) {
       return {
         success: false,
-        error: json.error || 'Unknown error',
+        error: wordsForCode(json.error_code) ?? (json.error || t('errors.unknown')),
         status: response.status,
         error_code: json.error_code,
         quota: json.quota,
@@ -249,9 +252,9 @@ export async function apiRequest<T = unknown>(
       return { success: false, error: err.message, error_code: ACCOUNT_MISMATCH };
     }
     if (err instanceof DOMException && err.name === 'AbortError') {
-      return { success: false, error: 'Request timed out' };
+      return { success: false, error: t('errors.timedOut') };
     }
-    return { success: false, error: err instanceof Error ? err.message : 'Network error' };
+    return { success: false, error: err instanceof Error ? err.message : t('errors.network') };
   }
 }
 

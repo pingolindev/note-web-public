@@ -20,22 +20,23 @@ import { Component, createEffect, createSignal, on, For, Show } from 'solid-js';
 import { ACCEPT_ATTR } from '../lib/attachmentUpload';
 import {
   keepOffered,
-  UNCONFIRMED_ATTACHMENT_TITLE,
-  UNCONFIRMED_ATTACHMENT_BODY,
-  KEEP_ATTACHMENT_LABEL,
-  DELETE_UNCONFIRMED_LABEL,
+  unconfirmedAttachmentTitle,
+  unconfirmedAttachmentBody,
+  keepAttachmentLabel,
+  deleteUnconfirmedLabel,
 } from '../lib/attachmentTrust';
 import type { AttachmentStore, ShownAttachment } from '../lib/attachmentStore';
 import { inStrip, notHereText } from '../lib/attachmentMedia';
 import { PDF_THUMB_MAX_BYTES, isPdf } from '../lib/pdfLayout';
 import { canRecord, clockText, createVoiceRecorder, isAudio } from '../lib/voiceRecording';
-import { SCAN_FAILED, canScan, scanDocument } from '../lib/shellScan';
+import { canScan, scanDocument, scanFailedText } from '../lib/shellScan';
 import { authStore } from '../stores/auth';
 import { googleScannerBarred } from '../lib/family';
 import { isAndroidShell } from '../lib/offlineShell';
 import { AudioPlayer } from './AudioPlayer';
 import UpgradePrompt from './UpgradePrompt';
-import { IMAGES_HIDDEN, SHOW_IMAGES } from '../lib/receivedImages';
+import { imagesHiddenText, showImagesText } from '../lib/receivedImages';
+import { localeTag, t } from '../lib/i18n';
 
 /**
  * The Attachments dialog: add files, and every attachment of the note with its
@@ -71,7 +72,7 @@ export const UploadBar: Component<{ store: AttachmentStore }> = (props) => (
     <div
       class={props.store.progress() === null ? 'upload-progress upload-progress-busy' : 'upload-progress'}
       role="progressbar"
-      aria-label="Uploading"
+      aria-label={t('attachments.uploading')}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={props.store.progress() === null ? undefined : Math.round(props.store.progress()! * 100)}
@@ -88,7 +89,7 @@ export const UploadNotices: Component<{ store: AttachmentStore }> = (props) => (
       <div class="attachment-error" role="alert">{props.store.error()}</div>
     </Show>
     <Show when={props.store.storageLimit()}>
-      <UpgradePrompt message="You've used your 100 MB free storage. Premium raises it to 10 GB." />
+      <UpgradePrompt message={t('attachments.storageFull')} />
     </Show>
   </>
 );
@@ -114,7 +115,7 @@ const AttachmentButton: Component<Props> = (props) => {
   const rec = createVoiceRecorder(async (file) => (await store.upload([file])).length > 0);
   const recording = () => rec.state() === 'starting' || rec.state() === 'recording';
   // A document scan (lib/shellScan): in an app that has a scanner. Not
-  // Google's, in the Android app, for a Child Account under 13 (lib/family).
+  // Google's, in the Android app, for a Child Account under 16 (lib/family).
   const scannable = canScan() && !(isAndroidShell() && googleScannerBarred(authStore.minor()));
   const [scanning, setScanning] = createSignal(false);
   const scan = async () => {
@@ -123,7 +124,7 @@ const AttachmentButton: Component<Props> = (props) => {
     const outcome = await scanDocument();
     setScanning(false);
     if (outcome === 'cancelled') return;
-    if (outcome === 'failed') { store.setError(SCAN_FAILED); return; }
+    if (outcome === 'failed') { store.setError(scanFailedText()); return; }
     await store.upload(outcome.files);
   };
   // Previews this browser could not draw (a HEIC kept as HEIC, outside
@@ -145,10 +146,12 @@ const AttachmentButton: Component<Props> = (props) => {
     }
   }));
 
+  // The figure in the language's own way (1.5, 1,5), to one decimal.
   const formatSize = (bytes: number) => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / 1048576).toFixed(1)} MB`;
+    if (bytes < 1024) return t('attachments.sizeBytes', { size: bytes });
+    const tenth = new Intl.NumberFormat(localeTag(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
+    if (bytes < 1048576) return t('attachments.sizeKb', { size: tenth.format(bytes / 1024) });
+    return t('attachments.sizeMb', { size: tenth.format(bytes / 1048576) });
   };
 
   const opensInViewer = (att: ShownAttachment) => !!props.onOpen && inStrip({
@@ -158,12 +161,14 @@ const AttachmentButton: Component<Props> = (props) => {
 
   return (
     <div class="attachment-section">
+      {/* Nothing to add to a note this reader may only read (lib/noteAccess). */}
+      <Show when={!store.readOnly()}>
       <div class="attachment-header">
         <Show
           when={recording()}
           fallback={
             <>
-              <button class="fmt-btn attachment-add-btn" onClick={() => pickFiles(store)} disabled={store.uploading()} title="Add attachment">
+              <button class="fmt-btn attachment-add-btn" onClick={() => pickFiles(store)} disabled={store.uploading()} title={t('attachments.add')}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
                 </svg>
@@ -174,8 +179,8 @@ const AttachmentButton: Component<Props> = (props) => {
                   class="fmt-btn attachment-record-btn"
                   onClick={() => void rec.start()}
                   disabled={store.uploading() || rec.state() === 'saving'}
-                  title="Record"
-                  aria-label="Record"
+                  title={t('voice.record')}
+                  aria-label={t('voice.record')}
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                     <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/>
@@ -187,8 +192,8 @@ const AttachmentButton: Component<Props> = (props) => {
                   class="fmt-btn attachment-scan-btn"
                   onClick={() => void scan()}
                   disabled={store.uploading() || scanning() || rec.state() === 'saving'}
-                  title="Scan"
-                  aria-label="Scan"
+                  title={t('scan.scanDocument')}
+                  aria-label={t('scan.scanDocument')}
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/>
@@ -201,12 +206,13 @@ const AttachmentButton: Component<Props> = (props) => {
           <div class="record-bar" role="status">
             <span class={rec.state() === 'recording' ? 'record-dot record-dot-on' : 'record-dot'} aria-hidden="true" />
             <span class="record-time">{clockText(rec.seconds())}</span>
-            <button class="btn btn-sm" onClick={rec.stop} disabled={rec.state() !== 'recording'}>Stop</button>
-            <button class="btn btn-sm btn-secondary" onClick={rec.cancel}>Cancel</button>
+            <button class="btn btn-sm" onClick={rec.stop} disabled={rec.state() !== 'recording'}>{t('voice.stop')}</button>
+            <button class="btn btn-sm btn-secondary" onClick={rec.cancel}>{t('common.cancel')}</button>
           </div>
         </Show>
         <UploadBar store={store} />
       </div>
+      </Show>
 
       <UploadNotices store={store} />
       <Show when={rec.error()}>
@@ -214,16 +220,16 @@ const AttachmentButton: Component<Props> = (props) => {
       </Show>
       <Show when={rec.unsaved()}>
         <div class="record-unsaved">
-          <span>The recording wasn't saved.</span>
-          <button class="btn btn-sm" onClick={() => void rec.retry()} disabled={rec.state() !== 'idle'}>Try again</button>
-          <button class="btn btn-sm btn-secondary" onClick={rec.discard}>Delete</button>
+          <span>{t('voice.unsaved')}</span>
+          <button class="btn btn-sm" onClick={() => void rec.retry()} disabled={rec.state() !== 'idle'}>{t('voice.tryAgain')}</button>
+          <button class="btn btn-sm btn-secondary" onClick={rec.discard}>{t('common.delete')}</button>
         </div>
       </Show>
 
       <Show when={props.imagesHeld}>
         <div class="attachment-hidden" role="note">
-          <span>{IMAGES_HIDDEN}</span>
-          <button type="button" class="btn btn-sm btn-secondary" onClick={() => props.onShowImages?.()}>{SHOW_IMAGES}</button>
+          <span>{imagesHiddenText()}</span>
+          <button type="button" class="btn btn-sm btn-secondary" onClick={() => props.onShowImages?.()}>{showImagesText()}</button>
         </div>
       </Show>
       <Show when={store.items().length > 0}>
@@ -255,7 +261,7 @@ const AttachmentButton: Component<Props> = (props) => {
                     class="attachment-pdf"
                     onClick={() => props.onOpenPdf?.(att)}
                     disabled={!props.onOpenPdf}
-                    aria-label={`Open ${att.filename}`}
+                    aria-label={t('attachments.openFile', { name: att.filename })}
                   >
                     <Show when={store.pdfThumbs()[att.card]} fallback={<span class="attachment-file-icon"><FileIcon /></span>}>
                       {(src) => <img class="attachment-preview-img attachment-pdf-thumb" src={src()} alt="" />}
@@ -282,7 +288,7 @@ const AttachmentButton: Component<Props> = (props) => {
                 <Show when={(att.contentType.startsWith('image/') || att.contentType.startsWith('video/')) && !att.blobUrl
                   && !props.imagesHeld}>
                   <div class="attachment-loading">
-                    {store.unavailable()[att.card] ? notHereText(navigator.onLine) : 'Loading...'}
+                    {store.unavailable()[att.card] ? notHereText(navigator.onLine) : t('common.loading')}
                   </div>
                 </Show>
 
@@ -292,18 +298,20 @@ const AttachmentButton: Component<Props> = (props) => {
                   <div class="attachment-card-actions">
                     <Show when={props.onPutInText && att.contentType.startsWith('image/') && !!att.opened && !att.unconfirmed
                       && canShow(att) && !props.inText?.has(att.id.toLowerCase())}>
-                      <button class="attachment-action" onClick={() => props.onPutInText?.(att)} title="Put in text" aria-label="Put in text">
+                      <button class="attachment-action" onClick={() => props.onPutInText?.(att)} title={t('attachments.putInText')} aria-label={t('attachments.putInText')}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                           <line x1="4" y1="5" x2="20" y2="5"/><rect x="4" y="9" width="10" height="7" rx="1"/><line x1="4" y1="20" x2="20" y2="20"/>
                         </svg>
                       </button>
                     </Show>
-                    <button class="attachment-action" onClick={() => void store.download(att)} title="Download">
+                    <button class="attachment-action" onClick={() => void store.download(att)} title={t('common.download')}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
-                    <button class="attachment-action attachment-action-danger" onClick={() => void store.remove(att.id)} title="Delete">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                    </button>
+                    <Show when={!store.readOnly()}>
+                      <button class="attachment-action attachment-action-danger" onClick={() => void store.remove(att.id)} title={t('common.delete')}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                      </button>
+                    </Show>
                   </div>
                 </div>
 
@@ -312,18 +320,20 @@ const AttachmentButton: Component<Props> = (props) => {
                     after seeing it (attachmentTrust.ts). */}
                 <Show when={att.unconfirmed}>
                   <div class="notice-warning attachment-unconfirmed">
-                    <div class="attachment-unconfirmed-title">{UNCONFIRMED_ATTACHMENT_TITLE}</div>
-                    <div>{UNCONFIRMED_ATTACHMENT_BODY}</div>
+                    <div class="attachment-unconfirmed-title">{unconfirmedAttachmentTitle()}</div>
+                    <div>{unconfirmedAttachmentBody()}</div>
+                    <Show when={!store.readOnly()}>
                     <div class="attachment-unconfirmed-actions">
                       <Show when={keepOffered({ unconfirmed: att.unconfirmed, held: !!att.blobUrl, seen: !!store.seen()[att.card] })}>
                         <button class="btn" disabled={store.keeping() === att.card} onClick={() => void store.keep(att)}>
-                          {KEEP_ATTACHMENT_LABEL}
+                          {keepAttachmentLabel()}
                         </button>
                       </Show>
                       <button class="btn btn-secondary" onClick={() => void store.remove(att.id)}>
-                        {DELETE_UNCONFIRMED_LABEL}
+                        {deleteUnconfirmedLabel()}
                       </button>
                     </div>
+                    </Show>
                   </div>
                 </Show>
               </div>

@@ -18,6 +18,7 @@
 
 import { Component, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { authStore, getAccountUrl } from '../stores/auth';
+import { signOutInShell } from '../lib/shellSignOut';
 import {
   FAMILY_COPY,
   aboutPagePath,
@@ -210,7 +211,7 @@ const AwaitingParent: Component = () => {
               <a href={href()} target="_blank" rel="noopener noreferrer">{FAMILY_COPY.aboutLocation}</a>
             )}
           </Show>
-          <button class="btn btn-secondary btn-sm" onClick={() => authStore.logout()}>
+          <button class="btn btn-secondary btn-sm" onClick={() => { if (!signOutInShell()) void authStore.logout(); }}>
             {FAMILY_COPY.signOut}
           </button>
         </div>

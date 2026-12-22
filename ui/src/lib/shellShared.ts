@@ -38,6 +38,7 @@
 
 import { fromB64Fast } from './fastBase64';
 import { askShell, shellHook, tellShell } from './shellChannel';
+import { t } from './i18n';
 
 /** One part's bytes, as the shells read them. */
 export const SHARED_PART_BYTES = 2 * 1024 * 1024;
@@ -74,11 +75,18 @@ export async function readShared(batch: string): Promise<SharedFiles | null> {
   const skipped: SharedFiles['skipped'] = [];
   for (let file = 0; file < list.files.length; file++) {
     const entry = (list.files[file] ?? {}) as { name?: unknown; type?: unknown; size?: unknown; skipped?: unknown };
-    const name = typeof entry.name === 'string' && entry.name ? entry.name : `file ${file + 1}`;
+    const given = typeof entry.name === 'string' && entry.name ? entry.name : null;
     if (entry.skipped) {
-      skipped.push({ name, reason: typeof entry.skipped === 'string' ? entry.skipped : 'unreadable' });
+      // Named only in the note's message (skippedMessage): in the language shown.
+      skipped.push({
+        name: given ?? t('attachments.unnamedSharedFile', { n: file + 1 }),
+        reason: typeof entry.skipped === 'string' ? entry.skipped : 'unreadable',
+      });
       continue;
     }
+    // The name the file goes into the note under: in the language shown, as
+    // the note's message names it.
+    const name = given ?? t('attachments.unnamedSharedFile', { n: file + 1 });
     const size = entry.size;
     if (typeof size !== 'number' || !Number.isInteger(size) || size < 0) return null;
     const parts: Uint8Array[] = [];
@@ -104,8 +112,8 @@ export async function readShared(batch: string): Promise<SharedFiles | null> {
 /** What the note says about the files a share could not bring, or ''. */
 export function skippedMessage(skipped: SharedFiles['skipped']): string {
   const tooLarge = skipped.filter(s => s.reason === 'too-large').map(s => s.name);
-  if (tooLarge.length > 0) return `File too large: ${tooLarge.join(', ')} (max 100 MB)`;
-  if (skipped.length > 0) return `Couldn't add: ${skipped.map(s => s.name).join(', ')}`;
+  if (tooLarge.length > 0) return t('attachments.fileTooLarge', { count: tooLarge.length, names: tooLarge.join(', ') });
+  if (skipped.length > 0) return t('attachments.couldNotAdd', { count: skipped.length, names: skipped.map(s => s.name).join(', ') });
   return '';
 }
 

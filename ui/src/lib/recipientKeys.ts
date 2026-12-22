@@ -31,6 +31,7 @@
  * decide what to do with the answer.
  */
 import { apiRequest, type ApiResponse } from './apiClient';
+import { t } from './i18n';
 
 /** A person's current keys as the account directory publishes them. */
 export interface DirectoryKeys {
@@ -171,6 +172,5 @@ export function classifyRecipientKey(
 
 /** What to say about a changed key. */
 export function keyChangedMessage(email: string): string {
-  return `${email} may have reset their password, so Note can't tell on its own that ` +
-    `it's still them. New notes aren't shared with them until you confirm.`;
+  return t('keyChange.mayHaveReset', { email });
 }

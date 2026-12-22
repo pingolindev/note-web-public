@@ -234,8 +234,51 @@ export function componentsOf(ids: Iterable<string>, root: string): Component[] {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const shown = (licence: string) => licence.replace(/^\((.*)\)$/, '$1');
 
+/** The page's own words in one language; the licence texts stay as their authors wrote them. */
+export interface PageWords {
+  /** `<html lang>`. */
+  lang: string;
+  title: string;
+  /** The opening paragraph. Its `<a>…</a>` part links to the source. */
+  intro: string;
+  /** "Components ({count})". */
+  components: string;
+  texts: string;
+}
+
+/** Where the web editor's source is published, linked from the opening paragraph. */
+const SOURCE_URL = 'https://github.com/pingolindev/note-web-public';
+
+/** The languages the page is written in, with their `<html lang>` (src/lib/i18n/language.ts PAGE_LANGUAGE). */
+export const PAGE_LANGUAGES: Record<string, string> = {
+  en: 'en', fr: 'fr', de: 'de', es: 'es', ja: 'ja', ko: 'ko', pt: 'pt-BR', zh: 'zh-Hans',
+};
+
+/** The page's words in `lang`, from the app's locale files (`licenses.*`). */
+export function pageWords(lang: string, localesDir: string): PageWords {
+  const all = JSON.parse(readFileSync(join(localesDir, `${lang}.json`), 'utf8')) as { licenses: Record<string, string> };
+  const w = all.licenses;
+  return { lang: PAGE_LANGUAGES[lang] ?? lang, title: w.title, intro: w.intro, components: w.components, texts: w.texts };
+}
+
+/** The English words, for a page rendered without a language (the tests). */
+const ENGLISH_WORDS: PageWords = {
+  lang: 'en',
+  title: 'Open source licenses',
+  intro: 'The Pingolin Note web editor is free software, licensed under the GNU General Public License, '
+    + 'version 3 or later. Its source code is at <a>https://github.com/pingolindev/note-web-public</a>. '
+    + 'It includes the third-party components below, each under its own licence.',
+  components: 'Components ({count})',
+  texts: 'Licence texts',
+};
+
+/** The file each language's page is written to: licenses.html stays the English one the apps open. */
+export function pageFile(lang: string): string {
+  return lang === 'en' ? 'licenses.html' : `licenses-${lang}.html`;
+}
+
 /** The page: every component, then each distinct licence text once, with who it covers. */
-export function renderPage(components: Component[]): string {
+export function renderPage(components: Component[], words: PageWords = ENGLISH_WORDS): string {
   const groups = new Map<string, { texts: LicenceFile[]; members: Component[] }>();
   for (const c of components) {
     const key = JSON.stringify(c.texts.map((t) => t.text));
@@ -249,9 +292,9 @@ export function renderPage(components: Component[]): string {
 
   const out: string[] = [
     '<!doctype html>',
-    '<html lang="en"><head><meta charset="utf-8">',
+    `<html lang="${esc(words.lang)}"><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<title>Open source licenses</title>',
+    `<title>${esc(words.title)}</title>`,
     '<style>',
     ':root{color-scheme:light dark;--fg:#1b1b1b;--muted:#5f5f5f;--rule:#d7d7d7;--bg:#fff}',
     '@media(prefers-color-scheme:dark){:root{--fg:#e6e6e6;--muted:#a0a0a0;--rule:#3a3a3a;--bg:#121212}}',
@@ -269,18 +312,15 @@ export function renderPage(components: Component[]): string {
     // notices to "[email protected]" and add a script to decode them; a
     // notice is reproduced as written. It leaves alone what these enclose.
     '<!--email_off-->',
-    '<h1>Open source licenses</h1>',
-    '<p>The Pingolin Note web editor is free software, licensed under the GNU General Public License, '
-      + 'version 3 or later. Its source code is at '
-      + '<a href="https://github.com/pingolindev/note-web-public">https://github.com/pingolindev/note-web-public</a>. '
-      + 'It includes the third-party components below, each under its own licence.</p>',
-    `<h2>Components (${components.length})</h2>`,
+    `<h1>${esc(words.title)}</h1>`,
+    `<p>${esc(words.intro).replace(/&lt;a&gt;([\s\S]*?)&lt;\/a&gt;/, (_m, inner: string) => `<a href="${SOURCE_URL}">${inner}</a>`)}</p>`,
+    `<h2>${esc(words.components.replace('{count}', String(components.length)))}</h2>`,
   ];
   for (const c of components) {
     out.push(`<div class="c"><a href="${esc(c.url)}">${label(c)}</a>`
       + `<div class="m"><a href="#${anchor.get(c)}">${esc(shown(c.licence))}</a>${c.note ? ` · ${esc(c.note)}` : ''}</div></div>`);
   }
-  out.push('<h2>Licence texts</h2>');
+  out.push(`<h2>${esc(words.texts)}</h2>`);
   [...groups.values()].forEach((g, i) => {
     out.push(`<h3 id="t${i + 1}">${esc(shown(g.members[0].licence))}</h3>`);
     out.push(`<p class="m">${g.members.map(label).join(', ')}</p>`);
@@ -317,8 +357,12 @@ export function licencePage(): { page: Plugin; worker: () => Plugin } {
       generateBundle(_options, bundle) {
         collect(bundle);
         const components = componentsOf(shipped, root);
-        this.emitFile({ type: 'asset', fileName: 'licenses.html', source: renderPage(components) });
-        this.info(`licenses.html: ${components.length} components`);
+        // One page per language the app has, its own words from the locale files.
+        const locales = join(root, 'src', 'lib', 'i18n', 'locales');
+        for (const lang of Object.keys(PAGE_LANGUAGES)) {
+          this.emitFile({ type: 'asset', fileName: pageFile(lang), source: renderPage(components, pageWords(lang, locales)) });
+        }
+        this.info(`licenses.html: ${components.length} components, ${Object.keys(PAGE_LANGUAGES).length} languages`);
       },
     },
     worker: () => ({

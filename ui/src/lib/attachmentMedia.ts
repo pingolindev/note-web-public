@@ -27,6 +27,7 @@
  */
 
 import type { UploadProgress } from './attachmentUpload';
+import { t } from './i18n';
 
 /** The fields of a shown attachment these decisions read. */
 export interface MediaCandidate {
@@ -143,7 +144,7 @@ export function swipeStep(dx: number, dy: number, min = 50): -1 | 0 | 1 {
 
 /** What a file that could not be had says: offline, or out of reach. */
 export function notHereText(online: boolean): string {
-  return online ? "Couldn't load this file." : 'Not available offline';
+  return online ? t('attachments.couldNotLoad') : t('attachments.notAvailableOffline');
 }
 
 /** The parts of a shown attachment a list draws from. */

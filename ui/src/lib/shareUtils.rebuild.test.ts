@@ -27,6 +27,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
  */
 
 const apiRequest = vi.fn();
+// The classical path: this file's mocks know no seals, and the writers' own tests cover sealing.
+vi.mock('./pqWriters', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pqWriters')>()),
+  pqSealWritersEnabled: () => false,
+  pqSealAloneWritersEnabled: () => false,
+  pqSealFieldsFor: async () => ({}),
+}));
 vi.mock('./apiClient', () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));
 
 const unwrapContentKeyWithVault = vi.fn();

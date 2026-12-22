@@ -26,6 +26,14 @@
  * through `pinUserMldsaKey`, which takes it only beside a matching pin and only when the
  * statement verifies with the pinned signing key. Nothing here fails the inbox: a refusal or a
  * failure waits for the next load.
+ *
+ * The same pass keeps contacts' post-quantum-only statements.
+ * The inbox says, cheaply, which senders have made one; for one
+ * of them whose statement this browser has not kept, the same lookup is asked, under the same
+ * hourly limit, and the statement goes through `keepContactPqOnly`, which keeps it only when it
+ * verifies under the keys pinned for the contact, the ML-DSA key just pinned included. The
+ * inbox's word is only the reason to ask: a sender it does not name loses nothing that was kept,
+ * and the writers' rule (lib/pqWriters) acts on a kept statement.
  */
 import type { MlDsaPinState } from './crypto';
 
@@ -33,6 +41,8 @@ import type { MlDsaPinState } from './crypto';
 export interface ContactToAsk {
   userId: string;
   email: string;
+  /** The directory said this contact has made their post-quantum-only statement for Note. */
+  saidPqOnly?: boolean;
 }
 
 /** A user as `/users/public-keys` with `include_mldsa` answers them (the fields this pass reads). */
@@ -45,6 +55,9 @@ export interface ListedMlDsaUser {
   mldsa_public_key?: string;
   pq_keys_signature?: string;
   pq_keys_mldsa_signature?: string;
+  /** The contact's post-quantum-only statement for Note: its Ed25519 and ML-DSA signatures (hex). */
+  pq_only_signature?: string;
+  pq_only_mldsa_signature?: string;
 }
 
 export interface ContactMlDsaPassDeps {
@@ -65,6 +78,13 @@ export interface ContactMlDsaPassDeps {
   now: () => number;
   /** When each contact was last asked about, on this page. */
   asked: Map<string, number>;
+  /**
+   * What this browser has kept about a contact as pinned (crypto contactPqOnly): `none` is the
+   * only state in which a statement is asked for and kept.
+   */
+  kept?: (userId: string) => 'kept' | 'none' | 'unreadable';
+  /** crypto keepContactPqOnly: what came of verifying and keeping a served statement. */
+  keep?: (userId: string, served: { signatureHex: string; mldsaSignatureHex: string }) => Promise<string>;
 }
 
 export const MLDSA_ASK_INTERVAL_MS = 60 * 60 * 1000;
@@ -76,14 +96,24 @@ export interface ContactMlDsaPassResult {
   /** Another key than the one pinned: refused, the pinned key stays. */
   changed: string[];
   refused: string[];
+  /** Contacts whose post-quantum-only statement was verified and kept on this pass. */
+  keptOnly: string[];
+  /** Contacts listed with such a statement that was not kept, with what came of it. */
+  notKept: Array<{ userId: string; outcome: string }>;
 }
 
 export async function pinContactsMldsaKeys(contacts: ContactToAsk[], deps: ContactMlDsaPassDeps): Promise<ContactMlDsaPassResult> {
-  const result: ContactMlDsaPassResult = { asked: [], pinned: [], matched: [], changed: [], refused: [] };
+  const result: ContactMlDsaPassResult = { asked: [], pinned: [], matched: [], changed: [], refused: [], keptOnly: [], notKept: [] };
+  const keeps = deps.kept && deps.keep ? { kept: deps.kept, keep: deps.keep } : null;
   const byId = new Map<string, string>();
   for (const c of contacts) {
     const id = deps.canonical(c.userId);
-    if (!id || byId.has(id) || !deps.isPinned(id) || deps.pinnedKey(id) !== null) continue;
+    if (!id || byId.has(id) || !deps.isPinned(id)) continue;
+    // Asked about for a key not pinned yet, or for a statement the inbox named and nothing is
+    // kept of: `unreadable` is left alone (nothing is written over it), `kept` is done.
+    const wantsKey = deps.pinnedKey(id) === null;
+    const wantsStatement = !!keeps && c.saidPqOnly === true && keeps.kept(id) === 'none';
+    if (!wantsKey && !wantsStatement) continue;
     const last = deps.asked.get(id);
     if (last !== undefined && deps.now() - last < MLDSA_ASK_INTERVAL_MS) continue;
     byId.set(id, c.email);
@@ -109,25 +139,45 @@ export async function pinContactsMldsaKeys(contacts: ContactToAsk[], deps: Conta
       if (!id || done.has(id) || !askedHere.has(u.email.toLowerCase())) continue;
       if (!byId.has(id) || byId.get(id)!.toLowerCase() !== u.email.toLowerCase()) continue;
       done.add(id);
-      const { sharing_public_key: sharing, signing_public_key: signing, kem_public_key: kem } = u;
-      const { mldsa_public_key: mldsa, pq_keys_signature: ed25519, pq_keys_mldsa_signature: mldsaSignature } = u;
-      if (!sharing || !signing || !kem || !mldsa || !ed25519 || !mldsaSignature) continue;
+      if (deps.pinnedKey(id) === null) await pinOne(id, u, deps, result);
+      // After the pin: a statement is verified under the ML-DSA key pinned for the contact, so
+      // one pinned a line above counts.
+      const { pq_only_signature: signature, pq_only_mldsa_signature: statementMldsa } = u;
+      if (!keeps || !signature || !statementMldsa || keeps.kept(id) !== 'none') continue;
       try {
-        const state = await deps.pin(id, {
-          sharingPubkeyHex: sharing, signingPubkeyHex: signing, kemPubkeyHex: kem,
-          mldsaPubkeyHex: mldsa, pqKeysSignatureHex: ed25519, pqKeysMldsaSignatureHex: mldsaSignature,
-        });
-        if (state === 'NewPinning') result.pinned.push(id);
-        else if (state === 'Matched') result.matched.push(id);
+        const outcome = await keeps.keep(id, { signatureHex: signature, mldsaSignatureHex: statementMldsa });
+        if (outcome === 'kept' || outcome === 'already') result.keptOnly.push(id);
         else {
-          result.changed.push(id);
-          console.warn(`[note] ${id}'s ML-DSA key differs from the one pinned here; the pinned one stays`);
+          result.notKept.push({ userId: id, outcome });
+          console.warn(`[note] ${id}'s post-quantum-only statement not kept: ${outcome}`);
         }
       } catch (e) {
-        result.refused.push(id);
-        console.warn(`[note] ${id}'s ML-DSA key not pinned:`, e);
+        result.notKept.push({ userId: id, outcome: 'error' });
+        console.warn(`[note] ${id}'s post-quantum-only statement not kept:`, e);
       }
     }
   }
   return result;
+}
+
+/** One listed contact's ML-DSA key through `pinUserMldsaKey`, recorded in `result`. */
+async function pinOne(id: string, u: ListedMlDsaUser, deps: ContactMlDsaPassDeps, result: ContactMlDsaPassResult): Promise<void> {
+  const { sharing_public_key: sharing, signing_public_key: signing, kem_public_key: kem } = u;
+  const { mldsa_public_key: mldsa, pq_keys_signature: ed25519, pq_keys_mldsa_signature: mldsaSignature } = u;
+  if (!sharing || !signing || !kem || !mldsa || !ed25519 || !mldsaSignature) return;
+  try {
+    const state = await deps.pin(id, {
+      sharingPubkeyHex: sharing, signingPubkeyHex: signing, kemPubkeyHex: kem,
+      mldsaPubkeyHex: mldsa, pqKeysSignatureHex: ed25519, pqKeysMldsaSignatureHex: mldsaSignature,
+    });
+    if (state === 'NewPinning') result.pinned.push(id);
+    else if (state === 'Matched') result.matched.push(id);
+    else {
+      result.changed.push(id);
+      console.warn(`[note] ${id}'s ML-DSA key differs from the one pinned here; the pinned one stays`);
+    }
+  } catch (e) {
+    result.refused.push(id);
+    console.warn(`[note] ${id}'s ML-DSA key not pinned:`, e);
+  }
 }

@@ -35,6 +35,7 @@ import { encryptFile, decryptResponse } from './attachmentCrypto';
 import { v2EncryptedSize } from './attachmentFormat';
 import { keepOffered, type OpenedMeta } from './attachmentTrust';
 import { accountFetch } from './account';
+import { t } from './i18n';
 
 export const ALLOWED_TYPES = [
   'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
@@ -128,7 +129,7 @@ export async function uploadFile(
   send: ApiSend = sendNow,
 ): Promise<UploadResult> {
   if (!fitsUploadLimit(file.size)) {
-    return { success: false, error: `File too large (max 100 MB): ${file.name}` };
+    return { success: false, error: t('attachments.tooLargeToUpload', { name: file.name }) };
   }
   onProgress?.({ phase: 'encrypt' });
 
@@ -147,12 +148,12 @@ export async function uploadFile(
     '/api/v1/attachments/presign-upload',
     { method: 'POST', body: { size_bytes: encryptedBlob.size } },
   ));
-  if (!presignResult.success) return { success: false, error: "Couldn't upload the file. Try again." };
+  if (!presignResult.success) return { success: false, error: t('attachments.uploadFailedTryAgain') };
   const { url: uploadUrl, object_key } = presignResult.data;
 
   const putStatus = await putWithProgress(uploadUrl, encryptedBlob,
     (fraction) => onProgress?.({ phase: 'upload', fraction }));
-  if (putStatus < 200 || putStatus >= 300) return { success: false, error: 'Upload failed' };
+  if (putStatus < 200 || putStatus >= 300) return { success: false, error: t('attachments.uploadFailed') };
   onProgress?.({ phase: 'register' });
 
   // Metadata is likewise sealed with the content key and AAD-bound to the note.
@@ -180,7 +181,7 @@ export async function uploadFile(
     // collapsing everything to "Failed to register attachment".
     return {
       success: false,
-      error: registerResult.error || 'Failed to register attachment',
+      error: registerResult.error || t('attachments.registerFailed'),
       status: registerResult.status,
       errorCode: registerResult.error_code,
       quota: registerResult.quota,

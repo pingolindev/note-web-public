@@ -16,15 +16,22 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { Component, onCleanup, onMount } from 'solid-js';
+import { Component, Show, onCleanup, onMount } from 'solid-js';
 import { getDraft, removeDraft } from '../lib/noteDb';
 import type { NewNoteInit, NewNoteMode } from '../lib/newNote';
+import { boardsOffered } from '../lib/board/offered';
+import { t } from '../lib/i18n';
 
 type Mode = NewNoteMode;
 
 interface Props {
-  /** Open a new note in the note window, which saves it as it is written (lib/newNote). */
-  onNew: (init: NewNoteInit) => void;
+  /**
+   * Open a new note in the note window, which saves it as it is written
+   * (lib/newNote), growing out of `source` (lib/noteWindowTransition): this
+   * row for its own taps, a phone's button for the parent's. None for a `/new`
+   * link, something shared into the app, or a draft: those open plainly.
+   */
+  onNew: (init: NewNoteInit, source?: Element) => void;
   /**
    * Open a new note at once, prefilled. Set by the `/new` deep link, the
    * quick-capture widget and share-into-app on Android. Read once on mount.
@@ -37,8 +44,9 @@ interface Props {
    * touch.
    */
   bind?: (api: {
-    expandText: () => void;
-    expandList: () => void;
+    expandText: (source?: Element) => void;
+    expandList: (source?: Element) => void;
+    expandBoard: (source?: Element) => void;
     expanded: () => boolean;
     /** Open a new note from a `/new` link that arrived after mount. */
     openWith: (init: { mode?: Mode; title?: string; body?: string; shared?: string }) => Promise<void>;
@@ -53,8 +61,11 @@ interface Props {
  * tools there from its first word (lib/newNote), so this only opens one.
  */
 const NoteComposer: Component<Props> = (props) => {
-  const expandText = () => props.onNew({ mode: 'text' });
-  const expandList = () => props.onNew({ mode: 'checklist' });
+  /** The "Take a note…" row: the window grows out of it, at the top where the row is. */
+  let row: HTMLDivElement | undefined;
+  const expandText = (source?: Element) => props.onNew({ mode: 'text' }, source ?? row);
+  const expandList = (source?: Element) => props.onNew({ mode: 'checklist' }, source ?? row);
+  const expandBoard = (source?: Element) => props.onNew({ mode: 'board' }, source ?? row);
   const openWith = async (init: { mode?: Mode; title?: string; body?: string; shared?: string }) => props.onNew(init);
 
   // The draft the old composer kept while a note was being written in it,
@@ -79,18 +90,22 @@ const NoteComposer: Component<Props> = (props) => {
   });
 
   // Nothing is ever expanded here now: a new note is the note window.
-  onMount(() => props.bind?.({ expandText, expandList, expanded: () => false, openWith }));
+  onMount(() => props.bind?.({ expandText, expandList, expandBoard, expanded: () => false, openWith }));
   onCleanup(() => props.bind?.(null));
 
   return (
-    <div class="composer">
+    <div class="composer" ref={row}>
       <div class="composer-collapsed">
-        <span class="composer-placeholder" onClick={expandText}>Take a note...</span>
+        {/* The whole box is this button: its ::before covers the box, edges
+            and padding included (index.css), so a click anywhere on it opens a
+            note, as does Enter or Space. The quick buttons sit above it, beside
+            it rather than inside it, each with its own action. */}
+        <button type="button" class="composer-placeholder" onClick={() => expandText()}>{t('composer.placeholder')}</button>
         <div class="composer-quick-actions">
           <button
             class="composer-quick-btn"
-            title="New list"
-            aria-label="New list"
+            title={t('composer.newList')}
+            aria-label={t('composer.newList')}
             onClick={(e) => { e.stopPropagation(); expandList(); }}
           >
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -101,6 +116,18 @@ const NoteComposer: Component<Props> = (props) => {
               <line x1="13" y1="16" x2="21" y2="16"/>
             </svg>
           </button>
+          <Show when={boardsOffered()}>
+            <button
+              class="composer-quick-btn"
+              title={t('composer.newBoard')}
+              aria-label={t('composer.newBoard')}
+              onClick={(e) => { e.stopPropagation(); expandBoard(); }}
+            >
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="8" y1="7" x2="8" y2="15"/><line x1="12" y1="7" x2="12" y2="11"/><line x1="16" y1="7" x2="16" y2="13"/>
+              </svg>
+            </button>
+          </Show>
         </div>
       </div>
     </div>

@@ -33,14 +33,14 @@ const all = new Set(['n1', 'n2', 'n3', 'n4']);
 describe('"Shared with me", by who shared', () => {
   it('lists every shown note under its sharer, sharers in order', () => {
     expect(groupBySharer(SHARES, all)).toEqual([
-      { sharer: 'al@example.test', notes: [{ id: 'n2' }] },
-      { sharer: 'bo@example.test', notes: [{ id: 'n1' }, { id: 'n3' }] },
-      { sharer: 'Unknown sender', notes: [{ id: 'n4' }] },
+      { sharer: 'al@example.test', known: true, notes: [{ id: 'n2' }] },
+      { sharer: 'bo@example.test', known: true, notes: [{ id: 'n1' }, { id: 'n3' }] },
+      { sharer: 'Unknown sender', known: false, notes: [{ id: 'n4' }] },
     ]);
   });
 
   it('leaves out a note the filter row or the search left out', () => {
-    expect(groupBySharer(SHARES, new Set(['n3']))).toEqual([{ sharer: 'bo@example.test', notes: [{ id: 'n3' }] }]);
+    expect(groupBySharer(SHARES, new Set(['n3']))).toEqual([{ sharer: 'bo@example.test', known: true, notes: [{ id: 'n3' }] }]);
   });
 
   it('has no heading for a sharer none of whose notes are shown', () => {

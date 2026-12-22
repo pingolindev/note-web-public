@@ -20,7 +20,8 @@ import { Component, For, Show } from 'solid-js';
 import type { AttachmentStore, ShownAttachment } from '../lib/attachmentStore';
 import { inStrip, isVideo } from '../lib/attachmentMedia';
 import { UploadBar, UploadNotices } from './AttachmentButton';
-import { IMAGES_HIDDEN, SHOW_IMAGES } from '../lib/receivedImages';
+import { imagesHiddenText, showImagesText } from '../lib/receivedImages';
+import { t } from '../lib/i18n';
 
 /** The note's images and videos, in the order they were added. */
 export const stripMedia = (items: ShownAttachment[]) => items.filter(att => inStrip({
@@ -50,8 +51,8 @@ const AttachmentStrip: Component<{
       <div class="attachment-strip">
         <Show when={props.held}>
           <div class="attachment-hidden" role="note">
-            <span>{IMAGES_HIDDEN}</span>
-            <button type="button" class="btn btn-sm btn-secondary" onClick={() => props.onShowImages?.()}>{SHOW_IMAGES}</button>
+            <span>{imagesHiddenText()}</span>
+            <button type="button" class="btn btn-sm btn-secondary" onClick={() => props.onShowImages?.()}>{showImagesText()}</button>
           </div>
         </Show>
         <Show when={!props.held && props.media.length > 0}>
@@ -62,7 +63,7 @@ const AttachmentStrip: Component<{
                   type="button"
                   class="attachment-strip-tile"
                   onClick={() => props.onOpen(i())}
-                  aria-label={`Open ${att.filename}`}
+                  aria-label={t('attachments.openFile', { name: att.filename })}
                 >
                   <Show
                     when={att.blobUrl}

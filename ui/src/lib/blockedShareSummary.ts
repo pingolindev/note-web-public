@@ -38,6 +38,7 @@
  */
 
 import type { BlockedShare, WrapTrust } from '../stores/sharesInbox';
+import { t } from './i18n';
 
 /** Server item_type for a notebook; anything else in a blocked set is a note. */
 const ITEM_TYPE_NOTEBOOK = 2;
@@ -45,6 +46,8 @@ const ITEM_TYPE_NOTEBOOK = 2;
 export interface BlockedShareGroup {
   /** Display name for the sender, their address, or a stand-in when the row carries none. */
   sender: string;
+  /** Whether the row named the sender: a headline says "from someone" in a sentence of its own otherwise. */
+  senderKnown: boolean;
   /** Every share from this sender, newest first. */
   shares: BlockedShare[];
   /** What to tell the user, in their words. */
@@ -54,8 +57,6 @@ export interface BlockedShareGroup {
   /** The technical verdicts behind `reason`, for the details line. */
   detail: string;
 }
-
-const UNKNOWN_SENDER = 'Someone';
 
 /**
  * Plain-language reason per verdict.
@@ -67,15 +68,15 @@ const UNKNOWN_SENDER = 'Someone';
 export function plainReason(trust: WrapTrust): string {
   switch (trust) {
     case 'unsigned-stripped':
-      return "They couldn't be confirmed as coming from this sender, so they weren't opened.";
+      return t('blockedShares.reasonNotConfirmed');
     case 'invalid':
-      return "They couldn't be confirmed as coming from this sender, so they weren't opened.";
+      return t('blockedShares.reasonNotConfirmed');
     case 'no-key':
       // Shared before this account existed: the sender's Note
       // finishes it by itself (lib/finishSingleInvitations, finishInvitations).
-      return "They were shared before you had an account, and open here once the sender's Note has finished sharing them.";
+      return t('blockedShares.reasonBeforeAccount');
     default:
-      return "They can't be opened on this device.";
+      return t('blockedShares.reasonNotOnThisDevice');
   }
 }
 
@@ -90,14 +91,14 @@ export function plainAdvice(trust: WrapTrust): string {
     case 'invalid':
       // A mismatched signature is the one case where "just re-share" is the
       // wrong advice: it is also what an impersonation attempt looks like.
-      return 'Check with the sender through another channel before trusting a new copy.';
+      return t('blockedShares.adviceCheckElsewhere');
     case 'no-key':
       // Nothing to ask of anybody: the sender's own Note does it.
       return '';
     case 'unsigned-stripped':
-      return 'Ask the sender to share them again.';
+      return t('blockedShares.adviceShareAgain');
     default:
-      return 'Ask the sender to share them again.';
+      return t('blockedShares.adviceShareAgain');
   }
 }
 
@@ -133,7 +134,8 @@ export function groupBlockedShares(blocked: readonly BlockedShare[]): BlockedSha
     // notes would be noise, so the details line must not reproduce them.
     const detail = [...new Set(shares.map(s => s.reason).filter(Boolean))].join(' ');
     groups.push({
-      sender: sender || UNKNOWN_SENDER,
+      sender: sender || t('blockedShares.someone'),
+      senderKnown: sender !== '',
       shares,
       reason: plainReason(trust),
       advice: plainAdvice(trust),
@@ -147,43 +149,65 @@ export function groupBlockedShares(blocked: readonly BlockedShare[]): BlockedSha
   return groups;
 }
 
+/** What a set of refused shares holds: notes, notebooks, or both ("items"). */
+type Kind = 'notes' | 'notebooks' | 'items';
+
 /**
  * What to call the things in a set of refused shares.
  *
  * A notebook object can be refused just like a note can, and calling one "a
  * shared note" sends the reader hunting for a note that was never shared. Where
  * a set mixes the two, "item" is the only word true of both.
+ *
+ * Each kind has whole sentences of its own (below), one and many, so that
+ * every language can inflect the noun and what goes with it.
  */
-function noun(shares: readonly BlockedShare[]): { one: string; many: string } {
+function kindOf(shares: readonly BlockedShare[]): Kind {
   const kinds = new Set(shares.map(s => (s.itemType === ITEM_TYPE_NOTEBOOK ? 'notebook' : 'note')));
-  if (kinds.size !== 1) return { one: 'item', many: 'items' };
-  const only = [...kinds][0];
-  return only === 'notebook'
-    ? { one: 'notebook', many: 'notebooks' }
-    : { one: 'note', many: 'notes' };
+  if (kinds.size !== 1) return 'items';
+  return [...kinds][0] === 'notebook' ? 'notebooks' : 'notes';
 }
 
-/** "2 notes from alice@example.com" / "A notebook from Someone". */
+/**
+ * "2 notes from alice@example.com" / "A notebook from someone". A sender the
+ * row did not name has sentences of its own: a stand-in name dropped into
+ * the named sentence would take the wrong case in German ("von jemandem").
+ */
 export function groupHeadline(group: BlockedShareGroup): string {
-  const n = group.shares.length;
-  const { one, many } = noun(group.shares);
-  return n === 1
-    ? `A ${one} from ${group.sender}`
-    : `${n} ${many} from ${group.sender}`;
+  const count = group.shares.length;
+  const sender = group.sender;
+  const kind = kindOf(group.shares);
+  if (!group.senderKnown) {
+    switch (kind) {
+      case 'notes': return t('blockedShares.notesFromSomeone', { count });
+      case 'notebooks': return t('blockedShares.notebooksFromSomeone', { count });
+      case 'items': return t('blockedShares.itemsFromSomeone', { count });
+    }
+  }
+  switch (kind) {
+    case 'notes': return t('blockedShares.notesFrom', { count, sender });
+    case 'notebooks': return t('blockedShares.notebooksFrom', { count, sender });
+    case 'items': return t('blockedShares.itemsFrom', { count, sender });
+  }
 }
 
 /** Banner title: the total across every group. */
 export function bannerTitle(groups: readonly BlockedShareGroup[]): string {
   const all = groups.flatMap(g => g.shares);
-  const { one, many } = noun(all);
+  const count = all.length;
+  const kind = kindOf(all);
   // Every one of them only waits for the sender's Note to finish sharing it:
   // nothing failed.
   if (all.length > 0 && all.every(s => s.wrapTrust === 'no-key')) {
-    return all.length === 1
-      ? `A ${one} shared with you is on its way`
-      : `${all.length} ${many} shared with you are on their way`;
+    switch (kind) {
+      case 'notes': return t('blockedShares.notesOnTheirWay', { count });
+      case 'notebooks': return t('blockedShares.notebooksOnTheirWay', { count });
+      case 'items': return t('blockedShares.itemsOnTheirWay', { count });
+    }
   }
-  return all.length === 1
-    ? `A shared ${one} couldn't be opened`
-    : `${all.length} shared ${many} couldn't be opened`;
+  switch (kind) {
+    case 'notes': return t('blockedShares.notesNotOpened', { count });
+    case 'notebooks': return t('blockedShares.notebooksNotOpened', { count });
+    case 'items': return t('blockedShares.itemsNotOpened', { count });
+  }
 }

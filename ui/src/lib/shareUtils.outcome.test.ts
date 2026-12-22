@@ -27,6 +27,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  */
 
 const apiRequest = vi.fn();
+// The classical path: this file's mocks know no seals, and the writers' own tests cover sealing.
+vi.mock('./pqWriters', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./pqWriters')>()),
+  pqSealWritersEnabled: () => false,
+  pqSealAloneWritersEnabled: () => false,
+  pqSealFieldsFor: async () => ({}),
+}));
 vi.mock('./apiClient', () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));
 
 const allowSealToRecipient = vi.fn();
@@ -84,6 +91,15 @@ describe('shareNoteWithRecipientResult', () => {
     expect(await shareNoteWithRecipientResult('n1', KEY, recipient)).toEqual({ ok: false, reason: 'upgrade' });
     apiRequest.mockResolvedValueOnce({ success: false, status: 500 });
     expect(await shareNoteWithRecipientResult('n1', KEY, recipient)).toEqual({ ok: false, reason: 'failed' });
+  });
+
+  /** A copyright takedown holds the note: its own reason, so it is never
+   *  retried and never read as a person's failure, and the page reads what is held again. */
+  it('reports a copyright takedown as "taken-down" and reads what is held again', async () => {
+    apiRequest.mockResolvedValueOnce({ success: false, status: 409, error_code: 'share_taken_down' });
+    apiRequest.mockResolvedValueOnce({ success: true, data: [] });
+    expect(await shareNoteWithRecipientResult('n1', KEY, recipient)).toEqual({ ok: false, reason: 'taken-down' });
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/v1/shares/taken-down');
   });
 
   it('succeeds, and the boolean wrapper agrees', async () => {

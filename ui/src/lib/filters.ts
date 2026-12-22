@@ -33,7 +33,8 @@ export interface Filters {
   /** The labels lit, in the order they were lit. A note has to carry all of
    *  them, see lib/labelFacets for the row they are picked from. */
   labels: string[];
-  type: 'any' | 'text' | 'checklist';
+  /** One kind of note: "text" is every note that is neither a list nor a board. */
+  type: 'any' | 'text' | 'checklist' | 'board';
   hasReminder: boolean;
   hasAttachment: boolean;
   /** Leave out the notes somebody else shared with us. Acts in the plain Notes
@@ -59,9 +60,10 @@ export function applyFilters(notes: NoteItem[], f: Filters): NoteItem[] {
   if (f.color !== null) out = out.filter(n => n.color === f.color);
   if (f.labels.length > 0) out = out.filter(n => carriesAll(n, f.labels));
   if (f.type === 'checklist') out = out.filter(n => n.noteType === 'checklist');
-  else if (f.type === 'text') out = out.filter(n => n.noteType !== 'checklist');
+  else if (f.type === 'board') out = out.filter(n => n.noteType === 'board');
+  else if (f.type === 'text') out = out.filter(n => n.noteType !== 'checklist' && n.noteType !== 'board');
   if (f.hasReminder) {
-    const byNote = remindersStore.byNoteId();
+    const byNote = remindersStore.nextByNoteId();
     out = out.filter(n => byNote.has(n.id));
   }
   if (f.hasAttachment) out = out.filter(n => n.hasAttachments);

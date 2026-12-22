@@ -109,6 +109,7 @@ export interface QueuedEdit<N> {
 export const EDITABLE = [
   'title', 'body', 'noteType', 'color', 'isPinned', 'isArchived', 'labels',
   'checklistItems', 'sortOrder', 'editMode', 'notebookId', 'hasAttachments',
+  'boardState',
 ] as const;
 
 /**
@@ -244,4 +245,65 @@ export function carriesText<N extends object>(edits: Partial<N> | null | undefin
   if (!edits) return false;
   const e = edits as Record<string, unknown>;
   return e.title !== undefined || e.body !== undefined || e.checklistItems !== undefined;
+}
+
+/**
+ * ## An update made on a version, and the next one
+ *
+ * An update waits in the queue with the version it was made on (`baseVersion`)
+ * and the note as it was then (`base`), so that its replay is checked against
+ * that version and, when the server has moved on, put together with the newer
+ * one (lib/noteMerge) instead of written over it.
+ *
+ * The queue holds one entry a note, so the next edit of the note replaces it,
+ * and the entry must still hold every change not yet sent:
+ *
+ * - Made on the same version, on the card the waiting change left (the usual
+ *   case: edits one after another while offline): it carries the earlier one
+ *   already, undoing of it included, and the entry keeps the earlier one's
+ *   base, the note as the server had it. Made on the same version but on a
+ *   card a full pull put back as the server had it, the two are put together;
+ *   the newer one wins where they meet.
+ * - Made on another version (a pull brought the server's newer note in, which
+ *   does not show the change still waiting): the waiting change is put
+ *   together with that version first, then the new one with the result, and
+ *   the entry is based on that version. Where that clashes, or the waiting
+ *   entry does not say what it was made on (one an older page queued), the
+ *   waiting card is kept as a note of its own (`copy`), unless its words are
+ *   in the new card or on the server already, or it changed no words.
+ */
+export interface UpdateBase<N> {
+  /** The version the change was made on. */
+  baseVersion: number;
+  /** The note at that version; null when it is not known. */
+  base: N | null;
+}
+
+export function nextUpdate<N extends { title?: string | null; body?: string | null; checklistItems?: unknown }>(
+  waiting: ({ note: N } & UpdateBase<N>) | null,
+  /** `onWaitingCard`: made on the card the waiting change left (it shows that change). */
+  edit: { note: N; onWaitingCard?: boolean } & UpdateBase<N>,
+  merge: (base: N, local: N, server: N) => Partial<N> | null,
+): { note: N; copy: N | null } & UpdateBase<N> {
+  const made = { note: edit.note, baseVersion: edit.baseVersion, base: edit.base };
+  if (!waiting) return { ...made, copy: null };
+  // In each merge below the newer card stands as the server's: where both
+  // moved a position, it is the newer one's; where they clash, it wins.
+  if (waiting.baseVersion === edit.baseVersion) {
+    // On the card the waiting change left, the edit carries that change (or
+    // undoes it): it is the card. On a card a pull put back, the two are put
+    // together.
+    const both = !edit.onWaitingCard && waiting.base ? merge(waiting.base, waiting.note, edit.note) : null;
+    return { note: both ? { ...edit.note, ...both } : edit.note, baseVersion: waiting.baseVersion, base: waiting.base, copy: null };
+  }
+  if (waiting.base && edit.base) {
+    const rebased = merge(waiting.base, waiting.note, edit.base);
+    const both = rebased && merge(edit.base, { ...edit.base, ...rebased }, edit.note);
+    if (both) return { note: { ...edit.note, ...both }, baseVersion: edit.baseVersion, base: edit.base, copy: null };
+  }
+  const words = wordsOf(waiting.note);
+  const kept = words === wordsOf(edit.note)
+    || (edit.base !== null && words === wordsOf(edit.base))
+    || (waiting.base !== null && words === wordsOf(waiting.base));
+  return { ...made, copy: kept ? null : waiting.note };
 }

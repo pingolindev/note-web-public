@@ -26,6 +26,8 @@
  * nothing sealed, which renews it.
  */
 
+import { t } from './i18n';
+
 export interface InvitationState {
   /** When the invitation runs out; null or absent: made before invitations
    *  were e-mailed (or the server predates them). */
@@ -36,14 +38,14 @@ export interface InvitationState {
 /** What is said of the invitation, under "Not signed up yet"; null for a
  *  share made before invitations were e-mailed (nothing was sent). */
 export function invitationNote(share: InvitationState): string | null {
-  if (share.invite_expired) return 'Invitation expired';
-  if (share.invite_expires_at) return 'Invitation sent';
+  if (share.invite_expired) return t('invites.expired');
+  if (share.invite_expires_at) return t('invites.sent');
   return null;
 }
 
 /** The button's words, or null when there is nothing to do but wait. */
 export function noAccountAction(share: InvitationState): string | null {
-  if (share.invite_expired) return 'Invite again';
-  if (!share.invite_expires_at) return 'Send invitation';
+  if (share.invite_expired) return t('invites.inviteAgain');
+  if (!share.invite_expires_at) return t('invites.send');
   return null;
 }

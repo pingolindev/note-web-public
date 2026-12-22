@@ -115,13 +115,20 @@ export const ACCOUNT_PQ_KEYS_DOMAIN = 'pingolin.sig.v1.account_pq_keys\0';
 export function accountPqKeysStatement(
   userId: string, sharingPublicKey: Uint8Array, kemPublicKey: Uint8Array, mldsaPublicKey: Uint8Array,
 ): Uint8Array {
+  return accountStatement(ACCOUNT_PQ_KEYS_DOMAIN, userId, sharingPublicKey, kemPublicKey, mldsaPublicKey);
+}
+
+/** `domain || user id (16) || sharing key (32) || X-Wing key (1216) || ML-DSA key (1952)`. */
+function accountStatement(
+  domainText: string, userId: string, sharingPublicKey: Uint8Array, kemPublicKey: Uint8Array, mldsaPublicKey: Uint8Array,
+): Uint8Array {
   const hex = userId.replace(/-/g, '');
   if (!/^[0-9a-f]{32}$/i.test(hex)) throw new Error('not a UUID');
   if (sharingPublicKey.length !== 32 || kemPublicKey.length !== 1216 || mldsaPublicKey.length !== MLDSA65_PUBLIC_KEY_BYTES) {
     throw new Error('a key of the wrong length');
   }
   const id = Uint8Array.from(hex.match(/../g)!.map((b) => parseInt(b, 16)));
-  const domain = new TextEncoder().encode(ACCOUNT_PQ_KEYS_DOMAIN);
+  const domain = new TextEncoder().encode(domainText);
   const out = new Uint8Array(domain.length + 16 + 32 + kemPublicKey.length + mldsaPublicKey.length);
   let at = 0;
   for (const part of [domain, id, sharingPublicKey, kemPublicKey, mldsaPublicKey]) {
@@ -143,6 +150,49 @@ export function accountPqKeysVerify(
   let statement: Uint8Array;
   try {
     statement = accountPqKeysStatement(userId, sharingPublicKey, kemPublicKey, mldsaPublicKey);
+  } catch {
+    return false;
+  }
+  return hybridVerify(sodium, signingPublicKey, mldsaPublicKey, statement, signature);
+}
+
+/** The products a post-quantum-only statement speaks for (pingolin-crypto `PqOnlyProduct`). */
+export type PqOnlyProduct = 'track' | 'note';
+
+/** The domain each product's post-quantum-only statement is signed under. */
+export const ACCOUNT_PQ_ONLY_DOMAINS: Readonly<Record<PqOnlyProduct, string>> = {
+  track: 'pingolin.sig.v1.account_pq_only.track\0',
+  note: 'pingolin.sig.v1.account_pq_only.note\0',
+};
+
+/**
+ * The post-quantum-only statement (pingolin-crypto `account_pq_only_statement`):
+ * what an account signs with its Ed25519 signing key AND
+ * its ML-DSA-65 key to say, for one product and for good, that keys for it travel only as seals
+ * that stand alone and that its signatures count only as pairs. The product's domain, then the
+ * account statement's fields: the user id (16 bytes), the sharing key, the X-Wing key and the
+ * ML-DSA key. It names the keys, so it speaks for one identity.
+ */
+export function accountPqOnlyStatement(
+  product: PqOnlyProduct, userId: string, sharingPublicKey: Uint8Array, kemPublicKey: Uint8Array, mldsaPublicKey: Uint8Array,
+): Uint8Array {
+  if (!Object.prototype.hasOwnProperty.call(ACCOUNT_PQ_ONLY_DOMAINS, product)) throw new Error('not a product');
+  return accountStatement(ACCOUNT_PQ_ONLY_DOMAINS[product], userId, sharingPublicKey, kemPublicKey, mldsaPublicKey);
+}
+
+/**
+ * Whether `signature` is the account's post-quantum-only statement for `product`: both halves
+ * verify over `accountPqOnlyStatement`, the Ed25519 one under `signingPublicKey` and the ML-DSA
+ * one under `mldsaPublicKey`. A reader passes the keys it pinned for the account, all four of
+ * them, so the statement counts only for the identity it already trusts.
+ */
+export function accountPqOnlyVerify(
+  sodium: Sodium, product: PqOnlyProduct, userId: string, sharingPublicKey: Uint8Array, kemPublicKey: Uint8Array,
+  mldsaPublicKey: Uint8Array, signingPublicKey: Uint8Array, signature: HybridSignature,
+): boolean {
+  let statement: Uint8Array;
+  try {
+    statement = accountPqOnlyStatement(product, userId, sharingPublicKey, kemPublicKey, mldsaPublicKey);
   } catch {
     return false;
   }

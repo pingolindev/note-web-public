@@ -27,8 +27,10 @@
  * Source of truth: `items`: parent passes via props, receives updates via
  * onChange. The caller is responsible for serializing to NoteItem.
  */
-import { Component, For, Show, createSignal, createMemo, onMount, onCleanup } from 'solid-js';
-import type { ChecklistItem } from '../lib/checklistItems';
+import { Component, For, Show, createSignal, createMemo, createEffect, on, onMount, onCleanup } from 'solid-js';
+import { newItemId, type ChecklistItem } from '../lib/checklistItems';
+import { t } from '../lib/i18n';
+import { motionAllowed } from '../lib/motion';
 
 // The item shape and the save transforms live in `lib/checklistItems`, a
 // plain module, so the transforms are unit-testable without mounting Solid.
@@ -48,6 +50,8 @@ interface Props {
   onChange: (items: ChecklistItem[]) => void;
   placeholder?: string;
   onReady?: (handle: ChecklistHandle) => void;
+  /** Shown, never changed: a note shared with this reader to read only (lib/noteAccess). */
+  readOnly?: boolean;
 }
 
 let nextRowId = 1;
@@ -101,39 +105,83 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
     }
   };
 
+  /** The list this editor last handed up: any other list the parent gives it came from outside. */
+  let handedUp: ChecklistItem[] | null = null;
+  const handUp = (items: ChecklistItem[]) => {
+    handedUp = items;
+    props.onChange(items);
+  };
+
   const update = (next: ChecklistItem[], newIds?: number[]) => {
+    if (props.readOnly) return;
     record();
     if (newIds) setRowIds(newIds);
     else ensureIds(next.length);
-    props.onChange(next);
+    handUp(next);
   };
 
   const undoAction = () => {
     const stack = undoStack();
-    if (stack.length === 0) return;
+    if (stack.length === 0 || props.readOnly) return;
     const prev = stack[stack.length - 1];
     setUndoStack(stack.slice(0, -1));
     setRedoStack([...redoStack(), snapshot()]);
     lastEditAt = 0;
     ensureIds(prev.length);
-    props.onChange(prev.map((it) => ({ ...it })));
+    handUp(prev.map((it) => ({ ...it })));
   };
 
   const redoAction = () => {
     const stack = redoStack();
-    if (stack.length === 0) return;
+    if (stack.length === 0 || props.readOnly) return;
     const next = stack[stack.length - 1];
     setRedoStack(stack.slice(0, -1));
     setUndoStack([...undoStack(), snapshot()]);
     lastEditAt = 0;
     ensureIds(next.length);
-    props.onChange(next.map((it) => ({ ...it })));
+    handUp(next.map((it) => ({ ...it })));
   };
+
+  // Where the caret is: its item, by id, and its place in the item's words.
+  // Noted as it moves (focus, typing, keys, taps).
+  let caret: { id: string; start: number; end: number } | null = null;
+  const noteCaret = (index: number, el: HTMLTextAreaElement) => {
+    const id = props.items[index]?.id;
+    caret = id ? { id, start: el.selectionStart, end: el.selectionEnd } : null;
+  };
+
+  // A list from outside: another person's edit taken in, or put together
+  // with ours (NoteModal), or a draft put back.
+  createEffect(on(() => props.items, (items) => {
+    if (items === handedUp) return;
+    ensureIds(items.length);
+    // Undo steps from before it would bring the old list back over theirs,
+    // and the next save would send that.
+    setUndoStack([]);
+    setRedoStack([]);
+    lastEditAt = 0;
+    // The rows are drawn by position, so the caret's row may now hold
+    // another item: the next keystroke would go into it. The caret goes
+    // with its item instead, or leaves the list if the item is gone.
+    const active = document.activeElement;
+    if (!caret || !editorRef || !(active instanceof HTMLTextAreaElement) || !editorRef.contains(active)) return;
+    const at = items.findIndex(it => it.id === caret!.id);
+    const row = at >= 0 ? editorRef.querySelector<HTMLTextAreaElement>(`[data-row-index="${at}"] textarea`) : null;
+    if (!row) {
+      active.blur();
+      caret = null;
+      return;
+    }
+    if (row !== active) row.focus();
+    const end = row.value.length;
+    row.setSelectionRange(Math.min(caret.start, end), Math.min(caret.end, end));
+  }, { defer: true }));
 
   onMount(() => props.onReady?.({ undo: undoAction, redo: redoAction, focusFirst: () => focusRowByIndex(0) }));
 
   const addRow = () => {
-    const next = [...props.items, { text: '', checked: false }];
+    if (props.readOnly) return;
+    const next = [...props.items, { id: newItemId(), text: '', checked: false }];
     const ids = [...rowIds(), nextRowId++];
     update(next, ids);
     // Focus the new row on next tick
@@ -226,13 +274,13 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
     }
 
     const item = props.items[index];
-    if (!item) return;
+    if (!item || props.readOnly) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       // Insert a new unchecked row directly after this one
       const next = [
         ...props.items.slice(0, index + 1),
-        { text: '', checked: false },
+        { id: newItemId(), text: '', checked: false },
         ...props.items.slice(index + 1),
       ];
       const ids = rowIds();
@@ -266,6 +314,7 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
     rowEl: HTMLElement;
     target: number;        // current insertion position among unchecked
     settling: boolean;
+    items: ChecklistItem[]; // the list the positions are in
   }
   let drag: DragState | null = null;
 
@@ -286,7 +335,7 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
 
   const onHandlePointerDown = (e: PointerEvent, absoluteIndex: number) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (props.items[absoluteIndex]?.checked) return;
+    if (props.items[absoluteIndex]?.checked || props.readOnly) return;
     const rowEl = (e.currentTarget as HTMLElement).closest('.checklist-row') as HTMLElement | null;
     if (!rowEl || !editorRef) return;
     const rows = Array.from(
@@ -306,6 +355,7 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
       rowEl,
       target: startPos,
       settling: false,
+      items: props.items,
     };
     setDraggingId(rowIds()[absoluteIndex] ?? null);
     rowEl.style.transition = 'none';
@@ -314,6 +364,8 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
     rows.forEach((r, i) => {
       if (i !== startPos) r.style.transition = `transform ${SETTLE_MS}ms ${SLIDE_EASE}`;
     });
+    // Motion off (lib/motion): the other rows step aside instead of sliding.
+    if (!motionAllowed()) rows.forEach((r) => { r.style.transition = 'none'; });
     document.body.style.userSelect = 'none';
     window.addEventListener('pointermove', onDragMove, { passive: false });
     window.addEventListener('pointerup', onDragEnd);
@@ -388,9 +440,17 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
       d.rowEl.style.transition = '';
       setDraggingId(null);
       drag = null;
+      // The list changed under the drag (another person's edit taken in):
+      // its positions are not this list's, and nothing is moved.
+      if (props.items !== d.items) return;
       commitReorder(d.startPos, d.target);
     };
 
+    // Motion off (lib/motion): the row is put down at once, with no settle.
+    if (!motionAllowed()) {
+      finishCommit();
+      return;
+    }
     d.rowEl.style.transition = `transform ${SETTLE_MS}ms ${SLIDE_EASE}`;
     void d.rowEl.offsetHeight; // commit the transition change so the next set animates
     d.rowEl.style.transform = restOffset ? `translateY(${restOffset}px)` : '';
@@ -461,17 +521,22 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
               class={`checklist-row${isDragging() ? ' dragging' : ''}`}
               data-row-index={absoluteIndex}
             >
-              <span
-                class="checklist-drag"
-                title="Drag to reorder"
-                onPointerDown={(e) => onHandlePointerDown(e, absoluteIndex)}
+              <Show
+                when={!props.readOnly}
+                fallback={<span class="checklist-drag checklist-drag-disabled" aria-hidden="true"></span>}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/>
-                  <circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/>
-                  <circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/>
-                </svg>
-              </span>
+                <span
+                  class="checklist-drag"
+                  title={t('checklist.dragToReorder')}
+                  onPointerDown={(e) => onHandlePointerDown(e, absoluteIndex)}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/>
+                    <circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/>
+                    <circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/>
+                  </svg>
+                </span>
+              </Show>
               {/* The <label> IS the touch target. An <input type=checkbox>
                   with `appearance: auto` discards padding and border: a 44px
                   box with `padding: 12px` computes to `padding: 0` and the
@@ -486,6 +551,7 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
                   type="checkbox"
                   class="checklist-checkbox"
                   checked={item().checked}
+                  disabled={props.readOnly}
                   onChange={() => toggleChecked(absoluteIndex)}
                 />
               </label>
@@ -493,35 +559,44 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
                 class="checklist-input"
                 rows={1}
                 value={item().text}
-                placeholder="List item"
+                placeholder={t('checklist.listItem')}
+                readOnly={props.readOnly}
                 onInput={(e) => {
                   setText(absoluteIndex, e.currentTarget.value);
+                  noteCaret(absoluteIndex, e.currentTarget);
                   // Auto-size
                   e.currentTarget.style.height = 'auto';
                   e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
                 }}
+                onFocus={(e) => noteCaret(absoluteIndex, e.currentTarget)}
+                onKeyUp={(e) => noteCaret(absoluteIndex, e.currentTarget)}
+                onPointerUp={(e) => noteCaret(absoluteIndex, e.currentTarget)}
                 onKeyDown={(e) => handleKeyDown(e, absoluteIndex)}
               />
-              <button
-                class="checklist-delete"
-                onClick={() => removeRow(absoluteIndex)}
-                title="Delete item"
-                tabIndex={-1}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-              </button>
+              <Show when={!props.readOnly}>
+                <button
+                  class="checklist-delete"
+                  onClick={() => removeRow(absoluteIndex)}
+                  title={t('checklist.deleteItem')}
+                  tabIndex={-1}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                  </svg>
+                </button>
+              </Show>
             </div>
           );
         }}
       </For>
 
       {/* Add new item */}
-      <div class="checklist-add-row" onClick={addRow}>
-        <span class="checklist-add-icon" aria-hidden="true">+</span>
-        <span class="checklist-add-label">{props.placeholder ?? 'List item'}</span>
-      </div>
+      <Show when={!props.readOnly}>
+        <div class="checklist-add-row" onClick={addRow}>
+          <span class="checklist-add-icon" aria-hidden="true">+</span>
+          <span class="checklist-add-label">{props.placeholder ?? t('checklist.listItem')}</span>
+        </div>
+      </Show>
 
       {/* Completed section */}
       <Show when={checkedIndices().length > 0}>
@@ -535,15 +610,17 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </span>
-            <span>{checkedIndices().length} Completed {checkedIndices().length === 1 ? 'item' : 'items'}</span>
+            <span>{t('checklist.completedItems', { count: checkedIndices().length })}</span>
           </button>
 
           <Show when={completedOpen()}>
-            <div class="checklist-completed-actions">
-              <button class="checklist-linkbtn" onClick={uncheckAll}>Uncheck all items</button>
-              <span class="checklist-sep">·</span>
-              <button class="checklist-linkbtn" onClick={deleteChecked}>Delete checked items</button>
-            </div>
+            <Show when={!props.readOnly}>
+              <div class="checklist-completed-actions">
+                <button class="checklist-linkbtn" onClick={uncheckAll}>{t('checklist.uncheckAll')}</button>
+                <span class="checklist-sep">·</span>
+                <button class="checklist-linkbtn" onClick={deleteChecked}>{t('checklist.deleteChecked')}</button>
+              </div>
+            </Show>
             <For each={checkedIndices()}>
               {(absoluteIndex) => {
                 const item = () => props.items[absoluteIndex];
@@ -557,6 +634,7 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
                         type="checkbox"
                         class="checklist-checkbox"
                         checked={item().checked}
+                        disabled={props.readOnly}
                         onChange={() => toggleChecked(absoluteIndex)}
                       />
                     </label>
@@ -564,23 +642,30 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
                       class="checklist-input checklist-input-checked"
                       rows={1}
                       value={item().text}
+                      readOnly={props.readOnly}
                       onInput={(e) => {
                         setText(absoluteIndex, e.currentTarget.value);
+                        noteCaret(absoluteIndex, e.currentTarget);
                         e.currentTarget.style.height = 'auto';
                         e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
                       }}
+                      onFocus={(e) => noteCaret(absoluteIndex, e.currentTarget)}
+                      onKeyUp={(e) => noteCaret(absoluteIndex, e.currentTarget)}
+                      onPointerUp={(e) => noteCaret(absoluteIndex, e.currentTarget)}
                       onKeyDown={(e) => handleKeyDown(e, absoluteIndex)}
                     />
-                    <button
-                      class="checklist-delete"
-                      onClick={() => removeRow(absoluteIndex)}
-                      title="Delete item"
-                      tabIndex={-1}
-                    >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                      </svg>
-                    </button>
+                    <Show when={!props.readOnly}>
+                      <button
+                        class="checklist-delete"
+                        onClick={() => removeRow(absoluteIndex)}
+                        title={t('checklist.deleteItem')}
+                        tabIndex={-1}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                      </button>
+                    </Show>
                   </div>
                 );
               }}

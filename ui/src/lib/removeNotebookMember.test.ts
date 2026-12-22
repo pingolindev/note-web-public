@@ -238,7 +238,7 @@ describe("the Share panel's notebook shares (read from the source: the repo has 
    */
   it('stop before anything is written when the key lookup got no answer', () => {
     const share = between('  const handleShare = async () => {', '  /** For a note shared with us');
-    const stop = "if (!looked.answered) {\n      setStatus('error');\n      setErrorMsg(DID_NOT_GO_THROUGH);\n      return;\n    }";
+    const stop = "if (!looked.answered) {\n      setStatus('error');\n      setErrorMsg(didNotGoThrough());\n      return;\n    }";
     firstIn(share, 'const looked = readRecipientLookup(', [stop]);
     firstIn(share, stop, ['notebookBeforeItsNotes({', 'shareOneNote(', 'addNotebookShare(', 'setInviteKeyChange({']);
     // Nothing of the share reads the lookup's answer any other way.
@@ -277,7 +277,7 @@ describe("the Share panel's notebook shares (read from the source: the repo has 
   it('a change of right reads the directory as every other path does', () => {
     const change = between('  const handleChangePermission = async (', '  // --- Changed keys: the SENDER side');
     expect(change).toContain('const looked = readRecipientLookup(');
-    expect(change).toContain("if (!looked.answered) {\n        setStatus('error');\n        setErrorMsg(DID_NOT_GO_THROUGH);\n        return;\n      }");
+    expect(change).toContain("if (!looked.answered) {\n        setStatus('error');\n        setErrorMsg(didNotGoThrough());\n        return;\n      }");
     expect(change).not.toContain('keyLookup.data.users');
     // Both lookups of the panel name this account, so that its own entry is never taken for the recipient's.
     expect(PANEL.match(/me\?\.id \?\? null,/g)).toHaveLength(2);

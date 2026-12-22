@@ -21,6 +21,7 @@ import { notebooksStore } from '../../stores/notebooks';
 import { notesStore } from '../../stores/notes';
 import { remindersStore } from '../../stores/reminders';
 import { validateBackup, type NoteBackup } from '../backupFormat';
+import { isEditorMode } from '../editorModeOverrides';
 import { isEncryptedContainer, openBackup } from '../backupContainer';
 import { backupFileSource, openBackupZip, type BackupFileSource } from '../backupFiles';
 import { looksLikeZip } from '../backupZip';
@@ -31,6 +32,8 @@ import { ingestProgress } from './pipeline';
 import { sendWrite, writesForRun, type Writes } from './rateLimit';
 import { parseBackupNotes } from './parsers/pingolinBackup';
 import { importFileLines, type ImportState } from './types';
+import { t } from '../i18n';
+import { reminderRefusal } from '../freePlan';
 
 /**
  * The half of a restore that is NOT notes.
@@ -67,27 +70,30 @@ export interface RestoreSummary {
  * and a backup with attachments is a .zip holding that JSON and the files
  * (lib/backupFiles.ts), so this branches on the content rather than the file
  * name. `needsPassphrase` lets the caller prompt and try again instead of
- * reporting a failure the user cannot act on. `files` is where a zip's files
- * are read from, opened with the passphrase's files key when it is sealed.
+ * reporting a failure the user cannot act on, and `wrongPassphrase` says the
+ * one given did not open it (the prompt then says so; the words of `error`
+ * are the language shown, never something to match). `files` is where a zip's
+ * files are read from, opened with the passphrase's files key when it is sealed.
  */
 export async function readBackupFile(file: Blob, passphrase?: string): Promise<
-  { ok: true; backup: NoteBackup; files?: BackupFileSource } | { ok: false; error: string; needsPassphrase?: boolean }
+  | { ok: true; backup: NoteBackup; files?: BackupFileSource }
+  | { ok: false; error: string; needsPassphrase?: boolean; wrongPassphrase?: boolean }
 > {
   const isZip = await looksLikeZip(file);
   const zip = isZip ? await openBackupZip(file) : null;
-  if (isZip && !zip) return { ok: false, error: "That file isn't a Pingolin backup." };
+  if (isZip && !zip) return { ok: false, error: t('backup.notABackup') };
   let parsed: unknown;
   try {
     parsed = JSON.parse(zip ? zip.json : await file.text());
   } catch (e) {
-    return { ok: false, error: `Couldn't read that file: ${(e as Error).message}` };
+    return { ok: false, error: t('importer.couldNotReadFile', { reason: (e as Error).message }) };
   }
 
   let filesKey: Uint8Array | undefined;
   if (isEncryptedContainer(parsed)) {
     const opened = await openBackup(parsed, passphrase ?? '', { filesKey: !!zip });
     if (!opened.ok) {
-      return { ok: false, error: opened.error, needsPassphrase: true };
+      return { ok: false, error: opened.error, needsPassphrase: true, ...(opened.wrongPassphrase ? { wrongPassphrase: true } : {}) };
     }
     parsed = opened.payload;
     filesKey = opened.filesKey;
@@ -222,6 +228,11 @@ function remapByNote<T>(entries: [string, T][], finalIds: ReadonlyMap<string, st
 /** The editor-mode pins, after the notes: keyed by each note's final id. */
 export function restoreBackupEditorModes(backup: NoteBackup, finalIds: ReadonlyMap<string, string>) {
   const editorModes = Object.fromEntries(remapByNote(Object.entries(backup.editorModes ?? {}), finalIds));
+  // The account's default comes back only to an account that has none, as a
+  // restore adds what is missing and changes nothing it finds.
+  if (isEditorMode(backup.defaultEditorMode) && notebooksStore.accountEditorMode() === null) {
+    notebooksStore.setAccountEditorMode(backup.defaultEditorMode);
+  }
   return notebooksStore.restoreFromBackup({ editorModes }).editorModesAdded;
 }
 
@@ -239,7 +250,9 @@ export function remindersFor(backup: NoteBackup, finalIds: ReadonlyMap<string, s
 /**
  * What the restored view says: the real outcome, never the file's count.
  * "Already here" still counts as restored, so restoring the same file twice
- * reads clean.
+ * reads clean. The notebooks and reminders are named only when there are
+ * some: one sentence for each of the four cases, so a language orders the
+ * counts its own way.
  */
 export function restoreSummary(o: {
   restored: number;
@@ -248,13 +261,20 @@ export function restoreSummary(o: {
   notebooksAdded: number;
   remindersRestored: number;
 }): { summary: string; lines: string[] } {
-  const parts = [`Restored ${o.restored} note(s)`];
-  if (o.notebooksAdded) parts.push(`${o.notebooksAdded} notebook(s)`);
-  if (o.remindersRestored) parts.push(`${o.remindersRestored} reminder(s)`);
+  const notes = t('importer.noteCount', { count: o.restored });
+  const notebooks = t('importer.notebookCount', { count: o.notebooksAdded });
+  const reminders = t('importer.reminderCount', { count: o.remindersRestored });
+  const summary = o.notebooksAdded && o.remindersRestored
+    ? t('importer.restoredNotesNotebooksReminders', { notes, notebooks, reminders })
+    : o.notebooksAdded
+      ? t('importer.restoredNotesNotebooks', { notes, notebooks })
+      : o.remindersRestored
+        ? t('importer.restoredNotesReminders', { notes, reminders })
+        : t('importer.restoredNotes', { notes });
   const lines: string[] = [];
-  if (o.failed > 0) lines.push(`${o.failed} note(s) couldn't be restored.`);
-  if (o.unfiled > 0) lines.push(`${o.unfiled} note(s) were restored outside their notebook.`);
-  return { summary: parts.join(', ') + '.', lines };
+  if (o.failed > 0) lines.push(t('importer.notesNotRestored', { count: o.failed }));
+  if (o.unfiled > 0) lines.push(t('importer.notesUnfiled', { count: o.unfiled }));
+  return { summary, lines };
 }
 
 /**
@@ -299,17 +319,21 @@ export async function restoreBackupReminders(
     }
 
     skipped++;
-    // Reminders are a paid feature (402 + PREMIUM_REQUIRED_REMINDERS). On a
-    // free account every reminder fails the same way, so stop and say it once
-    // rather than firing one doomed request per reminder and reporting a wall
-    // of identical errors.
+    // A 402 refuses every reminder after it the same way: the free plan's
+    // limit is reached (quota_active_reminders_exceeded), or, on a server from
+    // before the free plan's reminders, reminders are paid. Stop and say it
+    // once rather than firing one doomed request per reminder and reporting a
+    // wall of identical errors.
     if (resp.status === 402) {
       const remaining = backup.reminders.length - restored - skipped;
       skipped += Math.max(0, remaining);
+      const full = reminderRefusal(resp.error_code, resp.quota);
       return {
         restored,
         skipped,
-        blockedReason: "Reminders need Premium, so the reminders in this backup weren't restored.",
+        blockedReason: full?.kind === 'full'
+          ? t('reminders.freeFull', { max: full.max })
+          : t('importer.remindersNeedPremium'),
       };
     }
   }
@@ -372,7 +396,12 @@ export async function runRestore(
   };
 }
 
-/** What the file says it could not bring, for the user to see before starting. */
+/**
+ * What the file says it could not bring, for the user to see before starting.
+ * The file's own reasons are shown as it wrote them: they are part of the file
+ * (lib/backupExport.ts), in English as every client writes them, and the test
+ * for "attachment" below reads those, never words of this page.
+ */
 export function backupWarnings(backup: NoteBackup): string[] {
   const warnings: string[] = [...(backup.incompleteReasons ?? [])];
   // Notes with files this backup names but does not carry: a backup made
@@ -380,9 +409,7 @@ export function backupWarnings(backup: NoteBackup): string[] {
   const missingAttachments = backup.attachments
     .filter(a => (a.files?.length ?? 0) < (a.filenames?.length ?? 1)).length;
   if (missingAttachments > 0 && !warnings.some(w => /attachment/i.test(w))) {
-    warnings.push(
-      `${missingAttachments} note(s) had attachments this backup doesn't contain, so those notes restore without them.`,
-    );
+    warnings.push(t('importer.missingAttachments', { count: missingAttachments }));
   }
   return warnings;
 }

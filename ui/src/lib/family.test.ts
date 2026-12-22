@@ -96,19 +96,29 @@ describe('minor of /auth/me', () => {
   });
 });
 
-describe("Google's scanner and children under 13 (M-P9)", () => {
-  it('is barred for an under-13 account, and for a child whose age group is missing', () => {
+describe("Google's scanner and children under 16 (M-P9, GDPR Art 8)", () => {
+  it('is barred for an account under 13 or 13 to 15, approved or not', () => {
     expect(googleScannerBarred({ ...approved, age_group: 'under_13' })).toBe(true);
-    expect(googleScannerBarred({ ...approved, age_group: '' })).toBe(true);
-    expect(googleScannerBarred(minorOf({ state: 'approved' }))).toBe(true);
     expect(googleScannerBarred({ ...approved, age_group: 'under_13', state: 'awaiting_parent' })).toBe(true);
+    expect(googleScannerBarred(approved)).toBe(true);
+    expect(googleScannerBarred({ ...approved, state: 'awaiting_parent' })).toBe(true);
+    expect(googleScannerBarred(minorOf({ age_group: '13_15', state: 'approved' }))).toBe(true);
   });
 
-  it('is not barred for an adult or an older child', () => {
+  it('is barred for a child whose age group is missing or not one it knows', () => {
+    expect(googleScannerBarred({ ...approved, age_group: '' })).toBe(true);
+    expect(googleScannerBarred(minorOf({ state: 'approved' }))).toBe(true);
+    expect(googleScannerBarred(minorOf({ age_group: 7, state: 'approved' }))).toBe(true);
+    expect(googleScannerBarred({ ...approved, age_group: 'under_16' })).toBe(true);
+    expect(googleScannerBarred({ ...approved, age_group: '16_17 ' })).toBe(true);
+  });
+
+  it('is not barred for an adult, or a child of 16 or older', () => {
     expect(googleScannerBarred(null)).toBe(false);
     expect(googleScannerBarred(undefined)).toBe(false);
-    expect(googleScannerBarred(approved)).toBe(false);
+    expect(googleScannerBarred(minorOf(null))).toBe(false);
     expect(googleScannerBarred({ ...approved, age_group: '16_17' })).toBe(false);
+    expect(googleScannerBarred({ ...approved, age_group: '18_plus' })).toBe(false);
   });
 });
 

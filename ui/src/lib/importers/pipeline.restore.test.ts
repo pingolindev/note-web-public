@@ -124,6 +124,15 @@ describe("a restore's note, already here", () => {
   });
 });
 
+describe("a restore's board", () => {
+  it('is sealed as a board, with its state', async () => {
+    server({});
+    await restoreOne(note({ noteType: 'board', body: '## To do', boardState: 'AQID' }));
+    const sent = apiRequest.mock.calls.find(c => c[1]?.method === 'POST')![1].body;
+    expect(JSON.parse(sent.encrypted_content)).toMatchObject({ note_type: 'board', body: '## To do', board_state: 'AQID' });
+  });
+});
+
 describe("a restore's note whose id another account holds", () => {
   it('is filed under the derived id on 403 item_not_owned, and sealed to that id', async () => {
     server({ [ID]: notOwned });

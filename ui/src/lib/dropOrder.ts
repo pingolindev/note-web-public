@@ -189,9 +189,10 @@ export function isPositionOnly(content: Record<string, unknown>): boolean {
  * the write, and watch the card slide back on the next sync. So the
  * gesture is not offered on such a note; this is what withdraws it.
  *
- * Not a general "read-only" rule: it governs reordering only, and the
- * editor's save path is not gated by it. `share` is the inbox entry for the
- * note, or undefined when the account owns it.
+ * It governs reordering only. The note window asks lib/noteAccess
+ * (`notesStore.isReadOnly`), which also knows a note this browser opened as
+ * its own. `share` is the inbox entry for the note, or undefined when the
+ * account owns it.
  */
 export function canWriteNote(share: { permission: 'edit' | 'view' } | undefined): boolean {
   return !share || share.permission === 'edit';

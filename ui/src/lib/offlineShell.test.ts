@@ -218,9 +218,17 @@ describe('push behaviour is untouched', () => {
   });
 
   it('still shows the content-free reminder', () => {
-    // The server is E2EE-blind; no note text may ride the payload.
-    expect(sw).toContain("const title = 'Reminder';");
-    expect(sw).toContain("body: 'Tap to view your reminders'");
+    // The server is E2EE-blind; no note text may ride the payload. The words
+    // are the worker's own, in the browser's language (serviceWorkerWords.test.ts).
+    expect(sw).toContain('{"en":{"title":"Reminder","body":"Tap to view your reminders",');
+    expect(sw).toContain('const words = reminderWords();');
+    expect(sw).toContain('const title = words.title;');
+    expect(sw).toContain('body: words.body,');
+    expect(sw).not.toMatch(/title = payload|body: payload/);
+    // A board card's notice too: its words are the worker's, and only a note id of the payload is kept.
+    expect(sw).toContain('showNotification(words.cardTitle, {');
+    expect(sw).toContain('body: words.cardBody,');
+    expect(sw).toContain("data: { kind: 'board_card', note },");
   });
 });
 

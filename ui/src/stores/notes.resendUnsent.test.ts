@@ -326,6 +326,82 @@ describe('a note that did not reach someone in its notebook', () => {
   });
 });
 
+describe('a notebook a copyright takedown holds', () => {
+  /**
+   * Its standing list still names its people (the owner's metadata, which no server changes), but nothing put in it
+   * goes to them: not a new note, not a note owed from before. Another notebook's notes still go.
+   */
+  it('passes nothing new on, and forgets what it owed', async () => {
+    const { takedownsStore } = await import('./takedowns');
+    standing.nb2 = [BEN];
+    const a = await notesStore.createNote({ title: 'A', notebookId: 'nb' });
+    unsent.rememberUnsent(a.note!.id, 'nb', BEN.email, 'failed');
+    takedownsStore.setForTests(ME, ['nb']);
+    shareNoteWithRecipientResult.mockClear();
+
+    const b = await notesStore.createNote({ title: 'B', notebookId: 'nb' });
+    expect(b.note).toBeTruthy();
+    expect(sentTo(BEN.email)).toEqual([]);
+    await notesStore.sync();
+    await settle();
+    expect(sentTo(BEN.email)).toEqual([]);
+    expect(unsent.unsentShares()).toEqual([]);
+
+    const c = await notesStore.createNote({ title: 'C', notebookId: 'nb2' });
+    expect(sentTo(BEN.email)).toEqual([c.note!.id]);
+  });
+
+  it('asks the server first, so a takedown made while the page is open counts', async () => {
+    const asked: string[] = [];
+    apiRequest.mockImplementation(async (url: string, opts?: { method?: string; body?: { id?: string } }) => {
+      asked.push(String(url));
+      if (url === '/api/v1/items' && opts?.method === 'POST') {
+        return { success: true, data: { id: opts.body?.id, version: 1, created_at: 't', updated_at: 't' } };
+      }
+      if (url === '/api/v1/shares/taken-down') {
+        return { success: true, data: [{ item_id: 'nb', item_type: 2, since: '2026-12-14T00:00:00Z' }] };
+      }
+      return { success: false, status: 404 };
+    });
+    shareNoteWithRecipientResult.mockClear();
+    await notesStore.createNote({ title: 'A', notebookId: 'nb' });
+    expect(asked).toContain('/api/v1/shares/taken-down');
+    expect(sentTo(BEN.email)).toEqual([]);
+  });
+});
+
+describe("the owner's shared marks", () => {
+  /**
+   * A pull's `share_counts` says what this account shares now; present and empty, it shares nothing.
+   * The marks it moves are kept in this device's cache too: a page loaded from the cache would otherwise show
+   * them again, and a pull with nothing new carries no map to correct them.
+   */
+  it('come off when a pull says nothing is shared, in the cache as well', async () => {
+    rows.push(note(OLD, null, { isShared: true, sharedWithCount: 1 }));
+    await load();
+    const noteDb = await import('../lib/noteDb');
+    apiRequest.mockImplementation(async (url: string) => {
+      if (String(url).startsWith('/api/v1/sync/pull')) {
+        return { success: true, data: { items: [], cursor: null, cursor_id: null, has_more: false, share_counts: {} } };
+      }
+      return { success: false, status: 404 };
+    });
+    expect(notesStore.notes().find(n => n.id === OLD)?.isShared).toBe(true);
+    await notesStore.sync();
+    await settle();
+    expect(notesStore.notes().find(n => n.id === OLD)?.isShared).toBe(false);
+    expect(noteDb.putNotes).toHaveBeenCalledWith([expect.objectContaining({ id: OLD, isShared: false, sharedWithCount: 0 })]);
+  });
+
+  it('stay as they are when a pull carries no map', async () => {
+    rows.push(note(OLD, null, { isShared: true, sharedWithCount: 1 }));
+    await load();
+    await notesStore.sync();
+    await settle();
+    expect(notesStore.notes().find(n => n.id === OLD)?.isShared).toBe(true);
+  });
+});
+
 const KAT = { email: 'kat@example.test', permission: 'edit' as const, publicKey: 'ee'.repeat(32), userId: 'kat-id', signingPublicKey: 'ff'.repeat(32) };
 
 describe('a removal made while a re-send goes', () => {

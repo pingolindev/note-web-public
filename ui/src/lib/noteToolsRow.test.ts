@@ -19,6 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { translate } from './i18n/translate';
 
 /**
  * The note's tools row on a phone: one line, Labels & Notebooks in full.
@@ -91,6 +92,15 @@ function phoneRule(selector: string): Rule {
 }
 
 /**
+ * The words a span holds: the English of the `t('key')` call it renders
+ * (lib/i18n), or the text itself when it is not one.
+ */
+function spanWords(inner: string): string {
+  const call = inner.match(/^\{t\('([\w.]+)'\)\}$/);
+  return call ? translate('en', call[1]) : inner;
+}
+
+/**
  * The tools row's buttons in NoteModal.tsx: classes, title, and the words in
  * its text span. Each opening tag is one line, read whole: `[^>]*` would stop
  * at the `=>` of its onClick, and miss a title written after it.
@@ -101,7 +111,7 @@ function toolButtons() {
   return [...row![1].matchAll(/<button ([^\n]*)\n([\s\S]*?)<\/button>/g)].map(m => ({
     classes: (m[1].match(/\bclass="([^"]*)"/)?.[1] ?? '').split(/\s+/),
     title: m[1].match(/\btitle=/) ? (m[1].match(/\btitle="([^"]*)"/)?.[1] ?? '(expression)') : null,
-    texts: [...m[2].matchAll(/<span class="note-tool-text">([^<]*)<\/span>/g)].map(t => t[1]),
+    spans: [...m[2].matchAll(/<span class="note-tool-text">([^<]*)<\/span>/g)].map(t => t[1]),
   }));
 }
 
@@ -109,10 +119,17 @@ describe('the note tools row on a phone', () => {
   it('every tool button carries its words in a .note-tool-text span', () => {
     const buttons = toolButtons();
     expect(buttons.map(b => b.classes.includes('note-tool'))).toEqual([true, true, true]);
+    // The words come from the locale files, so each span renders one t() call.
     expect(
-      buttons.map(b => b.texts),
+      buttons.map(b => b.spans),
+      'each `.note-tool-text` span renders its words with t()',
+    ).toEqual([
+      ["{t('noteModal.colour')}"], ["{t('noteModal.labelsAndNotebooks')}"], ["{t('noteModal.attachments')}"],
+    ]);
+    expect(
+      buttons.map(b => b.spans.map(spanWords)),
       'words outside `.note-tool-text` are neither cut nor hidden by the phone rules',
-    ).toEqual([['Colour'], ['Labels &amp; Notebooks'], ['Attachments']]);
+    ).toEqual([['Colour'], ['Labels & Notebooks'], ['Attachments']]);
   });
 
   it('Colour and Attachments are the icon-only buttons, and no tool carries a title', () => {

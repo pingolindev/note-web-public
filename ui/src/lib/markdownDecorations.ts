@@ -38,6 +38,8 @@ import { EditorView, Decoration, DecorationSet, WidgetType, ViewUpdate } from '@
 import type { EditorMode } from '../stores/settings';
 import katex from 'katex';
 import { sanitizeHtml } from './sanitizeHtml';
+import { t } from './i18n';
+import { LINK_ATTRIBUTE, autolinkSpans, bareUrlSpans, linkHref } from './noteLinks';
 
 // Obsidian-style callouts: `> [!type] title` opens a block; subsequent
 // `> ...` lines belong to it. Known types get themed colors; unknown
@@ -48,6 +50,15 @@ const italicDeco = Decoration.mark({ class: 'cm-md-italic' });
 const strikeDeco = Decoration.mark({ class: 'cm-md-strike' });
 const codeDeco = Decoration.mark({ class: 'cm-md-code' });
 const linkDeco = Decoration.mark({ class: 'cm-md-link' });
+/**
+ * A link that opens (noteLinks.linkHref): styled as one, its address kept in
+ * an attribute that lib/linkOpen reads when it is tapped, and shown on hover.
+ * A span, not an <a>: a live anchor in the editable text fights the caret, and
+ * a long press on one opens the browser's link menu instead of selecting.
+ */
+function linkMark(href: string): Decoration {
+  return Decoration.mark({ class: 'cm-md-link', attributes: { [LINK_ATTRIBUTE]: href, title: href } });
+}
 // Hidden syntax is a REPLACE decoration, not a CSS-shrunk mark. A
 // width:0/overflow:hidden mark keeps the marker text in the DOM, and that
 // text is real to everything outside CodeMirror: Gboard's word
@@ -133,14 +144,14 @@ class CopyButtonWidget extends WidgetType {
   toDOM() {
     const btn = document.createElement('button');
     btn.className = 'cm-copy-btn';
-    btn.textContent = 'Copy';
-    btn.title = 'Copy code';
+    btn.textContent = t('common.copy');
+    btn.title = t('markdown.copyCode');
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       navigator.clipboard.writeText(this.codeContent);
-      btn.textContent = 'Copied!';
-      setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      btn.textContent = t('markdown.codeCopied');
+      setTimeout(() => { btn.textContent = t('common.copy'); }, 1500);
     });
     return btn;
   }
@@ -157,6 +168,8 @@ class CheckboxWidget extends WidgetType {
     cb.className = 'cm-md-checkbox';
     cb.addEventListener('click', (e) => {
       e.preventDefault();
+      // A note this reader may only read (lib/noteAccess): the box stays as it is.
+      if (this.view.state.readOnly) return;
       // Toggle [ ] <-> [x] in the document. Inline checkboxes in text
       // notes are WYSIWYG: they don't reorder. Dedicated checklist
       // notes use a separate editor for Keep-style behavior.
@@ -520,6 +533,9 @@ function asShownText(r: Range<Decoration>): Range<Decoration> | null {
   if (kind === false) return null;
   const cls = r.value.spec?.class;
   if (cls === 'cm-md-hr' || cls === 'cm-md-codefence') return null;
+  // A link keeps its colour, but on a line being edited it is text: a tap
+  // there puts the caret in it, as on any text (lib/linkOpen).
+  if (r.value.spec?.attributes?.[LINK_ATTRIBUTE] !== undefined) return linkDeco.range(r.from, r.to);
   return r;
 }
 
@@ -717,9 +733,17 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
         sink.add(line.from, markerEnd, Decoration.replace({
           widget: new CalloutLabelWidget(calloutType),
         }));
+        // The title is text like a quote's: its links, emphasis and code are
+        // drawn, as the card draws them, so a link in a callout opens like any
+        // other.
+        applyInlineDecorations(sink, markerEnd, openerMatch[3]);
       } else {
-        // Hide the leading `> ` on continuation lines.
-        sink.add(line.from, line.from + 2, hiddenDeco);
+        // Hide the leading `> ` on continuation lines, and only what the line
+        // holds: a bare `>` (a callout's blank line, between two paragraphs)
+        // is one character, and hiding two took its line break too, which
+        // CodeMirror refuses from a plugin: the editor did not open at all.
+        sink.add(line.from, line.from + Math.min(2, text.length), hiddenDeco);
+        if (text.length > 2) applyInlineDecorations(sink, line.from + 2, text.slice(2));
       }
       continue;
     }
@@ -878,15 +902,39 @@ function applyInlineDecorations(
   //
   // Runs before the emphasis rules so a URL containing `_` or `*` is never
   // re-parsed as markup.
+  //
+  // Only a target that opens (noteLinks.linkHref: http, https, mailto) makes
+  // the label a link, which a tap opens (lib/linkOpen). Any other target
+  // (javascript:, a file, an app's scheme) leaves the label plain text, its
+  // syntax hidden as before: the card draws it the same way.
   for (const m of text.matchAll(/(!?)\[([^\]\n]*)\]\(([^)\s]*)\)/g)) {
     const start = lineStart + m.index!;
     if (isConsumed(start, start + m[0].length)) continue;
     const labelStart = start + m[1].length + 1;          // past "[" or "!["
     const labelEnd = labelStart + m[2].length;
     push(start, labelStart, hiddenDeco);
-    if (!m[1] && m[2].length) push(labelStart, labelEnd, linkDeco);
+    const href = m[1] ? null : linkHref(m[3]);
+    if (href && m[2].length) push(labelStart, labelEnd, linkMark(href));
     push(labelEnd, start + m[0].length, hiddenDeco);
     consume(start, start + m[0].length);
+  }
+
+  // Autolinks, `<https://example.com>` and `<name@example.com>`: the address
+  // is the link, its brackets hidden. One that does not open stays as typed.
+  // Then bare addresses, "see https://example.com/a.": a link without the
+  // punctuation after it. Both before the emphasis rules, for the same reason
+  // as links, and on the masked line, so nothing in code or a link is found.
+  for (const a of autolinkSpans(maskedText())) {
+    const start = lineStart + a.from;
+    const end = lineStart + a.to;
+    push(start, start + 1, hiddenDeco);
+    push(start + 1, end - 1, linkMark(a.href));
+    push(end - 1, end, hiddenDeco);
+    consume(start, end);
+  }
+  for (const u of bareUrlSpans(maskedText())) {
+    push(lineStart + u.from, lineStart + u.to, linkMark(u.href));
+    consume(lineStart + u.from, lineStart + u.to);
   }
 
   // Star / tilde / stray-BACKTICK family: the shared delimiter-run

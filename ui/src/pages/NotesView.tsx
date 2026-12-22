@@ -44,7 +44,11 @@ import { FilterBar } from '../components/FilterBar';
 import { fireLocal } from '../lib/reminderSchedule';
 import NoteCard from '../components/NoteCard';
 import NoteComposer from '../components/NoteComposer';
-import { newNoteItem, type NewNoteInit } from '../lib/newNote';
+import { newNoteItem, type NewNoteInit, type NewNoteMode } from '../lib/newNote';
+import { boardsOffered } from '../lib/board/offered';
+import { holdKeyboard } from '../lib/keepKeyboard';
+import { closeInto, keyboardResizesPage, mayAnimate, openFrom, usable } from '../lib/noteWindowTransition';
+import { motionAllowed } from '../lib/motion';
 import { handSharedTo } from '../lib/shellShared';
 import { mayWriteNotesHere } from '../lib/notebookRights';
 // NoteModal pulls in CodeMirror + Yjs + y-protocols (~600 kB). Keep
@@ -54,6 +58,8 @@ const NoteModal = lazy(() => import('../components/NoteModal'));
 import SettingsPanel from '../components/SettingsPanel';
 import Sidebar from '../components/Sidebar';
 import SharePanel from '../components/SharePanel';
+import NoteToolDialog from '../components/NoteToolDialog';
+import { ShareReport } from '../components/ShareReport';
 import { repairNotebooksAfterReset } from '../lib/notebookRepairRun';
 import { runVaultRekey } from '../lib/vaultRekey';
 import { runShareSealsAlone } from '../lib/shareSealsAlone';
@@ -64,12 +70,15 @@ import KeysUnavailableNotice from '../components/KeysUnavailableNotice';
 import LockedNotesNotice from '../components/LockedNotesNotice';
 import SearchBar from '../components/SearchBar';
 import { sharesInboxStore } from '../stores/sharesInbox';
+import { takedownsStore } from '../stores/takedowns';
 import { captureCardRects, playSlide } from '../lib/flip';
 import { startEdgeAutoScroll, scrollParentOf, visibleBounds, type EdgeAutoScroll } from '../lib/dragAutoScroll';
 import { backHandlers } from '../lib/backHandlers';
+import { signOutInShell } from '../lib/shellSignOut';
 import {
   configurePreviousIdentitiesRecheck, onShellIdentitiesEvent, requestPreviousIdentitiesRecheck,
 } from '../lib/previousIdentities';
+import { t } from '../lib/i18n';
 
 const NotesView: Component = () => {
   const [view, setView] = createSignal<'active' | 'archived' | 'trash' | 'reminders' | 'inbox'>('active');
@@ -80,6 +89,12 @@ const NotesView: Component = () => {
   createEffect(() => {
     view();
     selectionStore.clear();
+  });
+  // The Trash, shown, is read whole from the server once a page load
+  // (notesStore.showTrash): this page's memory holds only what it saw go there.
+  // Tracks the view and that read only, not what the sync it starts reads.
+  createEffect(() => {
+    if (view() === 'trash' && !notesStore.trashComplete()) untrack(() => notesStore.showTrash());
   });
   const [showSettings, setShowSettings] = createSignal(false);
   // Navigation: open on a wide screen, remembered afterwards.
@@ -136,10 +151,11 @@ const NotesView: Component = () => {
   // "new list" icons can open it; the collapsed "Take a note..." row is
   // desktop-only chrome now.
   const [composerApi, setComposerApi] = createSignal<{
-    expandText: () => void;
-    expandList: () => void;
+    expandText: (source?: Element) => void;
+    expandList: (source?: Element) => void;
+    expandBoard: (source?: Element) => void;
     expanded: () => boolean;
-    openWith: (init: { mode?: 'text' | 'checklist'; title?: string; body?: string; shared?: string }) => Promise<void>;
+    openWith: (init: { mode?: NewNoteMode; title?: string; body?: string; shared?: string }) => Promise<void>;
   } | null>(null);
   // "All Notes" is a dropdown: pick any notebook (or all) right from the
   // indicator line instead of opening the sidebar. Same side-effects as the
@@ -203,8 +219,8 @@ const NotesView: Component = () => {
     if (!showSidebar()) return;
     const away = (e: MouseEvent) => {
       if (!sidebarIsDrawer()) return;
-      const t = e.target as Element;
-      if (t.closest?.('.sidebar') || t.closest?.('.keep-header-left')) return;
+      const target = e.target as Element;
+      if (target.closest?.('.sidebar') || target.closest?.('.keep-header-left')) return;
       setSidebarOpen(false);
     };
     document.addEventListener('click', away, true);
@@ -301,6 +317,7 @@ const NotesView: Component = () => {
     // the reason and the message must not say they are.
     labelsNeverTogether: filtersHere().labels.length > 1
       && !scopedNotes().some(n => carriesAll(n, filtersHere().labels)),
+    trashIncomplete: !notesStore.trashComplete(),
     placeHasNotes: scopedNotes().length > 0,
   });
   const [sharingNotebookId, setSharingNotebookId] = createSignal<string | null>(null);
@@ -462,6 +479,10 @@ const NotesView: Component = () => {
     remindersStore.markFiredLocal(r.id);
   };
 
+  /** True once the note window's code is loaded, so it mounts inside the tap that opens it. */
+  let editorLoaded = false;
+  const loadEditor = () => NoteModal.preload?.()?.then(() => { editorLoaded = true; }).catch(() => {});
+
   /**
    * Fetch and parse the editor bundle while the user is still looking at the
    * grid, so the first tap does not pay for it.
@@ -480,7 +501,7 @@ const NotesView: Component = () => {
    * idle; Safari still lacks the API entirely, hence the setTimeout arm.
    */
   const preloadEditorWhenIdle = () => {
-    const go = () => { void NoteModal.preload?.(); };
+    const go = () => { void loadEditor(); };
     const ric = (window as unknown as {
       requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
     }).requestIdleCallback;
@@ -499,7 +520,7 @@ const NotesView: Component = () => {
     //
     // Fire-and-forget: it is a prefetch, and a failure here is retried by the
     // ordinary lazy load when the modal actually mounts.
-    if (params.id) void NoteModal.preload?.();
+    if (params.id) void loadEditor();
     else void preloadEditorWhenIdle();
 
     // Load cached notes first so the grid paints immediately.
@@ -523,6 +544,10 @@ const NotesView: Component = () => {
       await notesStore.sync();
     }
     notebooksStore.updateCounts(notesStore.notes());
+    // Which of this account's items a copyright takedown holds, so a move into
+    // a shared notebook says why it stays out (lib/takedownMove). The Share
+    // panel reads it again when it opens.
+    void takedownsStore.load();
     // Everything the server had is now local, so a deep link that
     // still finds nothing is pointing at a note this user cannot see.
     setNotesLoaded(true);
@@ -684,7 +709,7 @@ const NotesView: Component = () => {
         case 'archived': notes = notesStore.archivedNotes(); break;
         case 'trash': notes = notesStore.trashNotes(); break;
         case 'reminders': {
-          const byNote = remindersStore.byNoteId();
+          const byNote = remindersStore.nextByNoteId();
           notes = notesStore.notes()
             .filter(n => !n.deleted && byNote.has(n.id))
             .sort((a, b) => {
@@ -738,7 +763,7 @@ const NotesView: Component = () => {
    *  recipients see a per-sender section rather than one flat list. The notes
    *  listed are the ones the filter row and the search leave (lib/inboxGroups). */
   const inboxGroups = () => {
-    if (view() !== 'inbox') return [] as { sharer: string; notes: NoteItem[] }[];
+    if (view() !== 'inbox') return [] as { sharer: string; known: boolean; notes: NoteItem[] }[];
     return groupBySharer(sharesInboxStore.sharedNotes(), new Set(displayedNotes().map(n => n.id)));
   };
 
@@ -748,22 +773,79 @@ const NotesView: Component = () => {
    * the composer filed it.
    */
   const [newNoteId, setNewNoteId] = createSignal<string | null>(null);
-  const openNewNote = (init: NewNoteInit) => {
+  /** What the open new note grew out of: it shrinks back into it when nothing was written. */
+  let newNoteSource: Element | null = null;
+  /** True while the window shrinks back into its card (lib/noteWindowTransition closeInto). */
+  let shrinking = false;
+  /** Where the "Take a note…" row stood when it opened the window: the window stands there too (NoteModal atTop). */
+  const [windowTop, setWindowTop] = createSignal<number | null>(null);
+  /** The note window, while it is in the page (lib/noteWindowTransition). */
+  const noteWindow = () => document.querySelector<HTMLElement>('.note-modal');
+  /** A note's card in the grid, if it has one. */
+  const noteCard = (id: string) => document.querySelector(`.note-card[data-note-id="${CSS.escape(id)}"]`);
+
+  /**
+   * `source`: what was tapped (the "Take a note…" row, a phone's button), which
+   * the window grows out of (lib/noteWindowTransition). None for a `/new` link,
+   * something shared into the app or a duplicate: those open plainly.
+   */
+  const openNewNote = (init: NewNoteInit, source?: Element | null) => {
+    // A new empty board only where boards are offered (a `#type=board` link
+    // elsewhere opens a note); a duplicate is a board already.
+    if (init.mode === 'board' && !init.boardState && !boardsOffered()) init = { ...init, mode: 'text' };
+    const animate = !!usable(source) && mayAnimate();
+    // The window focuses its title as it mounts, inside this tap, once its
+    // code is here; before that, a stand-in keeps the keyboard (keepKeyboard).
+    // Growing, it still mounts inside the tap, but a Chromium phone focuses
+    // the title once the window has grown: its keyboard resizes the page, which
+    // would pull the window about as it grows. So no stand-in there.
+    const hold = animate && keyboardResizesPage() ? false : !editorLoaded;
+    if (hold) holdKeyboard();
     const id = crypto.randomUUID();
     // Files shared into the app go to this window, which adds them.
     if (init.shared) handSharedTo(id, init.shared);
-    setNewNoteId(id);
-    setEditingNote(newNoteItem(id, init, selectedNotebook() || null));
+    newNoteSource = animate ? source ?? null : null;
+    // From the row on a wide screen: the window stands where the row is.
+    const row = source instanceof HTMLElement && source.classList.contains('composer') ? source.getBoundingClientRect() : null;
+    const top = row && innerWidth > 600 ? Math.max(16, Math.round(row.top)) : null;
+    openFrom(animate ? source : null, () => {
+      setWindowTop(top);
+      setNewNoteId(id);
+      setEditingNote(newNoteItem(id, init, selectedNotebook() || null));
+    }, noteWindow);
   };
 
   const handleCardClick = (note: NoteItem) => {
     if (view() === 'trash') return; // Don't open editor for trash
-    setEditingNote(note);
+    // Out of its card (lib/noteWindowTransition).
+    openFrom(noteCard(note.id), () => setEditingNote(note), noteWindow);
   };
 
   const handleCloseModal = () => {
-    setEditingNote(null);
-    setNewNoteId(null);
+    // Shrinking already: a second Done, Escape or Back while it goes does nothing more.
+    if (shrinking) return;
+    const closing = editingNote();
+    const hide = () => {
+      // Another note opened meanwhile stays open.
+      if (editingNote() !== closing) return;
+      setEditingNote(null);
+      setNewNoteId(null);
+      setWindowTop(null);
+    };
+    // Back into its card: a new note's, once it was made, or else what it grew
+    // out of. Opened by a link, it closes plainly (below, the shell may take over).
+    // The sync below waits until the window has gone: its answers arriving
+    // while the window shrinks would make a slow phone's animation stutter.
+    let shrunk: Promise<void> = Promise.resolve();
+    if (params.id || !closing) hide();
+    else {
+      const from = closing.id === newNoteId() ? newNoteSource : null;
+      shrunk = closeInto(noteWindow(), hide, () => noteCard(closing.id) ?? from);
+      shrinking = true;
+      const over = () => { shrinking = false; };
+      shrunk.then(over, over);
+    }
+    newNoteSource = null;
     if (params.id) {
       // Route away from the note first, in the shell and the browser alike.
       // The deep-link effect above reopens the note whenever params.id names it
@@ -790,7 +872,7 @@ const NotesView: Component = () => {
         window.location.href = `${shell}://close`;
       }
     }
-    notesStore.sync().then(() => notebooksStore.updateCounts(notesStore.notes()));
+    void shrunk.then(() => notesStore.sync()).then(() => notebooksStore.updateCounts(notesStore.notes()));
   };
 
   // Keep notebook counts reactive: update whenever notes signal changes
@@ -813,10 +895,12 @@ const NotesView: Component = () => {
    * they are the same action reached two ways and must not disagree.
    */
   const handleDelete = async (note: NoteItem) => {
+    const title = note.title?.trim();
+    const consequence = title ? t('notes.moveToTrashDetailNamed', { title }) : t('notes.moveToTrashDetail');
     if (!(await confirmAction({
-      message: 'Move this note to Trash?',
-      detail: `${note.title?.trim() || 'This note'} stays in Trash until you empty it, and can be restored from there.`,
-      confirmLabel: 'Move to Trash',
+      message: t('notes.moveToTrashQuestion'),
+      detail: consequence,
+      confirmLabel: t('common.moveToTrash'),
       destructive: true,
     }))) return;
     await notesStore.deleteNote(note.id);
@@ -833,19 +917,37 @@ const NotesView: Component = () => {
   };
 
   const handlePermanentDelete = async (note: NoteItem) => {
+    const title = note.title?.trim();
+    const consequence = title ? t('notes.deleteForeverDetailNamed', { title }) : t('notes.deleteForeverDetail');
     if (await confirmAction({
-      message: 'Delete this note forever?',
-      detail: `${note.title?.trim() || 'This note'} cannot be recovered afterwards, on this or any other device.`,
-      confirmLabel: 'Delete forever',
+      message: t('notes.deleteForeverQuestion'),
+      detail: consequence,
+      confirmLabel: t('common.deleteForever'),
       destructive: true,
     })) {
-      notesStore.permanentlyDelete(note.id);
+      await notesStore.permanentlyDelete(note.id);
     }
   };
 
   const handleCopy = (note: NoteItem) => {
     const text = [note.title, note.body].filter(Boolean).join('\n\n');
     navigator.clipboard.writeText(text);
+  };
+
+  /**
+   * "Duplicate" on a board: a new board from it, as from a template, opened to
+   * be named (lib/board/duplicate). Its own ids, nobody else's: the copy is
+   * shared with no one, wherever the board it came from is.
+   */
+  const handleDuplicate = async (note: NoteItem) => {
+    const { duplicateOf } = await import('../lib/board/duplicate');
+    openNewNote({
+      mode: 'board',
+      title: note.title,
+      boardState: duplicateOf(note),
+      labels: [...note.labels],
+      color: note.color,
+    });
   };
 
   // Inbox (shared-with-me) recipient consent. Dismiss drops a single share
@@ -858,13 +960,21 @@ const NotesView: Component = () => {
     await sharesInboxStore.dismiss(share.shareId);
   };
 
+  /** The share being reported from a card in Shared with me (components/ShareReport), or null. */
+  const [reportingShare, setReportingShare] = createSignal<string | null>(null);
+  const handleReport = (note: NoteItem) => {
+    const share = sharesInboxStore.getByItemId(note.id);
+    if (share) setReportingShare(share.shareId);
+  };
+
   const handleBlock = async (note: NoteItem) => {
     const email = sharesInboxStore.getByItemId(note.id)?.sharerEmail;
     if (!email) return;
+    const question = t('notes.blockQuestion', { email });
     if (!(await confirmAction({
-      message: `Block ${email}?`,
-      detail: "Their shared notes will be removed from your inbox and you won't receive future shares from them. You can unblock them later in Settings.",
-      confirmLabel: 'Block sender',
+      message: question,
+      detail: t('notes.blockDetail'),
+      confirmLabel: t('notes.blockSender'),
       destructive: true,
     }))) return;
     await sharesInboxStore.blockSender(email, undefined, notesStore.unansweredNotebooksFrom(email));
@@ -1082,10 +1192,10 @@ const NotesView: Component = () => {
       const card = document.querySelector<HTMLElement>(
         `.notes-grid .note-card[data-note-id="${CSS.escape(noteId)}"]`,
       );
-      // No card to land on (filtered out of the view, or removed), or a
-      // browser without the animation API: just remove the clone rather
-      // than leaving it stuck on screen.
-      if (!card || typeof clone.animate !== 'function') { clone.remove(); return; }
+      // No card to land on (filtered out of the view, or removed), a browser
+      // without the animation API, or motion off (lib/motion): just remove the
+      // clone rather than leaving it stuck on screen; the card is in its slot.
+      if (!card || typeof clone.animate !== 'function' || !motionAllowed()) { clone.remove(); return; }
       const to = card.getBoundingClientRect();
       const dx = to.left - from.left;
       const dy = to.top - from.top;
@@ -1386,6 +1496,7 @@ const NotesView: Component = () => {
           onDelete={() => {}}
           onDismiss={(e) => { e.stopPropagation(); handleDismiss(note); }}
           onBlock={(e) => { e.stopPropagation(); handleBlock(note); }}
+          onReport={(e) => { e.stopPropagation(); handleReport(note); }}
         />
       );
     }
@@ -1398,6 +1509,7 @@ const NotesView: Component = () => {
         onClick={() => handleCardClick(note)}
         onPin={(e) => { e.stopPropagation(); handlePin(note); }}
         onCopy={(e) => { e.stopPropagation(); handleCopy(note); }}
+        onDuplicate={(e) => { e.stopPropagation(); void handleDuplicate(note); }}
         onShare={(e) => { e.stopPropagation(); handleShare(note); }}
         onArchive={(e) => { e.stopPropagation(); handleArchive(note); }}
         onDelete={(e) => { e.stopPropagation(); handleDelete(note); }}
@@ -1438,14 +1550,14 @@ const NotesView: Component = () => {
     <Show when={!openingDeepLink()} fallback={
       <div class="keep-page deep-link-loading">
         <div class="loading-spinner" />
-        <p>Opening…</p>
+        <p>{t('notes.opening')}</p>
       </div>
     }>
     <Show when={!noteIsTheWholeScreen()} fallback={
       // keep-page for the background only: no header, no grid, no composer.
       <div class="keep-page">
         <Show when={editingNote()} keyed>
-          {(note) => <NoteModal note={note} onClose={handleCloseModal} isNew={note.id === newNoteId()} />}
+          {(note) => <NoteModal note={note} onClose={handleCloseModal} isNew={note.id === newNoteId()} onDuplicate={openNewNote} atTop={note.id === newNoteId() ? windowTop() : null} />}
         </Show>
       </div>
     }>
@@ -1455,8 +1567,8 @@ const NotesView: Component = () => {
           <button
             class="btn-icon"
             onClick={() => setSidebarOpen(!showSidebar())}
-            title={showSidebar() ? 'Hide notebooks' : 'Notebooks'}
-            aria-label={showSidebar() ? 'Hide notebooks' : 'Show notebooks'}
+            title={showSidebar() ? t('sidebar.hideNotebooks') : t('sidebar.notebooks')}
+            aria-label={showSidebar() ? t('sidebar.hideNotebooks') : t('sidebar.showNotebooks')}
             aria-expanded={showSidebar()}
             aria-controls={sidebarId}
           >
@@ -1479,17 +1591,17 @@ const NotesView: Component = () => {
               the arrangement: "managed by a guardian" reads as an
               administrative fact about who pays. */}
           <Show when={authStore.user()?.guardian_managed}>
-            <p class="guardian-managed-line" role="note">Notes readable by guardian</p>
+            <p class="guardian-managed-line" role="note">{t('notes.guardianReadable')}</p>
           </Show>
         </div>
         <div class="keep-header-right">
           <Show when={notesStore.syncing()}>
-            <span class="sync-indicator">Syncing...</span>
+            <span class="sync-indicator">{t('notes.syncing')}</span>
           </Show>
-          <button class="btn-icon" onClick={() => notesStore.sync()} title="Refresh">
+          <button class="btn-icon" onClick={() => notesStore.sync()} title={t('notes.refresh')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
           </button>
-          <button class="btn-icon" onClick={() => setShowSettings(true)} title="Settings">
+          <button class="btn-icon" onClick={() => setShowSettings(true)} title={t('notes.settings')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </button>
           <button
@@ -1499,11 +1611,7 @@ const NotesView: Component = () => {
               // dialog + flush + push teardown + revoke + wipe); the page's
               // own logout would strand the shell on the in-WebView portal
               // with the native session still alive.
-              const scheme = (window as { __pingolinShellSignOut?: string }).__pingolinShellSignOut;
-              if (scheme) {
-                window.location.href = `${scheme}://go`;
-                return;
-              }
+              if (signOutInShell()) return;
               // Both native shells ask first (that is the "confirm dialog" in
               // the flow named above), so the web path asks too: this icon is
               // 4px from Settings in a row of four identical 18px glyphs. The
@@ -1512,9 +1620,9 @@ const NotesView: Component = () => {
               // STORE_PENDING (the offline queue), so an edit made without a
               // connection is gone.
               if (!(await confirmAction({
-                message: 'Sign out?',
-                detail: "Your notes stay in your account. This device removes its copies and anything still waiting to sync, and you'll need your password to unlock them here again.",
-                confirmLabel: 'Sign out',
+                message: t('notes.signOutQuestion'),
+                detail: t('notes.signOutDetail'),
+                confirmLabel: t('common.signOut'),
               }))) return;
               // What is waiting to sync is sent first (ten seconds at most), and
               // anything still left is asked about once more (lib/signOut).
@@ -1525,7 +1633,7 @@ const NotesView: Component = () => {
                 logout: () => authStore.logout(),
               });
             }}
-            title="Sign out"
+            title={t('common.signOut')}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
           </button>
@@ -1583,7 +1691,7 @@ const NotesView: Component = () => {
             }}
             role="status"
           >
-            Offline: showing your saved notes. Changes sync when you're back online.
+            {t('notes.offline')}
           </div>
         </Show>
 
@@ -1608,16 +1716,35 @@ const NotesView: Component = () => {
             role="status"
           >
             <span style={{ flex: '1' }}>
-              That note isn't available. It may have been deleted, or no longer shared with you.
+              {t('notes.unavailable')}
             </span>
             <button
               class="btn"
               style={{ 'flex-shrink': '0' }}
               onClick={() => { setDeepLinkMissing(false); navigate('/', { replace: true }); }}
             >
-              Dismiss
+              {t('common.dismiss')}
             </button>
           </div>
+        </Show>
+
+        {/* A restore that brought a note back without its people: on the free
+            plan it would have made one shared note too many (stores/notes
+            restoreNote). Said once, where the note came back. */}
+        <Show when={notesStore.restoredUnshared()}>
+          {(max) => (
+            <div
+              class="notice-warning"
+              role="status"
+              data-testid="restored-unshared"
+              style={{ display: 'flex', 'align-items': 'center', gap: '10px' }}
+            >
+              <span style={{ flex: '1' }}>{t('notes.restoredNotShared', { max: max() })}</span>
+              <button class="btn" style={{ 'flex-shrink': '0' }} onClick={() => notesStore.dismissRestoredUnshared()}>
+                {t('common.dismiss')}
+              </button>
+            </div>
+          )}
         </Show>
 
         <Show when={view() === 'active' && !selectionStore.isSelectionMode() && mayWriteHere()}>
@@ -1648,7 +1775,7 @@ const NotesView: Component = () => {
               onClick={() => setShowNotebookMenu(v => !v)}
               aria-haspopup="listbox"
               aria-expanded={showNotebookMenu()}
-              title="Choose notebook"
+              title={t('notebooks.choose')}
             >
               <Show when={selectedNotebook()} fallback={
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
@@ -1658,10 +1785,10 @@ const NotesView: Component = () => {
               {/* The heading names the view you are actually in, so the cue to
                   where you are is never left behind in the sidebar. */}
               <span>{
-                view() === 'reminders' ? 'Reminders'
-                  : view() === 'inbox' ? 'Shared with me'
-                  : selectedNotebook() ? (notebookNameById(selectedNotebook()!) || 'Notebook')
-                  : 'All Notes'
+                view() === 'reminders' ? t('common.reminders')
+                  : view() === 'inbox' ? t('common.sharedWithMe')
+                  : selectedNotebook() ? (notebookNameById(selectedNotebook()!) || t('notebooks.unnamed'))
+                  : t('notebooks.allNotes')
               }</span>
               <svg class="notebook-indicator-caret" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="6 9 12 15 18 9"/>
@@ -1676,7 +1803,7 @@ const NotesView: Component = () => {
                   aria-selected={!selectedNotebook()}
                   onClick={() => pickNotebook(null)}
                 >
-                  All Notes
+                  {t('notebooks.allNotes')}
                 </button>
                 <For each={notebooksStore.notebooks()}>
                   {(nb) => (
@@ -1692,13 +1819,13 @@ const NotesView: Component = () => {
                   )}
                 </For>
                 <Show when={notebooksStore.notebooks().length === 0}>
-                  <span class="notebook-menu-hint">No notebooks yet</span>
+                  <span class="notebook-menu-hint">{t('notebooks.noneYet')}</span>
                 </Show>
               </div>
             </Show>
           </div>
           <Show when={selectedNotebook()}>
-            <button class="notebook-clear" onClick={() => setSelectedNotebook(null)} title="Show all notes">&times;</button>
+            <button class="notebook-clear" onClick={() => setSelectedNotebook(null)} title={t('notebooks.showAll')}>×</button>
           </Show>
           {/* Phone-only (CSS): compose entry points live on this line, where
               the collapsed "Take a note..." row is hidden. Only where a note
@@ -1707,9 +1834,9 @@ const NotesView: Component = () => {
             <div class="notebook-actions">
               <button
                 class="notebook-action-btn"
-                title="Take a note"
-                aria-label="Take a note"
-                onClick={() => composerApi()?.expandText()}
+                title={t('composer.takeNote')}
+                aria-label={t('composer.takeNote')}
+                onClick={(e) => composerApi()?.expandText(e.currentTarget)}
               >
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
@@ -1718,9 +1845,9 @@ const NotesView: Component = () => {
               </button>
               <button
                 class="notebook-action-btn"
-                title="New list"
-                aria-label="New list"
-                onClick={() => composerApi()?.expandList()}
+                title={t('composer.newList')}
+                aria-label={t('composer.newList')}
+                onClick={(e) => composerApi()?.expandList(e.currentTarget)}
               >
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="5" width="6" height="6" rx="1"/>
@@ -1730,6 +1857,18 @@ const NotesView: Component = () => {
                   <line x1="13" y1="16" x2="21" y2="16"/>
                 </svg>
               </button>
+              <Show when={boardsOffered()}>
+                <button
+                  class="notebook-action-btn"
+                  title={t('composer.newBoard')}
+                  aria-label={t('composer.newBoard')}
+                  onClick={(e) => composerApi()?.expandBoard(e.currentTarget)}
+                >
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="8" y1="7" x2="8" y2="15"/><line x1="12" y1="7" x2="12" y2="11"/><line x1="16" y1="7" x2="16" y2="13"/>
+                  </svg>
+                </button>
+              </Show>
             </div>
           </Show>
         </div>
@@ -1738,24 +1877,24 @@ const NotesView: Component = () => {
         </Show>
 
         <nav class="view-tabs">
-          <button class={view() === 'active' ? 'tab active' : 'tab'} onClick={() => { setView('active'); setSearchResults(null); }}>Notes</button>
-          <button class={view() === 'archived' ? 'tab active' : 'tab'} onClick={() => { setView('archived'); setSearchResults(null); }}>Archive</button>
-          <button class={view() === 'trash' ? 'tab active' : 'tab'} onClick={() => { setView('trash'); setSearchResults(null); }}>Trash</button>
+          <button class={view() === 'active' ? 'tab active' : 'tab'} onClick={() => { setView('active'); setSearchResults(null); }}>{t('notes.tabNotes')}</button>
+          <button class={view() === 'archived' ? 'tab active' : 'tab'} onClick={() => { setView('archived'); setSearchResults(null); }}>{t('notes.tabArchive')}</button>
+          <button class={view() === 'trash' ? 'tab active' : 'tab'} onClick={() => { setView('trash'); setSearchResults(null); }}>{t('notes.tabTrash')}</button>
           {/* Reminders and Shared with me are sidebar destinations, but while
               you are in one the strip must still show which; otherwise it
               highlights nothing and looks like a rendering fault. */}
           <Show when={view() === 'reminders'}>
-            <button class="tab active">Reminders</button>
+            <button class="tab active">{t('common.reminders')}</button>
           </Show>
           <Show when={view() === 'inbox'}>
-            <button class="tab active">Shared with me</button>
+            <button class="tab active">{t('common.sharedWithMe')}</button>
           </Show>
           <button
             class="filter-collapse-caret"
             classList={{ collapsed: filtersCollapsed(), 'has-active': filtersHiddenButOn() }}
             onClick={toggleFilters}
-            title={filtersCollapsed() ? (filtersHiddenButOn() ? 'Show filters (some are on)' : 'Show filters') : 'Hide filters'}
-            aria-label={filtersCollapsed() ? (filtersHiddenButOn() ? 'Show filters (some are on)' : 'Show filters') : 'Hide filters'}
+            title={filtersCollapsed() ? (filtersHiddenButOn() ? t('filters.showSomeOn') : t('filters.show')) : t('filters.hide')}
+            aria-label={filtersCollapsed() ? (filtersHiddenButOn() ? t('filters.showSomeOn') : t('filters.show')) : t('filters.hide')}
             aria-expanded={!filtersCollapsed()}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1778,6 +1917,7 @@ const NotesView: Component = () => {
             onChange={changeFilters}
             labels={labelChips()}
             showOnlyMine={onlyMineHere()}
+            showBoards={boardsOffered() || notesStore.notes().some(n => n.noteType === 'board')}
           />
         </Show>
 
@@ -1786,7 +1926,7 @@ const NotesView: Component = () => {
         <Show when={view() === 'inbox'} fallback={
           <>
             <Show when={pinnedNotes().length > 0}>
-              <div class="section-label">Pinned</div>
+              <div class="section-label">{t('notes.pinned')}</div>
               <div class={notesStore.draggedId() ? 'notes-grid is-dragging' : 'notes-grid'}>
                 <For each={pinnedNotes()}>
                   {(note) => renderCard(note)}
@@ -1796,7 +1936,7 @@ const NotesView: Component = () => {
             {/* "Others" read as a leftover bucket; this row only ever appears
                 opposite "Pinned", so name what it holds. */}
             <Show when={pinnedNotes().length > 0 && unpinnedNotes().length > 0}>
-              <div class="section-label">Other notes</div>
+              <div class="section-label">{t('notes.otherNotes')}</div>
             </Show>
             <div class={notesStore.draggedId() ? 'notes-grid is-dragging' : 'notes-grid'}>
               <For each={unpinnedNotes()}>
@@ -1808,7 +1948,7 @@ const NotesView: Component = () => {
           <For each={inboxGroups()}>
             {(group) => (
               <>
-                <div class="section-label inbox-group-label">Shared by {group.sharer}</div>
+                <div class="section-label inbox-group-label">{group.known ? t('notes.sharedBy', { sharer: group.sharer }) : t('notes.sharedByUnknown')}</div>
                 <div class="notes-grid">
                   <For each={group.notes}>
                     {(note) => renderCard(note)}
@@ -1932,11 +2072,23 @@ nothing local yet: a new account, or a new device. */}
         && !composerApi()?.expanded()
       }>
         <div class="notes-fab-stack">
+          <Show when={boardsOffered()}>
+            <button
+              class="notes-fab notes-fab-mini"
+              title={t('composer.newBoard')}
+              aria-label={t('composer.newBoard')}
+              onClick={(e) => composerApi()?.expandBoard(e.currentTarget)}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="8" y1="7" x2="8" y2="15"/><line x1="12" y1="7" x2="12" y2="11"/><line x1="16" y1="7" x2="16" y2="13"/>
+              </svg>
+            </button>
+          </Show>
           <button
             class="notes-fab notes-fab-mini"
-            title="New list"
-            aria-label="New list"
-            onClick={() => composerApi()?.expandList()}
+            title={t('composer.newList')}
+            aria-label={t('composer.newList')}
+            onClick={(e) => composerApi()?.expandList(e.currentTarget)}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="5" width="6" height="6" rx="1"/>
@@ -1948,9 +2100,9 @@ nothing local yet: a new account, or a new device. */}
           </button>
           <button
             class="notes-fab notes-fab-main"
-            title="New note"
-            aria-label="New note"
-            onClick={() => composerApi()?.expandText()}
+            title={t('composer.newNote')}
+            aria-label={t('composer.newNote')}
+            onClick={(e) => composerApi()?.expandText(e.currentTarget)}
           >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
@@ -1966,7 +2118,7 @@ nothing local yet: a new account, or a new device. */}
           against null before <Show> disposes the subtree, throwing
           an uncaught TypeError on every close. */}
       <Show when={editingNote()} keyed>
-        {(note) => <NoteModal note={note} onClose={handleCloseModal} isNew={note.id === newNoteId()} />}
+        {(note) => <NoteModal note={note} onClose={handleCloseModal} isNew={note.id === newNoteId()} onDuplicate={openNewNote} atTop={note.id === newNoteId() ? windowTop() : null} />}
       </Show>
 
       <Show when={showSettings()}>
@@ -1977,13 +2129,13 @@ nothing local yet: a new account, or a new device. */}
         <div class="note-modal-overlay" onClick={(e) => { if ((e.target as HTMLElement).classList.contains('note-modal-overlay')) notesStore.dismissNoteLimit(); }}>
           <div class="note-modal" style="max-width: 420px">
             <div style="padding: 20px">
-              <h2 style="font-size: 18px; margin-bottom: 4px">Note limit reached</h2>
+              <h2 style="font-size: 18px; margin-bottom: 4px">{t('notes.limitTitle')}</h2>
               {/* Free notes are uncapped, so this path is dormant; kept as a
                   safety net for a 402 on create. Copy stays count-free so it
                   can't state a limit that does not apply. */}
-              <UpgradePrompt message="You've reached the note limit for your plan. Premium removes the cap." />
+              <UpgradePrompt message={t('notes.limitMessage')} />
               <div style="text-align: center; margin-top: 8px">
-                <button class="btn btn-sm btn-secondary" onClick={() => notesStore.dismissNoteLimit()}>Not now</button>
+                <button class="btn btn-sm btn-secondary" onClick={() => notesStore.dismissNoteLimit()}>{t('common.notNow')}</button>
               </div>
             </div>
           </div>
@@ -1994,18 +2146,26 @@ nothing local yet: a new account, or a new device. */}
         <div class="note-modal-overlay" onClick={(e) => { if ((e.target as HTMLElement).classList.contains('note-modal-overlay')) setSharingNotebookId(null); }}>
           <div class="note-modal" style="max-width: 480px">
             <div style="padding: 16px">
-              <h2 style="font-size: 18px; margin-bottom: 4px">Share notebook: {notebooksStore.getById(sharingNotebookId()!)?.name}</h2>
+              <h2 style="font-size: 18px; margin-bottom: 4px">{t('notebooks.shareHeading', { name: notebooksStore.getById(sharingNotebookId()!)?.name ?? '' })}</h2>
               <SharePanel noteId={sharingNotebookId()!} onClose={() => setSharingNotebookId(null)} />
             </div>
           </div>
         </div>
       </Show>
 
+      <Show when={reportingShare()}>
+        {(shareId) => (
+          <NoteToolDialog title={t('report.open')} onClose={() => setReportingShare(null)}>
+            <ShareReport shareId={shareId()} startOpen onCancel={() => setReportingShare(null)} />
+          </NoteToolDialog>
+        )}
+      </Show>
+
       <Show when={sharingNote()}>
         <div class="note-modal-overlay" onMouseDown={(e) => { if ((e.target as HTMLElement).classList.contains('note-modal-overlay')) setSharingNote(null); }}>
           <div class="note-modal" style="max-width: 480px">
             <div style="padding: 16px">
-              <h2 style="font-size: 18px; margin-bottom: 4px">Share note</h2>
+              <h2 style="font-size: 18px; margin-bottom: 4px">{t('notes.shareNoteHeading')}</h2>
               <SharePanel noteId={sharingNote()!.id} onClose={() => setSharingNote(null)} />
             </div>
           </div>

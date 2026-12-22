@@ -29,7 +29,7 @@ import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, type NoteBackup } from '../backup
  *     owns or holds a `contribute` share on. A restore into a new account, or
  *     of a notebook deleted since the backup, that created no items first
  *     would get a 403 for every note filed in a notebook while the page said
- *     "Restored N note(s)".
+ *     "Restored N notes".
  *   - A squatter's item under a notebook's id, shared with `contribute`, would
  *     have the restored notes filed into their notebook, with the id sitting
  *     in the sidebar as the user's own.
@@ -240,13 +240,38 @@ describe('the metadata and the notes, by the plan', () => {
 describe('what the restored view says', () => {
   it('the real count, and a line each for notes not restored and notes restored outside their notebook, never the file count', () => {
     expect(m.restoreSummary({ restored: 2, failed: 1, unfiled: 1, notebooksAdded: 2, remindersRestored: 0 })).toEqual({
-      summary: 'Restored 2 note(s), 2 notebook(s).',
-      lines: ["1 note(s) couldn't be restored.", '1 note(s) were restored outside their notebook.'],
+      summary: 'Restored 2 notes, 2 notebooks.',
+      lines: ["1 note couldn't be restored.", '1 note was restored outside its notebook.'],
     });
     expect(m.restoreSummary({ restored: 3, failed: 0, unfiled: 0, notebooksAdded: 0, remindersRestored: 1 })).toEqual({
-      summary: 'Restored 3 note(s), 1 reminder(s).',
+      summary: 'Restored 3 notes, 1 reminder.',
       lines: [],
     });
+  });
+
+  it('names notebooks and reminders only when there are some, each counted in its own words', () => {
+    expect(m.restoreSummary({ restored: 1, failed: 2, unfiled: 3, notebooksAdded: 1, remindersRestored: 2 })).toEqual({
+      summary: 'Restored 1 note, 1 notebook, 2 reminders.',
+      lines: ["2 notes couldn't be restored.", '3 notes were restored outside their notebook.'],
+    });
+    expect(m.restoreSummary({ restored: 0, failed: 0, unfiled: 0, notebooksAdded: 0, remindersRestored: 0 })).toEqual({
+      summary: 'Restored 0 notes.',
+      lines: [],
+    });
+  });
+
+  it("says which notes restore without their attachments, unless the file's own reasons say so already", () => {
+    const one = [{ noteId: N1, filenames: ['a.jpg'] }];
+    const two = [...one, { noteId: N2, filenames: ['b.jpg'] }];
+    expect(m.backupWarnings(backupOf({ attachments: one }))).toEqual([
+      "1 note had attachments this backup doesn't contain, so that note restores without them.",
+    ]);
+    expect(m.backupWarnings(backupOf({ attachments: two }))).toEqual([
+      "2 notes had attachments this backup doesn't contain, so those notes restore without them.",
+    ]);
+    // The file's reasons are shown as the file wrote them.
+    const said = '2 note(s) have attachments. Backups list attachments but do not contain the files themselves.';
+    expect(m.backupWarnings(backupOf({ attachments: two, incompleteReasons: [said] }))).toEqual([said]);
   });
 });
 
@@ -260,22 +285,22 @@ describe('a whole restore', () => {
     // N1 in its new notebook, N2 in the re-filed one, N3 unfiled (its notebook is in the trash).
     expect(notePosts().map(c => c.body.notebook_id ?? null)).toEqual([NB_NEW, expect.any(String), null]);
     expect(notePosts()[1].body.notebook_id).not.toBe(NB_SQUAT);
-    expect(r!.summary).toBe('Restored 3 note(s), 2 notebook(s).');
-    expect(r!.warnings).toContain('1 note(s) were restored outside their notebook.');
+    expect(r!.summary).toBe('Restored 3 notes, 2 notebooks.');
+    expect(r!.warnings).toContain('1 note was restored outside its notebook.');
   });
 
   it('re-files a note whose own id another account holds, and still counts it restored', async () => {
     held = new Set([NB_SQUAT, N3]);
     const r = await m.runRestore(backupOf(), () => {});
-    expect(r!.summary).toBe('Restored 3 note(s), 2 notebook(s).');
+    expect(r!.summary).toBe('Restored 3 notes, 2 notebooks.');
   });
 
   it("reports a note that couldn't be restored, and not as restored", async () => {
     const { derivedRestoreId } = await import('../restoreIds');
     held = new Set([NB_SQUAT, N3, await derivedRestoreId((await m.restoreIdKey())!, 'note', N3)]);
     const r = await m.runRestore(backupOf(), () => {});
-    expect(r!.summary).toBe('Restored 2 note(s), 2 notebook(s).');
-    expect(r!.warnings).toContain("1 note(s) couldn't be restored.");
+    expect(r!.summary).toBe('Restored 2 notes, 2 notebooks.');
+    expect(r!.warnings).toContain("1 note couldn't be restored.");
   });
 
   it("keeps one write budget for the whole restore, the notes' and the reminders'", async () => {
@@ -288,7 +313,7 @@ describe('a whole restore', () => {
     await m.runRestore(backupOf(), () => {});
     const made = madeItems.size;
     const again = await m.runRestore(backupOf(), () => {});
-    expect(again!.summary).toMatch(/^Restored 3 note\(s\)/);
+    expect(again!.summary).toMatch(/^Restored 3 notes/);
     expect(again!.warnings.some(w => /couldn't be restored/.test(w))).toBe(false);
     expect(madeItems.size).toBe(made);
   });

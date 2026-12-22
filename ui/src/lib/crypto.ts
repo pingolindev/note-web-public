@@ -48,7 +48,9 @@ import { bridgeMarker } from './keyBridge';
 import { accountFetch, canonicalAccountId, clearAllAccountStores, isStopped, tryCanonicalAccountId } from './account';
 import { conflictPin, foldPins, isCanonicalPinBlob, type StoredPin } from './pinMerge';
 import { scheduleKeep, setSealFolder } from './keptTrust';
+import { keepPqOnly, keptPqOnly, type Kept, type KeepResult } from './pqOnlyKept';
 import { isAndroidShell, isIosShell } from './offlineShell';
+import { t } from './i18n';
 import {
   deriveXWingSeed, xwingPublicKey, XWING_PUBLIC_KEY_BYTES, openFromXWing, noteContentKeyAad,
   noteShareXWingSignatureDigest, NOTE_CONTENT_KEY_XWING_CONTEXT, sealToXWing, accountKemKeyStatement,
@@ -975,6 +977,8 @@ export function clearKeys(): void {
     // account's copy goes, and the older builds' single copy (ACCOUNT_SCOPED_STORES).
     clearAllAccountStores();
     localStorage.removeItem('pingolin_note_settings');
+    // The account's language as last read (lib/i18n ACCOUNT_LANGUAGE_KEY).
+    localStorage.removeItem('pingolin_note_language');
     // The last-authenticated user id (stores/auth.ts OWNER_KEY). Swept
     // here so a logout/wipe forces the next login to be treated as first-login
     // (no stale owner id → the cross-account mismatch wipe stays correct).
@@ -1235,10 +1239,13 @@ export function opensBoundToItem(encrypted: EncryptedData, contentKey: Uint8Arra
  * Legacy vault-encrypted notes (no content key) can fall back to passing
  * the vault key directly; only the owner can collab on those anyway.
  */
-export function deriveCollabKey(noteId: string, secret: Uint8Array): Uint8Array | null {
+export function deriveCollabKey(noteId: string, secret: Uint8Array, kind: 'text' | 'board' = 'text'): Uint8Array | null {
   if (!sodium) return null;
   if (secret.length !== 32) return null;
-  const context = sodium.from_string(`pingolin-note-collab:${noteId}`);
+  // A board's session has a key of its own: a page from before
+  // boards opens a board as its text, in the same room, and its text
+  // must never reach the board's state, nor the board its text.
+  const context = sodium.from_string(kind === 'board' ? `pingolin-note-collab:board:${noteId}` : `pingolin-note-collab:${noteId}`);
   return sodium.crypto_generichash(32, context, secret);
 }
 
@@ -1550,36 +1557,22 @@ export function hasSigningKey(): boolean {
   return signingSecretKey !== null && signingPublicKeyBytes !== null;
 }
 
-export const SIGNING_KEY_MISMATCH_MESSAGE =
-  "This browser isn't set up to share for your account. " +
-  'Sign in again at the account portal, then share again.';
-
-export const SIGNING_UNAVAILABLE_MESSAGE =
-  "This browser can't share for your account right now. " +
-  'Sign in again at the account portal, then share again.';
-
-// The same two inside the iOS and Android apps. There is no browser there, and
-// the app signs itself in, so a sign-in at the account portal changes nothing
-// the app holds: its own sign-in is what opens the missing piece (on Android,
-// a session older than 1.0.130 was never given it).
-export const SIGNING_KEY_MISMATCH_MESSAGE_APP =
-  "Note on this device isn't set up to share for your account. " +
-  'Sign out of Note on this device and sign in again, then share again.';
-
-export const SIGNING_UNAVAILABLE_MESSAGE_APP =
-  "Note on this device can't share for your account right now. " +
-  'Sign out of Note on this device and sign in again, then share again.';
+// Two messages, each in two wordings: a browser's (sign in again at the
+// account portal), and the iOS and Android apps'. There is no browser in the
+// apps, and the app signs itself in, so a sign-in at the account portal
+// changes nothing the app holds: its own sign-in is what opens the missing
+// piece (on Android, a session older than 1.0.130 was never given it).
 
 const inApp = (): boolean => isAndroidShell() || isIosShell();
 
-/** SIGNING_KEY_MISMATCH_MESSAGE in the words for where this page runs. */
+/** This page's signing key is not the account's: in the words for where this page runs. */
 export function signingKeyMismatchMessage(app: boolean = inApp()): string {
-  return app ? SIGNING_KEY_MISMATCH_MESSAGE_APP : SIGNING_KEY_MISMATCH_MESSAGE;
+  return app ? t('share.appNotSetUp') : t('share.browserNotSetUp');
 }
 
-/** SIGNING_UNAVAILABLE_MESSAGE in the words for where this page runs. */
+/** This page holds no signing key: in the words for where this page runs. */
 export function signingUnavailableMessage(app: boolean = inApp()): string {
-  return app ? SIGNING_UNAVAILABLE_MESSAGE_APP : SIGNING_UNAVAILABLE_MESSAGE;
+  return app ? t('share.appCannotShare') : t('share.browserCannotShare');
 }
 
 /**
@@ -2407,6 +2400,170 @@ export function getPinnedUserMldsaKey(userId: string): string | null {
   if (!key) return null;
   const pin = pinnedKeys.get(key);
   return pin && !pin.conflict ? pin.mldsaPubkeyHex ?? null : null;
+}
+
+/**
+ * Why a served post-quantum-only statement was not kept: the contact is not pinned here with an
+ * X-Wing and an ML-DSA key (pin those first), or the statement does not verify under the keys
+ * that are.
+ */
+export type PqOnlyRefusal = 'not-pinned' | 'not-verified';
+
+/** The four keys this browser pinned for a contact, lower-case hex, or null without all four. */
+function pinnedIdentity(userId: string): { sharing: string; signing: string; kem: string; mldsa: string } | null {
+  const key = tryCanonicalAccountId(userId);
+  const pin = key ? pinnedKeys.get(key) : undefined;
+  if (!pin || pin.conflict || !pin.mldsaPubkeyHex || !pin.kemPubkeyHex) return null;
+  return {
+    sharing: pin.sharingPubkeyHex.toLowerCase(), signing: pin.signingPubkeyHex.toLowerCase(),
+    kem: pin.kemPubkeyHex.toLowerCase(), mldsa: pin.mldsaPubkeyHex.toLowerCase(),
+  };
+}
+
+/**
+ * A contact's post-quantum-only statement
+ * for Note, verified and kept for good.
+ *
+ * Verified only with the keys this browser pinned for the contact, all four of them: the Ed25519
+ * half under the pinned signing key, the ML-DSA half under the pinned ML-DSA key, over the bytes
+ * that name the pinned sharing and X-Wing keys. A statement that would verify only under keys the
+ * server serves is nothing. What is kept is that identity (`lib/pqOnlyKept`), apart from the pins,
+ * and nothing a server says later removes it.
+ *
+ * This only keeps it: the writers' rule (lib/pqWriters) acts on it.
+ */
+export async function keepContactPqOnly(
+  userId: string, served: { signatureHex: string; mldsaSignatureHex: string },
+): Promise<KeepResult | PqOnlyRefusal> {
+  if (!sodium) throw new Error('Crypto not initialized');
+  if (!pinsLoaded) loadPinnedKeysFromStorage();
+  const account = pinStorageUserId;
+  const user = tryCanonicalAccountId(userId);
+  const before = pinnedIdentity(userId);
+  if (!account || !user || !before) return 'not-pinned';
+  // Loaded only here: the ML-DSA code stays out of the pages that never keep one.
+  const { accountPqOnlyVerify } = await import('./pqSign');
+  const na = sodium;
+  let verified = false;
+  try {
+    verified = accountPqOnlyVerify(
+      na, 'note', user, na.from_hex(before.sharing), na.from_hex(before.kem), na.from_hex(before.mldsa),
+      na.from_hex(before.signing), { ed25519: na.from_hex(served.signatureHex), mldsa: na.from_hex(served.mldsaSignatureHex) },
+    );
+  } catch {
+    verified = false;
+  }
+  if (!verified) return 'not-verified';
+  // The pin as it is now, after the await: the statement was verified for the keys read before it.
+  const after = pinnedIdentity(userId);
+  if (!after || after.sharing !== before.sharing || after.signing !== before.signing
+    || after.kem !== before.kem || after.mldsa !== before.mldsa) return 'not-pinned';
+  return keepPqOnly(
+    account, user, before.signing, { sharingPubkeyHex: before.sharing, kemPubkeyHex: before.kem, mldsaPubkeyHex: before.mldsa },
+    Math.floor(Date.now() / 1000),
+  );
+}
+
+/**
+ * What this browser has kept about the contact as they are pinned. `kept` only for the identity
+ * pinned now: after an approved key change the entry names the keys before it, and the new
+ * identity has made no statement. An entry for the pinned signing key that names another sharing
+ * key cannot be told either way, so it is `unreadable`, never `none`.
+ */
+export function contactPqOnly(userId: string): Kept {
+  if (!pinsLoaded) loadPinnedKeysFromStorage();
+  const account = pinStorageUserId;
+  const user = tryCanonicalAccountId(userId);
+  const pin = user ? pinnedKeys.get(user) : undefined;
+  if (!account || !user || !pin || pin.conflict) return { state: 'none' };
+  const kept = keptPqOnly(account, user, pin.signingPubkeyHex.toLowerCase());
+  if (kept.state === 'kept' && kept.identity.sharingPubkeyHex !== pin.sharingPubkeyHex.toLowerCase()) return { state: 'unreadable' };
+  return kept;
+}
+
+/** This account's own four public keys, lower-case hex: null unless the page holds them all and the root. */
+function ownIdentity(): { sharing: string; signing: string; kem: string; mldsa: string } | null {
+  const sharing = getSharingPublicKeyHex();
+  const signing = getSigningPublicKeyHex();
+  if (!sodium || !pqRoot || !sharing || !signing || !pqSignModule) return null;
+  let kemSeed: Uint8Array | null = null;
+  let mldsaSeed: Uint8Array | null = null;
+  try {
+    kemSeed = deriveXWingSeed(pqRoot);
+    mldsaSeed = pqSignModule.deriveMlDsaSeed(pqRoot);
+    return {
+      sharing: sharing.toLowerCase(), signing: signing.toLowerCase(),
+      kem: sodium.to_hex(xwingPublicKey(sodium, kemSeed)), mldsa: sodium.to_hex(pqSignModule.mlDsaPublicKey(mldsaSeed)),
+    };
+  } catch {
+    return null;
+  } finally {
+    kemSeed?.fill(0);
+    mldsaSeed?.fill(0);
+  }
+}
+
+/**
+ * This account's own post-quantum-only statement for Note, as `/auth/me`
+ * serves it (base64), verified under the keys this page holds itself (its
+ * signing and sharing keys, and the X-Wing and ML-DSA keys its root gives) and
+ * kept like a contact's. `not-pinned` until those keys are all here (in the
+ * iOS shell the root is the app's, not the page's). lib/pqWriters acts on it.
+ */
+export async function keepOwnPqOnly(
+  userId: string, served: { signatureB64: string; mldsaSignatureB64: string },
+): Promise<KeepResult | PqOnlyRefusal> {
+  if (!sodium) throw new Error('Crypto not initialized');
+  const me = tryCanonicalAccountId(userId);
+  if (!me) return 'not-pinned';
+  await ensureMlDsa();
+  const own = ownIdentity();
+  if (!own) return 'not-pinned';
+  const na = sodium;
+  let verified = false;
+  try {
+    verified = pqSignModule!.accountPqOnlyVerify(
+      na, 'note', me, na.from_hex(own.sharing), na.from_hex(own.kem), na.from_hex(own.mldsa), na.from_hex(own.signing),
+      { ed25519: fromB64(served.signatureB64), mldsa: fromB64(served.mldsaSignatureB64) },
+    );
+  } catch {
+    verified = false;
+  }
+  if (!verified) return 'not-verified';
+  return keepPqOnly(me, me, own.signing, { sharingPubkeyHex: own.sharing, kemPubkeyHex: own.kem, mldsaPubkeyHex: own.mldsa }, Math.floor(Date.now() / 1000));
+}
+
+/**
+ * What this browser has kept about its own account, for the signing key it holds. `unreadable`
+ * while no signing key is loaded: "cannot say" is not "has made none".
+ */
+export function ownPqOnly(userId: string): Kept {
+  const me = tryCanonicalAccountId(userId);
+  const signing = getSigningPublicKeyHex();
+  if (!me || !signing) return { state: 'unreadable' };
+  return keptPqOnly(me, me, signing.toLowerCase());
+}
+
+/**
+ * The writers' rule for key copies: whether the contact, as pinned now, is
+ * held to seals by what this browser has kept. A kept statement holds; so does
+ * an entry that does not read, because "kept, but I cannot say what" must
+ * never write a classical copy. Nothing kept, or nobody pinned, does not.
+ */
+export function contactHeldToSeals(userId: string): boolean {
+  return contactPqOnly(userId).state !== 'none';
+}
+
+/**
+ * The writers' rule, this account's side: whether it is held to pairs by its own statement, kept
+ * in this browser. Asked with its signing key at hand: without it nothing signed can be written
+ * anyway, so the answer is no. An entry that does not read holds, as for a contact.
+ */
+export function ownHeldToPairs(userId: string): boolean {
+  const me = tryCanonicalAccountId(userId);
+  const signing = getSigningPublicKeyHex();
+  if (!me || !signing) return false;
+  return keptPqOnly(me, me, signing.toLowerCase()).state !== 'none';
 }
 
 /**

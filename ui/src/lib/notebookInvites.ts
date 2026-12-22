@@ -44,6 +44,8 @@
  * whole section.
  */
 
+import { t } from './i18n';
+
 /** The shape this needs from an inbox row, not the whole IncomingShare. */
 export interface NotebookShareRow {
   shareId: string;
@@ -82,8 +84,6 @@ export interface NotebookInvite {
   unreadable: boolean;
 }
 
-const UNKNOWN_SENDER = 'Unknown sender';
-
 /**
  * Turn the notebook rows of an inbox into invitations.
  *
@@ -110,7 +110,7 @@ export function invitesFrom(
       shareId: row.shareId,
       shareIds: [row.shareId],
       name: typeof row.note?.title === 'string' && row.note.title ? row.note.title : null,
-      sharer: row.sharerEmail ?? UNKNOWN_SENDER,
+      sharer: row.sharerEmail ?? t('inbox.unknownSender'),
       sharerEmail: row.sharerEmail,
       permission: row.permission ?? 'view',
       accepted: accepted.has(row.itemId),
@@ -334,7 +334,7 @@ export function parseRemembered(raw: string | null): string[] {
  * the row has to say so even when its name is out of reach.
  */
 export function displayName(invite: NotebookInvite): string {
-  return invite.name ?? 'Unavailable notebook';
+  return invite.name ?? t('invites.unavailableNotebook');
 }
 
 /**
@@ -379,9 +379,9 @@ export function staleAcceptances(
  */
 export function inviteGrantText(invite: NotebookInvite): string {
   if (invite.unreadable) {
-    return "This notebook couldn't be opened: it arrived incomplete or couldn't be confirmed as coming from the sender. Ask the sender to share it again.";
+    return t('invites.cannotOpen');
   }
   return invite.permission === 'contribute'
-    ? 'You will be able to read the notes in it, and add and remove notes yourself.'
-    : 'You will be able to read the notes in it.';
+    ? t('invites.grantContribute')
+    : t('invites.grantRead');
 }

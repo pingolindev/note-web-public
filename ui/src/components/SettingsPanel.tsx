@@ -22,12 +22,14 @@ import { buildInfo } from '../lib/buildInfo';
 import { isAndroidShell, isIosShell } from '../lib/offlineShell';
 import ImportDialog from './ImportDialog';
 import { settingsStore, Theme, EditorMode, NoteLayout } from '../stores/settings';
+import { systemReducesMotion } from '../lib/motion';
 import { apiRequest } from '../lib/apiClient';
 import { notesStore } from '../stores/notes';
 import { notebooksStore } from '../stores/notebooks';
+import { chooseDefaultEditorMode, setEditorModePerDevice } from '../stores/defaultEditorMode';
 import { authStore, getBillingUrl, getAccountUrl } from '../stores/auth';
-import { FAMILY_COPY, SCANNER_ROW, aboutPagePath, approvedMinor, googleScannerBarred, growUp, mayGrowUp } from '../lib/family';
-import { PRIVACY_POLICY_URL, US_PRIVACY_NOTICE_URL } from '../lib/legalLinks';
+import { FAMILY_COPY, SCANNER_ROW, aboutPagePath, approvedMinor, googleScannerBarred, growUp, mayGrowUp, mayRegisterPush } from '../lib/family';
+import { LEGAL_NOTICE_URL, PRIVACY_POLICY_URL, US_PRIVACY_NOTICE_URL, regionalInformationUrl } from '../lib/legalLinks';
 import { confirmAction } from './ConfirmDialog';
 import { sharesInboxStore, type BlockedSender } from '../stores/sharesInbox';
 import { BLOCKED_PEOPLE, addressToBlock, blockedListView, inListOrder, listAsKnown, readAfterAction, type BlockedListRead, type Settled } from '../lib/blockedPeople';
@@ -35,6 +37,11 @@ import { sizeText } from '../lib/backupFiles';
 import { clearKeptFiles, keptBytes } from '../lib/fileCache';
 import { exportBackup } from '../lib/backupExport';
 import { remindersStore } from '../stores/reminders';
+import { askShellForNotifications, checkVermont, isVermontMinor, MINOR_PUSH_KINDS, setVermontPreferences, type MinorPushKind } from '../lib/vermont';
+import { requestNotificationPermission } from '../lib/reminderSchedule';
+import { ensurePushSubscription } from '../lib/webPush';
+import { language, localeTag, t } from '../lib/i18n';
+import { Marked } from '../lib/i18n/Marked';
 
 interface Props {
   onClose: () => void;
@@ -68,10 +75,39 @@ interface NotificationPrefs {
   email_enabled: boolean;
   reminders_email: boolean;
   shared_notes_email: boolean;
+  /** The kinds a minor whose device is in Vermont turned on. */
+  minor_pushes_on?: string[];
+  /** Any of the account's registrations marked in Vermont. */
+  vermont?: boolean;
 }
 
+/** The two kinds' rows, as the usual switches name them. */
+const KIND_ROWS: Record<MinorPushKind, { name: () => string; desc: () => string }> = {
+  reminders: { name: () => t('common.reminders'), desc: () => t('settings.notifyRemindersDesc') },
+  shared_notes: { name: () => t('settings.notifySharedNotes'), desc: () => t('settings.notifySharedNotesDesc') },
+};
+
+/** A theme's button. */
+function themeName(theme: Theme): string {
+  switch (theme) {
+    case 'system': return t('settings.themeSystem');
+    case 'light': return t('settings.themeLight');
+    case 'dark': return t('settings.themeDark');
+  }
+}
+
+/** A layout's button. */
+function layoutName(layout: NoteLayout): string {
+  return layout === 'list' ? t('settings.layoutList') : t('settings.layoutGrid');
+}
+
+/** Where a guardian-managed account's holder can write when asking the guardian isn't safe. */
+const ABUSE_ADDRESS = 'abuse@mail.pingolin.com';
+
 const SettingsPanel: Component<Props> = (props) => {
-  // Constant for the life of the bundle: read once, not per render.
+  // Constant for the life of the bundle, so read once, not per render. Its label
+  // is read where it is shown, so a build with no identity says so in the
+  // language shown.
   const build = buildInfo();
   const [displayName, setDisplayName] = createSignal('');
   /** What auth said to "I'm 18 now", when it refused. */
@@ -167,8 +203,15 @@ const SettingsPanel: Component<Props> = (props) => {
     // Notification categories: server-side (they gate pushes to every device),
     // and reachable here as well as from the native screens, so a browser user
     // can turn their own reminder pushes off.
+    // A minor's page in a browser asks whether this browser is in Vermont first (lib/vermont.ts); inside the
+    // apps the shell's own answer is used instead.
+    if (authStore.minor() && !isIosShell() && !isAndroidShell()) await checkVermont();
     const np = await apiRequest<NotificationPrefs>('/api/v1/notifications/preferences');
-    if (np.success) setPrefs(np.data);
+    if (np.success) {
+      // Before setPrefs: the view reads isVermontMinor() when prefs change.
+      setVermontPreferences(np.data);
+      setPrefs(np.data);
+    }
     // Fetch usage for the plan/usage bars, as the Android and iOS apps do.
     await loadQuota();
     // Blocked senders (for the management section below). A list that could
@@ -201,6 +244,8 @@ const SettingsPanel: Component<Props> = (props) => {
     return Array.isArray(d?.rows) ? d!.rows! : [];
   };
   const [deviceRows, setDeviceRows] = createSignal<DeviceRow[]>(readDeviceRows());
+  /** Bumped with each device snapshot, so views that read it through plain functions re-check. */
+  const [deviceTick, setDeviceTick] = createSignal(0);
   /**
    * The shell tags every row with the native screen it opens, and one of those
    * screens is not about this device at all.
@@ -213,7 +258,7 @@ const SettingsPanel: Component<Props> = (props) => {
    * below, everything else stays here.
    */
   const deviceOnlyRows = () => deviceRows().filter(r => r.section !== 'account'
-    // Google's scanner is not offered to a Child Account under 13 (lib/family),
+    // Google's scanner is not offered to a Child Account under 16 (lib/family),
     // so neither is its setting.
     && !(r.id === SCANNER_ROW && googleScannerBarred(authStore.minor())));
   const accountDeviceRows = () => deviceRows().filter(r => r.section === 'account');
@@ -237,7 +282,11 @@ const SettingsPanel: Component<Props> = (props) => {
     </button>
   );
   onMount(() => {
-    const onChange = () => setDeviceRows(readDeviceRows());
+    // A resume can change the shell's `vermont` too (lib/vermont.ts shellVermont): the switches follow it.
+    const onChange = () => {
+      setDeviceRows(readDeviceRows());
+      setDeviceTick((n) => n + 1);
+    };
     window.addEventListener('pingolin-device-changed', onChange);
     onCleanup(() => window.removeEventListener('pingolin-device-changed', onChange));
   });
@@ -260,6 +309,31 @@ const SettingsPanel: Component<Props> = (props) => {
     });
     if (!r.success) setPrefs(before);
   };
+
+  /**
+   * A minor whose device is in Vermont turns a kind on or off. Turning one on is the one
+   * time the browser is asked for permission: what they asked for needs it.
+   */
+  const setKind = async (kind: MinorPushKind, on: boolean) => {
+    const before = prefs();
+    if (!before) return;
+    const others = (before.minor_pushes_on ?? []).filter((k) => k !== kind);
+    const next = on ? [...others, kind] : others;
+    setPrefs({ ...before, minor_pushes_on: next });
+    const r = await apiRequest<NotificationPrefs>('/api/v1/notifications/preferences', {
+      method: 'PUT',
+      body: { minor_pushes_on: next },
+    });
+    if (!r.success) {
+      setPrefs(before);
+      return;
+    }
+    setVermontPreferences(r.data);
+    setPrefs(r.data);
+    // Inside the apps the shell asks for the system permission; in a browser, the browser is asked.
+    if (on && !askShellForNotifications() && (await requestNotificationPermission()) === 'granted' && mayRegisterPush(authStore.minor())) void ensurePushSubscription();
+  };
+  const kindOn = (kind: MinorPushKind): boolean => (prefs()?.minor_pushes_on ?? []).includes(kind);
 
   /** Open the native settings screen, optionally at one section. */
   const openDeviceSettings = (section?: string) => {
@@ -314,7 +388,17 @@ const SettingsPanel: Component<Props> = (props) => {
     }
   };
 
-  const formatMb = (bytes: number) => `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`;
+  // The figure in the language's own way (1.5, 1,5): one decimal under 10 MB.
+  const formatMb = (bytes: number) => {
+    const digits = bytes < 10485760 ? 1 : 0;
+    const n = new Intl.NumberFormat(localeTag(), { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(bytes / 1048576);
+    return t('backup.sizeMb', { n });
+  };
+  /** Under the recovery address: the account's own address, or "your address" while it is not known. */
+  const recoveryHint = () => {
+    const email = authStore.user()?.email;
+    return email != null ? t('settings.recoveryHint', { email }) : t('settings.recoveryHintNoEmail');
+  };
   const pct = (current: number, max: number) =>
     max > 0 ? Math.min(100, Math.round((current / max) * 100)) : 0;
 
@@ -380,6 +464,7 @@ const SettingsPanel: Component<Props> = (props) => {
         notebooks: notebooksStore.notebooks(),
         labelColors: notebooksStore.labelColors(),
         editorModes: notebooksStore.editorModes() as Record<string, string>,
+        defaultEditorMode: notebooksStore.accountEditorMode(),
         notebookShares: notebooksStore.notebookShares(),
         reminders: remindersStore.reminders(),
       }, { passphrase: backupPassphrase(), includeFiles: exportFiles(), onProgress: setExportProgress });
@@ -400,7 +485,7 @@ const SettingsPanel: Component<Props> = (props) => {
     <div class="settings-overlay" onClick={handleBackdrop}>
       <div class="settings-panel">
         <div class="settings-header">
-          <h2>Settings</h2>
+          <h2>{t('settings.title')}</h2>
           <button class="btn-icon" onClick={props.onClose}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
@@ -413,10 +498,10 @@ const SettingsPanel: Component<Props> = (props) => {
             StoreKit sheet / Android's read-only explainer, Apple 3.1.1,
             Play anti-steering), while a browser links the web billing page. */}
         <div class="settings-section">
-          <h3>Plan</h3>
+          <h3>{t('settings.plan')}</h3>
           <div class="settings-plan-row">
             <span class="settings-plan-name">
-              {isPaid() ? 'Pingolin Note — Premium' : 'Pingolin Note — Free'}
+              {isPaid() ? t('settings.planPremium') : t('settings.planFree')}
             </span>
             <Show
               when={(window as { __pingolinShellUpgrade?: string }).__pingolinShellUpgrade}
@@ -431,7 +516,7 @@ const SettingsPanel: Component<Props> = (props) => {
                   target="_blank"
                   rel="noopener"
                 >
-                  {isPaid() ? 'Manage' : 'Upgrade'}
+                  {isPaid() ? t('settings.manage') : t('common.upgrade')}
                 </a>
               }
             >
@@ -444,15 +529,15 @@ const SettingsPanel: Component<Props> = (props) => {
               <button
                 class={isPaid() ? 'btn-icon settings-plan-info' : 'btn btn-sm btn-primary'}
                 aria-label={isPaid()
-                  ? 'About Pingolin Note Premium'
-                  : 'Upgrade to Pingolin Note Premium'}
-                title={isPaid() ? 'About Pingolin Note Premium' : undefined}
+                  ? t('settings.aboutPremium')
+                  : t('settings.upgradeToPremium')}
+                title={isPaid() ? t('settings.aboutPremium') : undefined}
                 onClick={() => {
                   const scheme = (window as { __pingolinShellUpgrade?: string }).__pingolinShellUpgrade;
                   if (scheme) window.location.href = `${scheme}://open`;
                 }}
               >
-                <Show when={isPaid()} fallback={'Upgrade'}>
+                <Show when={isPaid()} fallback={t('common.upgrade')}>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="10" />
                     <line x1="12" y1="16" x2="12" y2="12" />
@@ -464,12 +549,12 @@ const SettingsPanel: Component<Props> = (props) => {
           </div>
           <p class="settings-check-desc">
             {isPaid()
-              ? '10 GB storage, sharing and reminders are active.'
-              : 'Premium adds 10 GB storage, sharing and reminders.'}
+              ? t('settings.premiumActive')
+              : t('settings.premiumAdds')}
           </p>
           <Show when={tierSyncing()}>
             <p class="settings-check-desc" data-testid="plan-syncing">
-              Your plan changed recently. Note is still catching up, which can take a few minutes.
+              {t('settings.planSyncing')}
             </p>
           </Show>
         </div>
@@ -482,7 +567,7 @@ const SettingsPanel: Component<Props> = (props) => {
             browser the marker is absent and the row never renders. */}
         <Show when={(window as { __pingolinShellSettings?: string }).__pingolinShellSettings}>
           <div class="settings-section">
-            <h3>Device</h3>
+            <h3>{t('devices.title')}</h3>
             {/* Rows, not one opaque button. The shell pushes each device
                 setting with its current value (window.__pingolinDevice) so
                 this reads like settings rather than a door; tapping a row opens
@@ -498,9 +583,9 @@ const SettingsPanel: Component<Props> = (props) => {
               fallback={
                 <>
                   <button class="btn btn-sm btn-secondary" onClick={() => openDeviceSettings()}>
-                    App settings
+                    {t('devices.appSettings')}
                   </button>
-                  <p class="settings-check-desc">App lock, screenshots and notifications for this device.</p>
+                  <p class="settings-check-desc">{t('devices.appSettingsHint')}</p>
                 </>
               }
             >
@@ -510,14 +595,14 @@ const SettingsPanel: Component<Props> = (props) => {
                 </For>
               </div>
               <p class="settings-check-desc">
-                These are set on this device. Changing one opens the app's own settings.
+                {t('devices.rowsHint')}
               </p>
             </Show>
           </div>
         </Show>
 
         <div class="settings-section">
-          <h3>Account</h3>
+          <h3>{t('settings.account')}</h3>
 
           {/* The long form of the line under the search bar. That one has to
               fit in a header and says only the consequence; this is where the
@@ -525,17 +610,18 @@ const SettingsPanel: Component<Props> = (props) => {
               happens when the account becomes yours. */}
           <Show when={authStore.user()?.guardian_managed}>
             <div class="guardian-managed-notice" role="note">
-              <strong>This account is managed by a guardian, who can read these notes.</strong>
+              <strong>{t('settings.guardianManaged')}</strong>
               <p>
-                Whoever set this account up knows its password. They can read anything kept
-                here, and anything else the account holds, and you aren't told when they do.
+                {t('settings.guardianReads')}
               </p>
               <p>
-                When you turn 18 the account becomes yours. Changing the password alone doesn't
-                remove their access. Section 6 of the{' '}
-                <a href="https://pingolin.com/terms" target="_blank" rel="noopener noreferrer">Terms</a>{' '}
-                has the steps. If asking them isn't safe, write to{' '}
-                <a href="mailto:abuse@mail.pingolin.com">abuse@mail.pingolin.com</a>.
+                <Marked
+                  words={t('settings.guardianSteps', { address: ABUSE_ADDRESS })}
+                  tags={{
+                    terms: (s) => <a href="https://pingolin.com/terms" target="_blank" rel="noopener noreferrer">{s}</a>,
+                    email: (s) => <a href={`mailto:${ABUSE_ADDRESS}`}>{s}</a>,
+                  }}
+                />
               </p>
             </div>
           </Show>
@@ -572,7 +658,7 @@ const SettingsPanel: Component<Props> = (props) => {
               one fact in one panel, one of them inert, would only compete. */}
           <div class="account-row">
             <div class="account-email-block">
-              <label>Email</label>
+              <label>{t('settings.email')}</label>
               <div class="account-email">{authStore.user()?.email ?? '—'}</div>
             </div>
           </div>
@@ -583,12 +669,12 @@ const SettingsPanel: Component<Props> = (props) => {
               change bricks the account), so this states the status and links
               there. */}
           <div class="form-group">
-            <label>Recovery email</label>
+            <label>{t('settings.recoveryEmail')}</label>
             <div class="input-row">
               <span class="account-email">
                 {recoveryEmail()
-                  ? `${recoveryEmail()}${recoveryVerified() ? '' : ' (unverified)'}`
-                  : 'Not set'}
+                  ? (recoveryVerified() ? recoveryEmail() : t('settings.recoveryEmailUnverified', { email: recoveryEmail()! }))
+                  : t('settings.notSet')}
               </span>
               <a
                 class="btn btn-sm btn-secondary"
@@ -596,28 +682,28 @@ const SettingsPanel: Component<Props> = (props) => {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                {recoveryEmail() ? 'Manage' : 'Add'}
+                {recoveryEmail() ? t('settings.manage') : t('settings.add')}
               </a>
             </div>
             <p class="settings-check-desc">
-              Where a password reset can reach you if you lose access to {authStore.user()?.email ?? 'your address'}.
+              {recoveryHint()}
             </p>
           </div>
           <div class="form-group">
-            <label for="display-name">Display name</label>
+            <label for="display-name">{t('settings.displayName')}</label>
             <div class="input-row">
               <input
                 id="display-name"
                 type="text"
                 value={displayName()}
                 onInput={(e) => setDisplayName(e.currentTarget.value)}
-                placeholder="Your name"
+                placeholder={t('settings.displayNamePlaceholder')}
                 onBlur={saveDisplayName}
               />
-              <Show when={saving()}><span class="save-indicator">Saving...</span></Show>
-              <Show when={saved()}><span class="save-indicator" style="color: #27ae60">Saved</span></Show>
+              <Show when={saving()}><span class="save-indicator">{t('settings.saving')}</span></Show>
+              <Show when={saved()}><span class="save-indicator" style="color: #27ae60">{t('settings.saved')}</span></Show>
             </div>
-            <p class="hint-text">Visible to others when sharing. The same name is used across Pingolin.</p>
+            <p class="hint-text">{t('settings.displayNameHint')}</p>
           </div>
 
           {/* Account-scoped native rows, from the shell: empty in a browser,
@@ -634,7 +720,7 @@ const SettingsPanel: Component<Props> = (props) => {
             {(r) => (
               <div class="form-group">
                 <button class="device-row-danger" onClick={() => openDeviceSettings(r().section)}>
-                  Delete account
+                  {t('settings.deleteAccount')}
                 </button>
               </div>
             )}
@@ -646,18 +732,18 @@ const SettingsPanel: Component<Props> = (props) => {
             storage meter, the one number a free user actually needs. */}
         <Show when={quotaState() === 'error' && !isPaid()}>
           <div class="settings-section">
-            <h3>Plan usage</h3>
-            <p class="settings-check-desc">Couldn't load your usage. Pull to refresh or try again later.</p>
+            <h3>{t('settings.planUsage')}</h3>
+            <p class="settings-check-desc">{t('settings.usageLoadFailed')}</p>
           </div>
         </Show>
         <Show when={quota() && !isPaid()}>
           <div class="settings-section">
-            <h3>Plan usage</h3>
+            <h3>{t('settings.planUsage')}</h3>
             {/* Only rendered when notes are capped; -1 would read as "3 / -1". */}
             <Show when={quota()!.max_notes >= 0}>
               <div class="usage-item">
                 <div class="usage-head">
-                  <span class="usage-label">Notes</span>
+                  <span class="usage-label">{t('settings.usageNotes')}</span>
                   <span class="usage-count">{quota()!.current_notes} / {quota()!.max_notes}</span>
                 </div>
                 <div class="usage-bar">
@@ -667,7 +753,7 @@ const SettingsPanel: Component<Props> = (props) => {
             </Show>
             <div class="usage-item">
               <div class="usage-head">
-                <span class="usage-label">Storage</span>
+                <span class="usage-label">{t('settings.usageStorage')}</span>
                 <span class="usage-count">{formatMb(quota()!.current_attachment_bytes)} / {formatMb(quota()!.max_attachment_bytes)}</span>
               </div>
               <div class="usage-bar">
@@ -675,24 +761,23 @@ const SettingsPanel: Component<Props> = (props) => {
               </div>
             </div>
             <p class="hint-text">
-              You're on the Free plan: unlimited notes and 100 MB of attachment
-              storage. Premium raises storage to 10 GB and adds sharing and reminders.
+              {t('settings.freePlanHint')}
             </p>
           </div>
         </Show>
 
         {/* Theme */}
         <div class="settings-section">
-          <h3>Appearance</h3>
+          <h3>{t('settings.appearance')}</h3>
           <div class="form-group">
-            <label>Theme</label>
+            <label>{t('settings.theme')}</label>
             <div class="theme-options">
-              {(['system', 'light', 'dark'] as Theme[]).map(t => (
+              {(['system', 'light', 'dark'] as Theme[]).map(theme => (
                 <button
-                  class={settingsStore.settings().theme === t ? 'theme-btn active' : 'theme-btn'}
-                  onClick={() => settingsStore.setTheme(t)}
+                  class={settingsStore.settings().theme === theme ? 'theme-btn active' : 'theme-btn'}
+                  onClick={() => settingsStore.setTheme(theme)}
                 >
-                  {t.charAt(0).toUpperCase() + t.slice(1)}
+                  {themeName(theme)}
                 </button>
               ))}
             </div>
@@ -700,17 +785,36 @@ const SettingsPanel: Component<Props> = (props) => {
           {/* The notes list: the staggered grid, or one column. Per device,
               like the theme above (stores/settings.ts). */}
           <div class="form-group">
-            <label>Layout</label>
+            <label>{t('settings.layout')}</label>
             <div class="theme-options">
-              {([['grid', 'Grid'], ['list', 'List']] as [NoteLayout, string][]).map(([l, name]) => (
+              {(['grid', 'list'] as NoteLayout[]).map((l) => (
                 <button
                   class={settingsStore.settings().layout === l ? 'theme-btn active' : 'theme-btn'}
                   onClick={() => settingsStore.setLayout(l)}
                 >
-                  {name}
+                  {layoutName(l)}
                 </button>
               ))}
             </div>
+          </div>
+          {/* All of Note's motion, per device (stores/settings, lib/motion).
+              When the system asks for less motion, that wins: the switch shows
+              off, can't be changed, and says why. */}
+          <div class="form-group">
+            <label class="settings-check">
+              <input
+                type="checkbox"
+                checked={settingsStore.settings().animations && !systemReducesMotion()}
+                disabled={systemReducesMotion()}
+                onChange={(e) => settingsStore.setAnimations(e.currentTarget.checked)}
+              />
+              <span>
+                <span class="settings-check-name">{t('settings.animations')}</span>
+                <Show when={systemReducesMotion()}>
+                  <span class="settings-check-desc">{t('settings.animationsSystemOff')}</span>
+                </Show>
+              </span>
+            </label>
           </div>
         </div>
 
@@ -722,9 +826,30 @@ const SettingsPanel: Component<Props> = (props) => {
             email_enabled / reminders_email / shared_notes_email, but the note
             server stores those without sending any email, and a switch that
             changes nothing is worse than an absent one. */}
-        <Show when={prefs()}>
+        <Show when={(deviceTick(), prefs() && isVermontMinor())}>
+          {/* A minor whose device is in Vermont: each kind off until they turn it on, none at night.
+              Nothing else asks them to turn one on. */}
+          <div class="settings-section" data-testid="vermont-kinds">
+            <h3>{t('settings.notifications')}</h3>
+            <p class="hint-text">{t('settings.vermontQuietHours')}</p>
+            <For each={MINOR_PUSH_KINDS}>{(kind) => (
+              <label class="settings-check">
+                <input
+                  type="checkbox"
+                  checked={kindOn(kind)}
+                  onChange={(e) => void setKind(kind, e.currentTarget.checked)}
+                />
+                <span>
+                  <span class="settings-check-name">{KIND_ROWS[kind].name()}</span>
+                  <span class="settings-check-desc">{KIND_ROWS[kind].desc()}</span>
+                </span>
+              </label>
+            )}</For>
+          </div>
+        </Show>
+        <Show when={(deviceTick(), prefs() && !isVermontMinor())}>
           <div class="settings-section">
-            <h3>Notifications</h3>
+            <h3>{t('settings.notifications')}</h3>
             <label class="settings-check">
               <input
                 type="checkbox"
@@ -732,8 +857,8 @@ const SettingsPanel: Component<Props> = (props) => {
                 onChange={(e) => setPref('reminders_push', e.currentTarget.checked)}
               />
               <span>
-                <span class="settings-check-name">Reminders</span>
-                <span class="settings-check-desc">Notify me when a note's reminder is due.</span>
+                <span class="settings-check-name">{t('common.reminders')}</span>
+                <span class="settings-check-desc">{t('settings.notifyRemindersDesc')}</span>
               </span>
             </label>
             <label class="settings-check">
@@ -743,43 +868,43 @@ const SettingsPanel: Component<Props> = (props) => {
                 onChange={(e) => setPref('shared_notes_push', e.currentTarget.checked)}
               />
               <span>
-                <span class="settings-check-name">Shared notes</span>
-                <span class="settings-check-desc">Notify me when someone shares a note with me.</span>
+                <span class="settings-check-name">{t('settings.notifySharedNotes')}</span>
+                <span class="settings-check-desc">{t('settings.notifySharedNotesDesc')}</span>
               </span>
             </label>
-            <p class="hint-text">These apply to every device signed in to this account.</p>
+            <p class="hint-text">{t('settings.notificationsHint')}</p>
           </div>
         </Show>
 
         {/* Editor */}
         <div class="settings-section">
-          <h3>Editor</h3>
+          <h3>{t('settings.editor')}</h3>
           <div class="form-group">
-            <label>Default edit mode</label>
+            <label>{t('settings.defaultEditMode')}</label>
             <div class="editor-mode-options">
               <button
                 class={settingsStore.settings().editorMode === 'hybrid' ? 'mode-option active' : 'mode-option'}
-                onClick={() => settingsStore.setEditorMode('hybrid')}
+                onClick={() => chooseDefaultEditorMode('hybrid')}
               >
                 <span class="mode-option-icon">👁</span>
-                <span class="mode-option-name">Hybrid</span>
-                <span class="mode-option-desc">Markdown visible on active line, hidden elsewhere</span>
+                <span class="mode-option-name">{t('settings.modeHybrid')}</span>
+                <span class="mode-option-desc">{t('settings.modeHybridDesc')}</span>
               </button>
               <button
                 class={settingsStore.settings().editorMode === 'markdown' ? 'mode-option active' : 'mode-option'}
-                onClick={() => settingsStore.setEditorMode('markdown')}
+                onClick={() => chooseDefaultEditorMode('markdown')}
               >
-                <span class="mode-option-icon">MD</span>
-                <span class="mode-option-name">Markdown</span>
-                <span class="mode-option-desc">Raw markdown syntax always visible</span>
+                <span class="mode-option-icon">{t('settings.modeMarkdownIcon')}</span>
+                <span class="mode-option-name">{t('settings.modeMarkdown')}</span>
+                <span class="mode-option-desc">{t('settings.modeMarkdownDesc')}</span>
               </button>
               <button
                 class={settingsStore.settings().editorMode === 'preview' ? 'mode-option active' : 'mode-option'}
-                onClick={() => settingsStore.setEditorMode('preview')}
+                onClick={() => chooseDefaultEditorMode('preview')}
               >
                 <span class="mode-option-icon">✦</span>
-                <span class="mode-option-name">Preview</span>
-                <span class="mode-option-desc">Formatting always rendered, syntax never shown</span>
+                <span class="mode-option-name">{t('settings.modePreview')}</span>
+                <span class="mode-option-desc">{t('settings.modePreviewDesc')}</span>
               </button>
             </div>
             {/* Never says "pin": Note already has pinned notes (the badge and
@@ -787,9 +912,20 @@ const SettingsPanel: Component<Props> = (props) => {
                 editor mode would make the reset button below read as if it
                 unpinned the user's actual notes. */}
             <p class="hint-text">
-              The default for every note. Changing the mode in an open note changes
-              only that note.
+              {t('settings.defaultEditModeHint')}
             </p>
+            {/* Off, the default above is the account's, on every device; on,
+                this device keeps its own (stores/defaultEditorMode). */}
+            <label class="settings-check">
+              <input
+                type="checkbox"
+                checked={settingsStore.settings().editorModePerDevice}
+                onChange={(e) => setEditorModePerDevice(e.currentTarget.checked)}
+              />
+              <span>
+                <span class="settings-check-name">{t('settings.editModePerDevice')}</span>
+              </span>
+            </label>
           </div>
           {/* Sits directly under the mode picker because it qualifies it:
               it only does anything in Preview, and its description refers to
@@ -811,10 +947,9 @@ const SettingsPanel: Component<Props> = (props) => {
                 onChange={(e) => settingsStore.setInterpretMarkdown(e.currentTarget.checked)}
               />
               <span>
-                <span class="settings-check-name">Interpret markdown</span>
+                <span class="settings-check-name">{t('settings.interpretMarkdown')}</span>
                 <span class="settings-check-desc">
-                  In Preview, turn markdown you type into formatting. When this is off, use
-                  the toolbar instead, and formatting already in a note still shows.
+                  {t('settings.interpretMarkdownDesc')}
                 </span>
               </span>
             </label>
@@ -825,14 +960,14 @@ const SettingsPanel: Component<Props> = (props) => {
           <Show when={pinnedCount() > 0}>
             <div class="form-group">
               <button class="btn btn-sm btn-secondary" onClick={resetPins}>
-                Reset {pinnedCount()} {pinnedCount() === 1 ? 'note' : 'notes'} to the default mode
+                {t('settings.resetEditModes', { count: pinnedCount() })}
               </button>
             </div>
           </Show>
           {/* Hidden on phones (index.css, max-width 600px): a note is
               full-screen there whichever is chosen. */}
           <div class="form-group settings-note-size">
-            <label>Default note size</label>
+            <label>{t('settings.defaultNoteSize')}</label>
             <div class="editor-mode-options">
               <button
                 class={!settingsStore.settings().alwaysMaximize ? 'mode-option active' : 'mode-option'}
@@ -843,8 +978,8 @@ const SettingsPanel: Component<Props> = (props) => {
                     <rect x="6" y="6" width="12" height="12" rx="1.5"/>
                   </svg>
                 </span>
-                <span class="mode-option-name">Compact</span>
-                <span class="mode-option-desc">Open in a centered window with your notes visible behind</span>
+                <span class="mode-option-name">{t('settings.sizeCompact')}</span>
+                <span class="mode-option-desc">{t('settings.sizeCompactDesc')}</span>
               </button>
               <button
                 class={settingsStore.settings().alwaysMaximize ? 'mode-option active' : 'mode-option'}
@@ -856,8 +991,8 @@ const SettingsPanel: Component<Props> = (props) => {
                     <path d="M9 9h6v6H9z" opacity="0.35"/>
                   </svg>
                 </span>
-                <span class="mode-option-name">Maximized</span>
-                <span class="mode-option-desc">Open full-screen for more room on long notes and lists</span>
+                <span class="mode-option-name">{t('settings.sizeMaximized')}</span>
+                <span class="mode-option-desc">{t('settings.sizeMaximizedDesc')}</span>
               </button>
             </div>
           </div>
@@ -865,29 +1000,26 @@ const SettingsPanel: Component<Props> = (props) => {
 
         {/* Data */}
         <div class="settings-section">
-          <h3>Data</h3>
+          <h3>{t('settings.data')}</h3>
           <div class="settings-buttons">
             <button class="btn btn-sm btn-secondary" onClick={() => setExportOpen(true)}>
-              Export my data
+              {t('backup.exportMyData')}
             </button>
             {/* A real <button>, not an <a class="btn"> pointing at /import.
                 An anchor does not pick up the button box model, so the pair
                 would render as two visibly different controls. */}
             <button class="btn btn-sm btn-secondary" onClick={() => setImportOpen(true)}>
-              Import notes
+              {t('importer.importNotes')}
             </button>
           </div>
           <p class="hint-text">
-            Export writes a backup of your notes, notebooks, labels and reminders,
-            and can include your files.
-            Import brings in notes from Google Keep, Evernote, Standard Notes or
-            text and Markdown files, and restores a Pingolin backup.
+            {t('settings.dataHint')}
           </p>
           {/* The files seen here, kept for offline (lib/fileCache). */}
           <Show when={keptSize() > 0}>
             <div class="settings-kept">
-              <span>Files kept for offline: {sizeText(keptSize())}</span>
-              <button class="btn btn-sm btn-secondary" onClick={() => void clearKept()}>Clear</button>
+              <span>{t('settings.filesKeptOffline', { size: sizeText(keptSize()) })}</span>
+              <button class="btn btn-sm btn-secondary" onClick={() => void clearKept()}>{t('settings.clearKeptFiles')}</button>
             </div>
           </Show>
         </div>
@@ -915,7 +1047,7 @@ const SettingsPanel: Component<Props> = (props) => {
               </button>
             </div>
             <Show when={blockFailed()}>
-              <p class="hint-text" role="alert">That didn't go through. Check your connection and try again.</p>
+              <p class="hint-text" role="alert">{t('common.tryAgainConnection')}</p>
             </Show>
           </form>
           <Show when={blocks().length > 0} fallback={
@@ -924,7 +1056,7 @@ const SettingsPanel: Component<Props> = (props) => {
                 <p class="hint-text">{BLOCKED_PEOPLE.empty}</p>
               </Match>
               <Match when={blockedListView(blocks().length, blocksRead()) === 'unread'}>
-                <p class="hint-text" role="alert">That didn't go through. Check your connection and try again.</p>
+                <p class="hint-text" role="alert">{t('common.tryAgainConnection')}</p>
               </Match>
             </Switch>
           }>
@@ -934,7 +1066,7 @@ const SettingsPanel: Component<Props> = (props) => {
                   <span class="blocked-sender-email" title={b.blocked_email}>{b.blocked_email}</span>
                   <button
                     class="btn btn-sm btn-secondary"
-                    aria-label={`${BLOCKED_PEOPLE.unblock} ${b.blocked_email}`}
+                    aria-label={t('blocked.unblockAddress', { email: b.blocked_email })}
                     onClick={() => unblock(b.blocked_email)}
                   >
                     {BLOCKED_PEOPLE.unblock}
@@ -943,7 +1075,7 @@ const SettingsPanel: Component<Props> = (props) => {
               )}
             </For>
             <p class="hint-text">
-              Unblocking lets them share again. It doesn't restore notes you've already dismissed.
+              {t('blocked.unblockHint')}
             </p>
           </Show>
         </div>
@@ -955,19 +1087,29 @@ const SettingsPanel: Component<Props> = (props) => {
             (the service worker can be serving a bundle several deploys old).
             The full sha is on the `title`, for quoting into git. */}
         <div class="settings-section">
-          <h3>About</h3>
+          <h3>{t('settings.about')}</h3>
           <div class="settings-about-row">
-            <span class="settings-about-label">Build</span>
-            <span class="settings-about-value" title={build.commit ?? 'not built by CI'}>{build.label}</span>
+            <span class="settings-about-label">{t('settings.build')}</span>
+            <span class="settings-about-value" title={build.commit ?? t('settings.notBuiltByCi')}>{build.label}</span>
           </div>
           {/* The Privacy Policy, and its US notice at collection straight from
               the settings, as California's rules ask of an app (lib/legalLinks).
               Everywhere: the apps open pingolin.com in the browser. */}
           <a class="settings-about-link" href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
-            Privacy Policy
+            {t('settings.privacyPolicy')}
           </a>
           <a class="settings-about-link" href={US_PRIVACY_NOTICE_URL} target="_blank" rel="noopener noreferrer">
-            US privacy notice
+            {t('settings.usPrivacyNotice')}
+          </a>
+          {/* The legal notice (Impressum, DDG section 5): one page, the same for every reader. */}
+          <a class="settings-about-link" href={LEGAL_NOTICE_URL} target="_blank" rel="noopener noreferrer">
+            {t('settings.legalNotice')}
+          </a>
+          {/* Regional information: what a country's own rules ask to be reachable
+              from the app (Australia's online safety codes, India's Grievance
+              Officer), in the page's language where the website has it. */}
+          <a class="settings-about-link" href={regionalInformationUrl(language())} target="_blank" rel="noopener noreferrer">
+            {t('settings.regionalInformation')}
           </a>
           {/* The build's own list (vite-licenses.ts). Browsers only: the apps
               have a licences screen of their own that opens it, and in them a
@@ -975,8 +1117,8 @@ const SettingsPanel: Component<Props> = (props) => {
               button; Android's back leaves the app from a page without
               __pingolinBack). */}
           <Show when={!isAndroidShell() && !isIosShell()}>
-            <a class="settings-about-link" href="/licenses.html" target="_blank" rel="noopener noreferrer">
-              Open source licenses
+            <a class="settings-about-link" href={language() === 'en' ? '/licenses.html' : `/licenses-${language()}.html`} target="_blank" rel="noopener noreferrer">
+              {t('settings.openSourceLicenses')}
             </a>
           </Show>
         </div>

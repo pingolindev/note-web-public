@@ -52,6 +52,18 @@ describe('noteDocument', () => {
     expect(noteDocument(card({ notebookId: null, ownerNotebookId: 'owners-nb' }))).toMatchObject({ notebook_id: 'owners-nb' });
   });
 
+  it('a recipient\'s save keeps the owner\'s notebook, though the note window sends its blank one', () => {
+    // NoteModal saves `notebookId: notebookId()`, which is null on a note
+    // shared with us: written as it came, the edit took the note out of the
+    // owner's notebook on the owner's devices.
+    const shared = card({ notebookId: null, ownerNotebookId: 'owners-nb', openedVia: 'share' });
+    expect(noteDocument(shared, { body: 'edited', notebookId: null })).toMatchObject({ body: 'edited', notebook_id: 'owners-nb' });
+    expect(noteDocument(shared, { notebookId: 'one-of-mine' })).toMatchObject({ notebook_id: 'owners-nb' });
+    // Shared with us from no notebook: none, whatever is sent.
+    expect(noteDocument(card({ notebookId: null, ownerNotebookId: null, openedVia: 'share' }), { notebookId: 'one-of-mine' }))
+      .toMatchObject({ notebook_id: null });
+  });
+
   it('what a card leaves out is written as the defaults', () => {
     const bare = card({ checklistItems: undefined, sortOrder: undefined, editMode: undefined, hasAttachments: undefined, notebookId: undefined });
     expect(noteDocument(bare)).toMatchObject({ checklist_items: null, sort_order: 0, edit_mode: 'rich', has_attachments: false, notebook_id: null });

@@ -53,7 +53,9 @@ describe('where the guard sits', () => {
     expect(read('components/ReminderPicker.tsx')).toMatch(/<div class="reminder-picker"[^\n]*onPointerDown=\{keepKeyboardOnTouch\}>/);
   });
   it('the tool dialog does not take the focus from someone typing', () => {
-    expect(read('components/NoteToolDialog.tsx')).toMatch(/if \(!typingHasFocus\(\)\) queueMicrotask\(\(\) => el\.focus\(\)\)/);
+    expect(read('components/NoteToolDialog.tsx')).toMatch(/if \(!props\.focusTitle && !typingHasFocus\(\)\) queueMicrotask\(\(\) => el\.focus\(\)\)/);
+    // A long dialog (a board's card) opens at its title instead, never while someone is typing either.
+    expect(read('components/NoteToolDialog.tsx')).toMatch(/if \(props\.focusTitle && !typingHasFocus\(\)\) queueMicrotask\(\(\) => el\.focus\(\{ preventScroll: true \}\)\)/);
   });
   it('the wrapper around the share panel draws no box', () => {
     expect(read('index.css')).toMatch(/\.share-panel-host \{\s*display: contents;\s*\}/);

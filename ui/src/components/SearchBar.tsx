@@ -17,6 +17,7 @@
  */
 
 import { Component, Show, createSignal } from 'solid-js';
+import { t } from '../lib/i18n';
 
 interface Props {
   onSearch: (query: string) => void;
@@ -63,7 +64,7 @@ const SearchBar: Component<Props> = (props) => {
         ref={inputRef}
         class="search-bar"
         type="search"
-        placeholder="Search notes..."
+        placeholder={t('search.placeholder')}
         value={query()}
         onInput={(e) => handleInput(e.currentTarget.value)}
         // Escape clears, as it does in every other search field. Only when
@@ -75,8 +76,8 @@ const SearchBar: Component<Props> = (props) => {
         <button
           class="search-clear"
           type="button"
-          aria-label="Clear search"
-          title="Clear search"
+          aria-label={t('search.clear')}
+          title={t('search.clear')}
           onClick={clear}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">

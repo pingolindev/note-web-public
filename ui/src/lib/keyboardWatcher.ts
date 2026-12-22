@@ -28,10 +28,11 @@
  *     both) and a same-moment ratio between the two never fires. The iOS
  *     shell is very likely here as well: SwiftUI applies keyboard avoidance
  *     to its hosting frame by default and the Note iOS app's web shell view
- *     takes no `.ignoresSafeArea(.keyboard)` opt-out, but that is inferred
+ *     takes no `.ignoresSafeArea(.keyboard)` opt-out. That is inferred
  *     from the missing opt-out, not measured on a device.
- *   - The keyboard overlays. Mobile Safari and Chrome as plain browsers leave
- *     innerHeight alone and shrink only visualViewport.
+ *   - The keyboard overlays. Mobile Safari leaves innerHeight alone and
+ *     shrinks only visualViewport. Chrome as a plain browser did too until the
+ *     page asked it to resize instead (lib/keyboardResizesContent).
  *
  * The baseline comparison covers both: either way the current height drops
  * below the tallest one seen. Orientation change resets the baseline; the next

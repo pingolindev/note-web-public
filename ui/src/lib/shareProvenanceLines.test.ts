@@ -19,6 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { translate } from './i18n/translate';
 
 /**
  * A note card says two things about sharing, in two fixed slots:
@@ -110,7 +111,8 @@ describe('line 1 — the notebook, whoever owns it', () => {
   it('still says SOMETHING when they shared the notes but not the notebook', () => {
     // We hold their notebook id but no name for it, and the grouping is still
     // why this note is here.
-    expect(line1).toContain("'A notebook'");
+    expect(line1).toContain("t('card.aNotebook')");
+    expect(translate('en', 'card.aNotebook')).toBe('A notebook');
   });
 
   it('carries the shared marker when OUR notebook is shared', () => {
@@ -124,12 +126,15 @@ describe('line 1 — the notebook, whoever owns it', () => {
 
 describe('line 2 — the share fact, in two voices', () => {
   it('outbound is ACTIVE and present tense: "Sharing…"', () => {
-    expect(outbound).toContain('<span>Sharing{withWhom()}</span>');
+    expect(outbound).toContain('<span>{sharingLine()}</span>');
+    expect(translate('en', 'card.sharing')).toBe('Sharing');
+    expect(translate('en', 'card.sharingWith', { count: 2 })).toMatch(/^Sharing with /);
   });
 
   it('names the number of people', () => {
-    expect(outbound).toMatch(/with \$\{recipients\(\)\}/);
-    expect(outbound).toContain("'person' : 'people'");
+    expect(outbound).toContain("t('card.sharingWith', { count: recipients() })");
+    expect(translate('en', 'card.sharingWith', { count: 1 })).toBe('Sharing with 1 person');
+    expect(translate('en', 'card.sharingWith', { count: 3 })).toBe('Sharing with 3 people');
   });
 
   it('prefers the SERVER count over the local notebook roster', () => {
@@ -147,7 +152,8 @@ describe('line 2 — the share fact, in two voices', () => {
     // A note shared on its own has no roster on the client: `shared_by_me` is
     // a bare boolean and the per-note lookup is the N+1 it exists to avoid.
     expect(outbound).toMatch(/recipients\(\) > 0\s*\?/);
-    expect(outbound).toContain(": '';");
+    expect(outbound).toContain(": t('card.sharing');");
+    expect(translate('en', 'card.sharing')).toBe('Sharing');
   });
 
   it('outbound claims no direction it cannot have', () => {
@@ -158,7 +164,10 @@ describe('line 2 — the share fact, in two voices', () => {
   });
 
   it('inbound is PASSIVE and names the agent: "Shared by <who>"', () => {
-    expect(inbound).toContain('Shared by {label}');
+    expect(inbound).toContain('<span>{sharedByLine()}</span>');
+    expect(card).toContain("t('card.sharedBy', { email })");
+    expect(translate('en', 'card.sharedBy', { email: 'alice@example.test' })).toBe('Shared by alice@example.test');
+    expect(translate('en', 'card.sharedByAnotherUser')).toBe('Shared by another user');
   });
 
   it('the two use different glyphs, so direction survives without reading', () => {
@@ -248,6 +257,24 @@ describe('the two provenance lines are aligned', () => {
   it('the inbound glyph is the same 16px as the notebook glyph', () => {
     expect(inbound).toContain('<svg width="16" height="16"');
     expect(line1).toContain('<svg width="16" height="16"');
+  });
+});
+
+describe('line 2 grows for keyboard focus only', () => {
+  /**
+   * A mouse press on Report, Dismiss or Block focuses that button. Keyed on
+   * `:focus-within`, line 2 would wrap between the press and the release, the
+   * strip move down with the card's foot, and the release land on the line:
+   * the click would go to the card and open the note instead.
+   */
+  it('is keyed on :focus-visible inside the card', () => {
+    const code = codeOnly(css);
+    expect(code).toContain('.note-card:has(:focus-visible) .note-card-shared > span');
+    expect(code).toContain('.note-card:has(:focus-visible) .note-card-shared-badge > span');
+  });
+
+  it('never on :focus-within, which a mouse press matches', () => {
+    expect(codeOnly(css)).not.toMatch(/\.note-card:focus-within \.note-card-shared/);
   });
 });
 

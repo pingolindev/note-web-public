@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { dropTrailingEmptyItems, itemsToMarkdown, markdownToItems } from './checklistItems';
+import { dropTrailingEmptyItems, itemsToMarkdown, markdownToItems, withItemIds } from './checklistItems';
 
 const item = (text: string, checked = false) => ({ text, checked });
 
@@ -107,5 +107,29 @@ describe('the round trip through storage the trim has to survive', () => {
     const items = [item('milk', true), item('eggs')];
     expect(itemsToMarkdown(items)).toBe('- [x] milk\n- [ ] eggs');
     expect(markdownToItems(itemsToMarkdown(items))).toEqual(items);
+  });
+});
+
+describe('withItemIds', () => {
+  it('gives each item without an id one of its own', () => {
+    const out = withItemIds([{ text: 'a', checked: false }, { text: 'b', checked: true }]);
+    expect(out.map(i => [i.text, i.checked])).toEqual([['a', false], ['b', true]]);
+    expect(out.every(i => typeof i.id === 'string' && i.id.length > 0)).toBe(true);
+    expect(out[0].id).not.toBe(out[1].id);
+  });
+
+  it('keeps the ids items have, and the same list when nothing changes', () => {
+    const items = [{ id: 'x', text: 'a', checked: false }, { id: 'y', text: 'b', checked: false }];
+    expect(withItemIds(items)).toBe(items);
+  });
+
+  it('a second item with the same id gets a new one', () => {
+    const out = withItemIds([{ id: 'x', text: 'a', checked: false }, { id: 'x', text: 'b', checked: false }]);
+    expect(out[0].id).toBe('x');
+    expect(out[1].id).not.toBe('x');
+  });
+
+  it('keeps the fields an item has', () => {
+    expect(withItemIds([{ text: 'a', checked: false, due: '2027-01-01' } as never])[0]).toMatchObject({ due: '2027-01-01' });
   });
 });

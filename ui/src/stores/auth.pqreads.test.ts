@@ -97,7 +97,7 @@ function stubWindow() {
 }
 
 describe('post-quantum readiness report', () => {
-  it('a browser tab with the root reports bits 1 | 2 for its session, once', async () => {
+  it('a browser tab with the root reports its bits for its session, once: 1 | 2 | 16, and 32 with the writers on', async () => {
     stubWindow();
     tabHoldsKeys(true);
     const { crypto } = await checkAuth();
@@ -105,7 +105,7 @@ describe('post-quantum readiness report', () => {
     expect(reports()).toHaveLength(1);
     const [, init] = reports()[0];
     expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body)).toEqual({ reads: 19, client: 'web' });
+    expect(JSON.parse(init.body)).toEqual({ reads: 19 | 32, client: 'web' });
     // The answer is read: an unread body leaves the request open in the browser.
     expect(lastReport?.bodyUsed).toBe(true);
   });

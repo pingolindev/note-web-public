@@ -264,6 +264,8 @@ html, body, #root {
 .confirm-dialog { max-width: 400px; padding: 24px; }
 .confirm-dialog .modal-header { text-align: left; margin-bottom: 4px; }
 .confirm-dialog .modal-header h2 { font-size: 17px; line-height: 1.35; }
+/* A long tool dialog opens with the focus on its title (NoteToolDialog focusTitle): a place to start, not a control. */
+.note-tool-dialog .modal-header h2[tabindex="-1"]:focus { outline: none; }
 .confirm-dialog .modal-header p { margin-top: 8px; line-height: 1.45; }
 .confirm-actions {
   justify-content: flex-end;
@@ -864,13 +866,13 @@ html, body, #root {
   box-shadow: var(--shadow-hover);
   background: var(--card-bg);
 }
-/* 18px: the "emphasis" role, the same one `.note-card-title` uses. At 15px
+/* 18px, the "emphasis" role, the same one `.note-card-title` uses. At 15px
    it would be (a) smaller than the 16px body text directly underneath it,
    so the field labelled Title would render as a slightly bold first
    paragraph and the hierarchy would be inverted at the exact moment the
    user decides whether to give the note a title, and (b) not one of the
    five type roles. 18 also keeps it over the 16px iOS zoom threshold. The
-   saved note's own title is 22px (`.note-modal-title`), so the field still
+   saved note's own title is 28px (`.note-modal-title`), so the field still
    grows on save rather than shrinking below its own body first. */
 .composer-title {
   width: 100%;
@@ -1128,11 +1130,16 @@ button.chrome-toggle { display: none; }
 @media (prefers-color-scheme: dark) {
   .note-card:hover { border-color: rgba(255,255,255,0.12); }
 }
+/* A word longer than the card (a link, an address)
+   breaks onto the next line instead of running out of
+   sight. break-word, not anywhere: a title whose words
+   fit lays out exactly as it would without it. */
 .note-card-title {
   font-size: 18px;
   font-weight: 600;
   margin-bottom: 6px;
   line-height: 1.3;
+  overflow-wrap: break-word;
 }
 .note-card-preview {
   font-size: 16px;
@@ -1149,6 +1156,10 @@ button.chrome-toggle { display: none; }
   margin: 4px 0;
 }
 .note-card-preview li { margin: 2px 0; }
+/* A link on a card looks like one in the note window (.cm-md-link): a click
+   on it opens the link alone (lib/cardLinks). Without this it took the
+   browser's own blue, which reads poorly on a dark card. */
+.note-card-preview a[href] { color: var(--accent-color); text-decoration: underline; }
 .note-card-preview li.nested { margin-left: 1.2em; }
 .note-card-preview p { margin: 4px 0; }
 .note-card-preview h1 { font-size: 18px; font-weight: 700; margin: 4px 0; }
@@ -1294,19 +1305,31 @@ button.chrome-toggle { display: none; }
 .checklist-badge-shifted {
   right: 30px;
 }
-/* The corner badges own their spots: the title wraps early instead of
-   running under them, and the selection circle drops below them rather
-   than making them dodge left mid-selection. */
-.note-card:has(.pin-badge) .note-card-title,
-.note-card:has(.checklist-badge) .note-card-title {
-  padding-right: 28px;
+/* A card's corner row, laid out so the select circle never covers a
+   board's column counts. From the right: the pin, the card's kind (a
+   list, a board), and the select circle to their left
+   (`.note-card-select`), not below the icons, where it would cover a
+   list's first line or a board's first count. Nothing in the card
+   runs under the row: the title's first line, or with no title the
+   preview's, leaves room for it, and a list or a board with no title
+   starts below it. Over a cover image the row sits on the image.
+   `--corner` is the width of the icons right of the circle. */
+.note-card:has(.pin-badge),
+.note-card:has(.checklist-badge) { --corner: 22px; }
+.note-card:has(.checklist-badge-shifted) { --corner: 44px; }
+.note-card-title::before,
+.note-card:not(:has(.note-card-title)) .note-card-preview::before {
+  content: '';
+  float: right;
+  width: calc(var(--corner, 0px) + 22px);
+  /* One line: 1lh where it is known, else less than one line of either. */
+  height: 1.2em;
+  height: 1lh;
 }
-.note-card:has(.checklist-badge-shifted) .note-card-title {
-  padding-right: 52px;
-}
-.note-card:has(.pin-badge, .checklist-badge) .note-card-select {
-  top: 34px;
-}
+.note-card:has(.note-card-cover) .note-card-title::before,
+.note-card:has(.note-card-cover) .note-card-preview::before { content: none; }
+.note-card:not(:has(.note-card-title, .note-card-cover)) .note-card-board { margin-top: 22px; }
+.note-card:not(:has(.note-card-title, .note-card-cover)) .note-card-checklist { margin-top: 18px; }
 
 /* Color bar at top of card / modal */
 .note-color-bar {
@@ -1369,11 +1392,20 @@ button.chrome-toggle { display: none; }
    wherever it happens, and on a desktop it fires continuously rather than
    once per tap.
 
-   `:focus-within` stays. It is one deliberate move per Tab rather than a side
+   Keyboard focus stays. It is one deliberate move per Tab rather than a side
    effect of crossing the grid, and it is the only way a keyboard reaches the
    full text: a `title` tooltip needs a pointer. (`min-width: 0` on the two
-   rows themselves lives in their own rules above/below; a grouped block here
-   would be the first `{` the source test finds for the badge selector.) */
+   rows themselves lives in their own rules above/below. A grouped block here
+   would be the first `{` the source test finds for the badge selector.)
+
+   Keyed on `:focus-visible`, not `:focus-within`. A mouse press on a
+   button in the action strip focuses that button. With `:focus-within` the
+   line wrapped between the press and the release, the card grew, the strip
+   (pinned to the card's foot) moved down from under the pointer, and the
+   release landed on the line instead: the click went to the card, which
+   opened the note rather than reporting, dismissing or blocking it (measured
+   with a long sharer address). A pointer press on a button does not
+   match `:focus-visible`; a Tab does. */
 .note-card-shared > svg,
 .note-card-shared-badge > svg {
   flex-shrink: 0;
@@ -1386,8 +1418,8 @@ button.chrome-toggle { display: none; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.note-card:focus-within .note-card-shared > span,
-.note-card:focus-within .note-card-shared-badge > span {
+.note-card:has(:focus-visible) .note-card-shared > span,
+.note-card:has(:focus-visible) .note-card-shared-badge > span {
   white-space: normal;
   overflow: visible;
   overflow-wrap: anywhere;
@@ -1834,40 +1866,63 @@ body.notes-dragging .note-card-settling {
 }
 /* The title LINE: the field, the save state, and the toolbar caret.
  *
- * All three share the one line instead of costing a row each: the field is
- * one line of 22px text and both riders are shorter than that, so putting
- * them on the title's own line costs nothing and leaves more of the modal
- * to the editor. */
+ * All three share the title's first line instead of costing a row each: the
+ * field is lines of 28px text and both riders are shorter than one, so
+ * putting them beside its first line costs nothing and leaves more of the
+ * modal to the editor. A title that wraps grows downward; the riders stay on
+ * its first line (`.note-titlebar-riders`). */
 .note-titlebar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-right: 8px;
+}
+/* As tall as the title's first line with its padding (8 + 35 + 4), so the
+   riders sit centred on that line however many lines follow it. */
+.note-titlebar-riders {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-right: 8px;
+  height: 47px;
 }
 .note-titlebar .save-indicator {
   flex: 0 0 auto;
   white-space: nowrap;
 }
-/* Both title fields sit in a flex row, so neither can keep `width: 100%`:
-   an input's default `size` gives it an intrinsic min-width of ~20 characters,
-   which pushes the caret off the right edge of a narrow phone instead of
-   letting the field shrink. `flex: 1; min-width: 0` is what makes it yield. */
-.note-titlebar > input {
+/* The title field sits in a flex row, so it cannot keep `width: 100%`: a
+   field's intrinsic width would push the caret off the right edge of a narrow
+   phone instead of letting the field shrink. `flex: 1; min-width: 0` is what
+   makes it yield. */
+.note-titlebar > .note-modal-title {
   flex: 1;
   min-width: 0;
   width: auto;
 }
+/* 28px, the open note's title (the cards' titles
+   are 18px): well above the 20px of a markdown
+   heading in its text. In the app's face, as the
+   cards' titles are: a field does not inherit
+   it, and would show the browser's own face. */
 .note-modal-title {
   border: none;
   outline: none;
-  font-size: 22px;
+  font-family: inherit;
+  font-size: 28px;
   font-weight: 600;
+  line-height: 1.25;
   background: transparent;
   color: var(--text-primary);
   /* The top is 8px, not 16: with a border-topped toolbar row right under
      the title, more lead above it would just push the text down. 8/4 keeps
      the field clear of the modal's edge. */
   padding: 8px 0 4px 16px;
+  /* A textarea as tall as its lines (NoteModal fitTitle): no handle, no
+     scrollbar, and a long word or link breaks rather than running out. */
+  display: block;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 /* `.composer-title` carries a `margin-bottom` for its stand-alone use; in a
    centred flex row that would just lift the text off the caret's axis, so it
@@ -1875,6 +1930,20 @@ body.notes-dragging .note-card-settling {
    composer card supplies the horizontal inset that `.note-modal-title` has
    to supply for itself. */
 .note-titlebar .composer-title { margin-bottom: 0; }
+/* lib/keepKeyboard holdKeyboard's stand-in: focusable (so the keyboard opens)
+   and unseen. 16px so iOS does not zoom the page to it. */
+.keyboard-hold {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  pointer-events: none;
+}
 /* Formatting toolbar.
  *
  * `.format-toolbar-row` is the flex line holding the scrolling toolbar. The
@@ -2044,6 +2113,10 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 .cm-md-italic { font-style: italic; }
 .cm-md-strike { text-decoration: line-through; color: var(--text-muted); }
 .cm-md-link { color: var(--accent-color); text-decoration: underline; }
+/* A link that opens on a click (lib/linkOpen; the attribute is noteLinks'
+   LINK_ATTRIBUTE). On a line Hybrid shows as markdown the same colour carries
+   no address, and the text caret stays. */
+.cm-md-link[data-href] { cursor: pointer; }
 /* No `.cm-md-underline`: `__x__` decorates as bold, matching CommonMark,
    Obsidian and Android's Markwon. */
 .cm-md-code {
@@ -4218,13 +4291,13 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 
 
 /* Per-card select checkbox (appears on hover, persists when selected).
-   Placed in the top-right corner so it doesn't occlude the title or
-   the first line of preview text; most titles are short enough that
-   the circle doesn't visually fight them over there. */
+   In the card's corner row, left of its corner icons (the pin, a list's or a
+   board's icon; `--corner` above), where the title's first line leaves room
+   for it: never over the card's words. */
 .note-card-select {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 1px;
+  right: calc(8px + var(--corner, 0px));
   width: 28px;
   height: 28px;
   border-radius: 50%;
@@ -4837,14 +4910,55 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
   display: flex;
   align-items: center;
   gap: 8px;
+  position: relative;
 }
+/* "Take a note…" is a button as wide as the box's text, and
+   its ::before covers the whole box, border, padding and
+   corners included: a click on any of it opens a new note, not
+   only on its words. The quick buttons are drawn above it. */
 .composer-placeholder {
   flex: 1;
   cursor: text;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  background: none;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text-muted);
+  text-align: left;
+}
+/* Square, so its corners are reached too: a rounded one leaves them to the
+   page behind. */
+.composer-placeholder::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  cursor: text;
+}
+/* The focus ring goes round the box, where the button's reach is, and keeps
+   the box's round corners. It takes no clicks: they go to the ::before. */
+.composer-placeholder::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.composer-placeholder:focus-visible {
+  outline: none;
+}
+.composer-placeholder:focus-visible::after {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
 }
 .composer-quick-actions {
   display: flex;
   gap: 4px;
+  position: relative;
+  z-index: 1;
 }
 .composer-quick-btn {
   width: 44px;
@@ -5174,6 +5288,14 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+  }
+  /* No hover look on touch: a tapped card stays ":hover" until the next tap
+     elsewhere, so its shadow and border would change under the note window as it
+     shrinks back into the card, and the grid behind would be drawn again for each
+     frame of that. These are the card's own values at rest. */
+  .note-card:hover {
+    box-shadow: none;
+    border-color: var(--border-color);
   }
 
   /* Compose moves to a floating action button, bottom-right: a 56px FAB at
@@ -5614,8 +5736,8 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
     padding: 0;
     flex: 0 0 auto;
   }
-  /* The top caret keeps the full 44×44 and therefore sets the title row's
-     height. That is the right trade: 16+4px of padding around ~30px of title
+  /* The top caret keeps the full 44×44 and therefore sets the height of the
+     title's first line (.note-titlebar-riders). That is the right trade: 16+4px of padding around ~30px of title
      text (50px) with the caret on a 20px row of its own beneath it would take
      70px before a character was typed. One 44px row replaces both. The
      title's own padding is 6px; it is the touch floor, not the padding, that
@@ -5671,6 +5793,9 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
      the tighter of the two, and it takes its horizontal inset from the card. */
   .note-modal-title { padding: 4px 0 2px 12px; }
   .note-titlebar { padding-right: 4px; }
+  /* The caret's 44px touch floor sets the first line's row here (4 + 35 + 2
+     is 41). */
+  .note-titlebar-riders { height: 44px; }
 
   /* The composer becomes the screen while expanded: the inline card is
      unusable at phone size with the keyboard up, and creating a note should
@@ -5899,7 +6024,9 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 
 .share-report-error { font-size: 0.85rem; color: #b91c1c; margin: 0; }
 
-.share-report-done { font-size: 0.9rem; line-height: 1.5; }
+.share-report-done { font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+/* A helpline number stays on one line, wherever its spaces and hyphens are. */
+.share-report-done .helpline-number { white-space: nowrap; }
 .share-report-done code {
   font-size: 1rem;
   letter-spacing: 0.05em;
@@ -6222,3 +6349,596 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 .confirm-link { margin-top: 8px; }
 /* A note someone else shared, whose pictures the reader has not accepted yet (lib/receivedImages). */
 .attachment-hidden { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; color: var(--text-muted, #6b7280); }
+
+/* ── Boards (components/BoardEditor) ─────────────────────────────────────────
+   Columns of cards side by side, each column scrolling on its own. The board
+   fills the note window between the title and the bottom rows (the window has
+   a definite height for a board: maximized, a phone, or the rule below). */
+.board {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.board-full {
+  margin: 4px 24px 0;
+  padding: 8px 12px;
+  border-radius: var(--r-surface);
+  background: var(--warning-container);
+  color: var(--warning-text);
+  font-size: 14px;
+}
+.board-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.board-columns {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* In from the left edge, where iOS and Android take a swipe as Back. */
+  padding: 8px 16px 16px 24px;
+  scroll-padding-inline: 24px 16px;
+  scroll-snap-type: x proximity;
+  overscroll-behavior-x: contain;
+}
+.board-column {
+  flex: 0 0 280px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-secondary);
+  border-radius: var(--r-surface);
+  scroll-snap-align: start;
+}
+.board-column-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px 4px 8px;
+}
+.board-column-title {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-primary);
+  padding: 6px 6px;
+}
+.board-column-title:focus {
+  outline: none;
+  border-color: var(--accent-color);
+  background: var(--card-bg);
+}
+.board-column-title::placeholder { color: var(--text-muted); font-weight: 400; }
+.board-column-count {
+  font-size: 13px;
+  color: var(--text-muted);
+  min-width: 20px;
+  text-align: center;
+}
+.board-column-menu-wrap { position: relative; }
+.board-column-menu-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  border-radius: 50%;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.board-column-menu-btn:hover,
+.board-column-menu-btn[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.board-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 30;
+  min-width: 180px;
+  padding: 4px 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-surface);
+  box-shadow: var(--shadow-lg);
+}
+.board-menu-item {
+  text-align: start;
+  padding: 10px 14px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.board-menu-item:hover:not(:disabled),
+.board-menu-item:focus-visible { background: var(--bg-hover); outline: none; }
+.board-menu-item:disabled { color: var(--text-muted); cursor: default; }
+.board-menu-item.danger { color: var(--error-text); }
+.board-cards {
+  list-style: none;
+  margin: 0;
+  padding: 2px 8px 4px;
+  min-height: 12px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.board-card-item.is-dragging { display: none; }
+.board-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  text-align: start;
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-surface);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
+  /* Held to be picked up: no callout or selection on the way. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.board-card:hover { border-color: var(--outline-variant); }
+/* Dark: a card a step lighter than its column, as paper on the light side is. */
+:root.dark .board-card { background: var(--surface-container-high); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(.light) .board-card { background: var(--surface-container-high); }
+}
+.board-card:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.board-card-title { min-width: 0; white-space: pre-wrap; }
+.board-card-title.untitled { color: var(--text-muted); font-style: italic; }
+/* A card's marks under its title: labels, due date, checklist, details, files, people. */
+.board-card-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.board-card-label,
+.board-label {
+  background: hsl(var(--label-hue, 220) 70% 90%);
+  color: hsl(var(--label-hue, 220) 55% 24%);
+  border-radius: var(--r-pill);
+}
+:root.dark .board-card-label,
+:root.dark .board-label {
+  background: hsl(var(--label-hue, 220) 35% 28%);
+  color: hsl(var(--label-hue, 220) 70% 88%);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(.light) .board-card-label,
+  :root:not([data-theme="light"]):not(.light) .board-label {
+    background: hsl(var(--label-hue, 220) 35% 28%);
+    color: hsl(var(--label-hue, 220) 70% 88%);
+  }
+}
+.board-card-label { padding: 1px 8px; font-weight: 500; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-card-due,
+.board-card-items,
+.board-card-icon { display: inline-flex; align-items: center; gap: 3px; }
+.board-card-due { padding: 1px 6px; border-radius: var(--r-control); }
+.board-card-due.soon { background: var(--warning-container); color: var(--warning-text); }
+.board-card-due.overdue { background: var(--error-container); color: var(--on-error-container); }
+.board-card-items.done { color: var(--success-text); }
+.board-card-people { display: inline-flex; margin-inline-start: auto; }
+.board-card-people .board-avatar + .board-avatar { margin-inline-start: -6px; box-shadow: 0 0 0 2px var(--card-bg); }
+.board-avatar {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--accent-color);
+  color: var(--on-primary);
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.board-drop-placeholder {
+  border: 2px dashed var(--outline-variant);
+  border-radius: var(--r-surface);
+}
+.board-card-drag-clone {
+  transform: rotate(2deg);
+  box-shadow: var(--shadow-lg);
+  opacity: 0.95;
+}
+body.board-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.board-add-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 8px 8px;
+  padding: 8px;
+  min-height: 40px;
+  border: none;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+.board-add-card:hover { background: var(--bg-hover); color: var(--text-primary); }
+.board-card-composer {
+  margin: 2px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.board-card-composer textarea {
+  width: 100%;
+  resize: none;
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent-color);
+  border-radius: var(--r-surface);
+  background: var(--card-bg);
+  color: var(--text-primary);
+}
+.board-card-composer textarea:focus { outline: none; box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18); }
+.board-card-composer-actions { display: flex; align-items: center; gap: 6px; }
+.board-add-column {
+  flex: 0 0 280px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 14px;
+  min-height: 48px;
+  border: 1px dashed var(--outline-variant);
+  border-radius: var(--r-surface);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.board-add-column:hover { background: var(--bg-hover); color: var(--text-primary); }
+.fmt-btn.fmt-btn-wide { gap: 6px; font-size: 14px; }
+
+.note-tool-dialog:has(.board-card-dialog) {
+  max-width: 560px;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+}
+.board-card-section { display: flex; flex-direction: column; gap: 6px; }
+.board-card-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.board-card-section-count { font-weight: 400; color: var(--text-muted); }
+.board-label-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.board-label { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; font-size: 13px; }
+.board-label-remove {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.board-label-input,
+.board-due-input,
+.board-file-pick {
+  font: inherit;
+  font-size: 16px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-control);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-width: 0;
+}
+.board-label-input { flex: 1 1 140px; }
+.board-due-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-people-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.board-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.board-person.on { border-color: var(--accent-color); background: rgba(var(--accent-rgb), 0.12); }
+.board-person:disabled { cursor: default; }
+.board-person.gone .board-person-name { color: var(--text-muted); text-decoration: line-through; }
+.board-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.board-item { display: flex; align-items: center; gap: 4px; }
+.board-item-text {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-primary);
+}
+.board-item-text:focus { outline: none; border-color: var(--accent-color); background: var(--bg-primary); }
+.board-item.done .board-item-text { text-decoration: line-through; color: var(--text-muted); }
+.board-item-add { display: flex; align-items: center; gap: 8px; }
+.board-item-add .board-item-text { border-color: var(--border-color); background: var(--bg-primary); }
+.board-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.board-file { display: flex; align-items: center; gap: 4px; }
+.board-file-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+.board-file-thumb { width: 32px; height: 32px; object-fit: cover; border-radius: 4px; }
+.board-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-card-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  text-align: start;
+}
+.board-card-dialog textarea { width: 100%; box-sizing: border-box; }
+.board-card-dialog-title {
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 6px 8px;
+  resize: none;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-primary);
+}
+.board-card-dialog-details {
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  min-height: 96px;
+  max-height: 50vh;
+  padding: 8px 10px;
+  resize: vertical;
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-surface);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+.board-card-dialog-title:focus,
+.board-card-dialog-details:focus { outline: none; border-color: var(--accent-color); }
+.board-card-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.board-move-dialog {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px 12px;
+  width: 100%;
+  text-align: start;
+}
+.board-move-dialog select { min-width: 0; }
+.board-move-dialog select {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-control);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+.board-move-dialog .btn { grid-column: 1 / -1; justify-self: end; }
+
+/* A board's card in the grid: its first columns and their first cards. */
+.note-card-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.note-card-board-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.note-card-board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-card-board-count { color: var(--text-muted); font-weight: 400; }
+.note-card-board-card {
+  margin-top: 4px;
+  padding: 3px 8px;
+  border-radius: var(--r-control);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Wider than a phone, not maximized: a definite height, so the columns scroll inside. */
+@media (min-width: 601px) {
+  .note-modal.note-modal-board:not(.note-modal-maximized) {
+    max-width: 1100px;
+    height: 85vh;
+    height: 85dvh;
+  }
+}
+
+/* A phone: one column to a screen, the next one peeking in. */
+@media (max-width: 600px) {
+  .board-columns {
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-left: 20px;
+    scroll-padding-inline: 20px 16px;
+  }
+  .board-column,
+  .board-add-column {
+    flex-basis: calc(100vw - 64px);
+    /* A swipe, however quick, goes on by one column. */
+    scroll-snap-stop: always;
+  }
+  .board-card { font-size: 16px; padding: 12px; }
+  .board-column-menu-btn { width: 44px; height: 44px; }
+  .board-add-card { min-height: 44px; }
+}
+
+/* A card's "Remind me" under its due date (BoardCardDialog). */
+.board-remind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.board-remind input { width: 18px; height: 18px; accent-color: var(--accent-color); }
+.board-remind-when { color: var(--text-muted); }
+
+/* A new note from the "Take a note…" row on a wide screen: the window stands
+   where the row is and grows down from it, instead of in the middle of the
+   screen (NoteModal atTop). Not once it is maximized. */
+.note-modal-overlay.note-modal-overlay-at-row:not(:has(.note-modal-maximized)) {
+  align-items: flex-start;
+  padding-top: var(--note-window-top, 32px);
+}
+.note-modal-overlay.note-modal-overlay-at-row .note-modal:not(.note-modal-maximized) {
+  max-height: calc(100vh - var(--note-window-top, 32px) - 32px);
+  max-height: calc(100dvh - var(--note-window-top, 32px) - 32px);
+}
+
+/* The note window growing out of what opened it and shrinking back into
+   its card (lib/noteWindowTransition). Its backdrop is drawn on a layer
+   of its own, so it fades on the compositor, and nothing is drawn again
+   when it stops. While the window moves, a cover in its own colour lies
+   over its content, so the content fades in as the cover fades away
+   (and out as it comes back, closing) instead of showing squeezed. */
+.note-modal-overlay.note-window-overlay {
+  background: transparent;
+}
+.note-modal-overlay.note-window-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  will-change: opacity;
+}
+/* On a touch screen the window keeps a layer of its own while it is open, so
+   moving it starts and stops with nothing drawn again: on a slow phone that
+   drawing took 100 ms and more, at the start of every close. Not on a
+   desktop, where a layer of its own would change how its text is smoothed. */
+@media (pointer: coarse) {
+  .note-modal {
+    will-change: opacity;
+  }
+}
+.note-modal.note-window-moving::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2147483647;
+  background-color: inherit;
+  border-radius: inherit;
+  pointer-events: none;
+}
+/* What the window grows out of: a phone browser's own tap flash would sit
+   over the window as it grows (it is drawn above the page). The growing is
+   the answer to the tap, and the + button keeps its press. */
+.note-card,
+.composer,
+.notes-fab {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Animations off: Settings, Appearance, or the system asks for less motion
+   (lib/motion keeps `data-motion="off"` on <html> then). Nothing slides, grows,
+   fades or pulses: every transition and animation ends at once, so what waits
+   for its end still hears it. The loading spinner and a file's upload bar keep
+   going, as they say that something is still happening. */
+html[data-motion='off'] *,
+html[data-motion='off'] *::before,
+html[data-motion='off'] *::after {
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion='off'] .loading-spinner {
+  animation-duration: 0.8s !important;
+  animation-iteration-count: infinite !important;
+}
+html[data-motion='off'] .upload-progress-busy .upload-bar {
+  animation-duration: 1.1s !important;
+  animation-iteration-count: infinite !important;
+}

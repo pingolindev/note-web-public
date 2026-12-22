@@ -109,6 +109,10 @@ describe('the notes layout setting', () => {
     const { settingsStore, classes, LIST_LAYOUT_CLASS } = await pageLoad(storage);
     expect(settingsStore.settings()).toEqual({
       theme: 'dark', editorMode: 'hybrid', alwaysMaximize: true, interpretMarkdown: true, layout: 'grid',
+      // Saved before "Use a different default on this device" existed: off, following the account.
+      editorModePerDevice: false,
+      // Saved before the Animations switch existed: on, the default.
+      animations: true,
     });
     expect(classes.has(LIST_LAYOUT_CLASS)).toBe(false);
     expect(classes.has('dark')).toBe(true);

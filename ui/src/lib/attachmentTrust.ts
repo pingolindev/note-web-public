@@ -38,6 +38,7 @@
  * rules are testable without a DOM or a network.
  */
 import { decryptWithContentKey } from './crypto';
+import { t } from './i18n';
 
 /** An attachment's metadata as this page opened it. */
 export interface OpenedMeta {
@@ -106,10 +107,9 @@ export function keepOffered(card: { unconfirmed: boolean; held: boolean; seen: b
 }
 
 /** The flag on a card whose file couldn't be confirmed. */
-export const UNCONFIRMED_ATTACHMENT_TITLE = "Couldn't be confirmed";
+export const unconfirmedAttachmentTitle = (): string => t('attachments.unconfirmedTitle');
 /** The line under it. */
-export const UNCONFIRMED_ATTACHMENT_BODY =
-  'Someone who no longer has access to this note could have added or changed this file.';
-export const KEEP_ATTACHMENT_LABEL = 'Keep file';
-export const DELETE_UNCONFIRMED_LABEL = 'Delete';
-export const KEEP_ATTACHMENT_FAILED = "Couldn't keep this file. Try again.";
+export const unconfirmedAttachmentBody = (): string => t('attachments.unconfirmedBody');
+export const keepAttachmentLabel = (): string => t('attachments.keepFile');
+export const deleteUnconfirmedLabel = (): string => t('common.delete');
+export const keepAttachmentFailed = (): string => t('attachments.keepFailed');

@@ -25,6 +25,7 @@ import {
   PDF_PAGE_GAP, clampZoom, currentPage, fitWidth, pageScale, pageTops, pdfFailureText, zoomScroll,
 } from '../lib/pdfLayout';
 import type { PDFDocumentProxy, RenderTask } from '../lib/pdfView';
+import { t } from '../lib/i18n';
 
 interface Props {
   store: AttachmentStore;
@@ -74,9 +75,9 @@ const PdfViewer: Component<Props> = (props) => {
   const tops = createMemo(() => pageTops(heights()));
   const columnWidth = createMemo(() => Math.max(stageWidth(), widest() * scale() + 2 * PDF_PAGE_GAP));
   const columnHeight = createMemo(() => {
-    const t = tops();
+    const pageTop = tops();
     const h = heights();
-    return t.length ? t[t.length - 1] + h[h.length - 1] + PDF_PAGE_GAP : 0;
+    return pageTop.length ? pageTop[pageTop.length - 1] + h[h.length - 1] + PDF_PAGE_GAP : 0;
   });
 
   // The file: decrypted if it is not held yet. Deleted, the viewer closes.
@@ -136,17 +137,17 @@ const PdfViewer: Component<Props> = (props) => {
   const draw = () => {
     const d = doc();
     if (!d || !drawPage || disposed) return;
-    const t = tops();
+    const pageTop = tops();
     const h = heights();
     const sz = sizes();
     const s = scale();
     const top = stage.scrollTop;
     const view = stage.clientHeight;
-    for (let i = 0; i < t.length; i++) {
+    for (let i = 0; i < pageTop.length; i++) {
       const canvas = canvases[i];
       if (!canvas) continue;
       const had = drawn.get(i);
-      const near = t[i] + h[i] >= top - view && t[i] <= top + 2 * view;
+      const near = pageTop[i] + h[i] >= top - view && pageTop[i] <= top + 2 * view;
       if (near) {
         const width = Math.round(sz[i].w * s);
         if (had && had.width === width) continue;
@@ -165,7 +166,7 @@ const PdfViewer: Component<Props> = (props) => {
             });
           })
           .catch(() => { /* cancelled for a newer draw, or the page will not draw */ });
-      } else if (had && !(t[i] + h[i] >= top - 3 * view && t[i] <= top + 4 * view)) {
+      } else if (had && !(pageTop[i] + h[i] >= top - 3 * view && pageTop[i] <= top + 4 * view)) {
         // Far from the screen: let its pixels go.
         had.task?.cancel();
         drawn.delete(i);
@@ -306,25 +307,27 @@ const PdfViewer: Component<Props> = (props) => {
   });
 
   const message = () => failure()
-    ?? (props.store.unavailable()[props.card] ? notHereText(navigator.onLine) : 'Loading...');
+    ?? (props.store.unavailable()[props.card] ? notHereText(navigator.onLine) : t('common.loading'));
 
   return (
     <Portal>
       <div class="attachment-viewer pdf-viewer" role="dialog" aria-modal="true" aria-label={att()?.filename ?? 'PDF'}>
         <div class="viewer-bar">
-          <button ref={closeButton} class="viewer-btn" onClick={props.onClose} aria-label="Close">
+          <button ref={closeButton} class="viewer-btn" onClick={props.onClose} aria-label={t('common.close')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
           <span class="viewer-title">{att()?.filename}</span>
           <Show when={doc() && !failure()}>
             <span class="viewer-count">{current() + 1} / {sizes().length}</span>
           </Show>
-          <button class="viewer-btn" onClick={() => { const a = att(); if (a) void props.store.download(a); }} aria-label="Download">
+          <button class="viewer-btn" onClick={() => { const a = att(); if (a) void props.store.download(a); }} aria-label={t('common.download')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
-          <button class="viewer-btn" onClick={() => { const a = att(); if (a) void props.store.remove(a.id); }} aria-label="Delete">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          <Show when={!props.store.readOnly()}>
+            <button class="viewer-btn" onClick={() => { const a = att(); if (a) void props.store.remove(a.id); }} aria-label={t('common.delete')}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </Show>
         </div>
 
         <div
@@ -347,7 +350,7 @@ const PdfViewer: Component<Props> = (props) => {
                   <div
                     class="pdf-page"
                     role="img"
-                    aria-label={`Page ${i + 1}`}
+                    aria-label={t('pdf.page', { n: i + 1 })}
                     style={{
                       top: `${tops()[i]}px`,
                       left: `${(columnWidth() - size().w * scale()) / 2}px`,

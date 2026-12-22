@@ -40,6 +40,8 @@
  *     source this is.
  */
 
+import { t } from './i18n';
+
 /** `unknown` is the Dockerfile's default; a dev build has no value at all. */
 const RAW_COMMIT = import.meta.env.VITE_BUILD_COMMIT ?? '';
 const RAW_VERSION = import.meta.env.VITE_BUILD_VERSION ?? '';
@@ -58,8 +60,9 @@ export interface BuildInfo {
   commit: string | null;
   /** First 7 characters, which is what a person reads and quotes back. */
   shortCommit: string | null;
-  /** One line for the Settings row. Never empty. */
-  label: string;
+  /** One line for the Settings row. Never empty. Read when shown: without an
+   *  identity it is words, in the language shown at that moment. */
+  readonly label: string;
 }
 
 export function buildInfo(): BuildInfo {
@@ -69,6 +72,11 @@ export function buildInfo(): BuildInfo {
   // A local `npm run build` and `npm run dev` both land here, and saying so is
   // more useful than a blank row or a fake number. Either half alone still
   // identifies the build, so neither missing one blanks the row.
-  const label = [version, shortCommit].filter(Boolean).join(' · ') || 'development build';
-  return { version, commit, shortCommit, label };
+  const identity = [version, shortCommit].filter(Boolean).join(' · ');
+  return {
+    version,
+    commit,
+    shortCommit,
+    get label() { return identity || t('settings.developmentBuild'); },
+  };
 }

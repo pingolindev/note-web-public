@@ -24,6 +24,8 @@ import { lookupDirectoryKeys } from '../lib/recipientKeys';
 import {
   groupBlockedShares, groupHeadline, bannerTitle, type BlockedShareGroup,
 } from '../lib/blockedShareSummary';
+import { t } from '../lib/i18n';
+import { Marked } from '../lib/i18n/Marked';
 
 /**
  * Banner for incoming shares this client refused to open, or opened and could
@@ -119,8 +121,12 @@ export default function BlockedShares() {
             <div class="blocked-share-group">
               <div class="blocked-share-main">
                 <div class="blocked-share-text">
-                  <span class="blocked-share-sender">{groupHeadline(g)}</span>
-                  {'. '}
+                  {/* The headline, as a sentence of its own: "<b>2 notes from alice@example.com</b>." */}
+                  <Marked
+                    words={t('blockedShares.headlineSentence', { headline: groupHeadline(g) })}
+                    tags={{ b: (s) => <span class="blocked-share-sender">{s}</span> }}
+                  />
+                  {' '}
                   {g.reason}
                   <Show when={g.advice}>
                     {' '}<span class="blocked-share-advice">{g.advice}</span>
@@ -131,7 +137,7 @@ export default function BlockedShares() {
                   disabled={busy() === keyOf(g)}
                   onClick={() => dismissGroup(g)}
                 >
-                  {busy() === keyOf(g) ? 'Dismissing…' : 'Dismiss'}
+                  {busy() === keyOf(g) ? t('blockedShares.dismissing') : t('common.dismiss')}
                 </button>
               </div>
               <div class="blocked-share-toggles">
@@ -140,7 +146,7 @@ export default function BlockedShares() {
                   aria-expanded={keyOf(g) in numbers()}
                   onClick={() => void toggleNumber(g)}
                 >
-                  {keyOf(g) in numbers() ? 'Hide security code' : 'Security code'}
+                  {keyOf(g) in numbers() ? t('keyChange.hideSecurityCode') : t('keyChange.securityCode')}
                 </button>
                 <Show when={g.detail}>
                   <button
@@ -148,13 +154,13 @@ export default function BlockedShares() {
                     aria-expanded={expanded() === keyOf(g)}
                     onClick={() => setExpanded(e => (e === keyOf(g) ? null : keyOf(g)))}
                   >
-                    {expanded() === keyOf(g) ? 'Hide details' : 'Details'}
+                    {expanded() === keyOf(g) ? t('blockedShares.hideDetails') : t('blockedShares.details')}
                   </button>
                 </Show>
               </div>
               <Show when={keyOf(g) in numbers()}>
                 <div class="notice-warning-code">
-                  {numbers()[keyOf(g)] ?? 'Security code unavailable'}
+                  {numbers()[keyOf(g)] ?? t('keyChange.securityCodeUnavailable')}
                 </div>
               </Show>
               <Show when={g.detail && expanded() === keyOf(g)}>

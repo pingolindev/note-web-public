@@ -49,6 +49,7 @@ import {
   encryptV2,
   type SecretStreamSodium,
 } from './attachmentFormat';
+import { t } from './i18n';
 
 /** Below this size, whole-buffer operations run synchronously; a worker
  *  round-trip (structured clone + WASM in-worker) isn't worth it for small
@@ -135,7 +136,7 @@ function ensureWorkerReady(): Promise<boolean> {
         if (!p) return;
         pending.delete(d.id);
         if (d.ok) p.resolve(d);
-        else p.reject(new Error('attachment crypto worker failed'));
+        else p.reject(new Error(t('attachments.cryptoWorkerFailed')));
       }
     });
 
@@ -150,7 +151,7 @@ function ensureWorkerReady(): Promise<boolean> {
         worker = null;
         readyPromise = null;
       }
-      for (const p of pending.values()) p.reject(new Error('attachment crypto worker error'));
+      for (const p of pending.values()) p.reject(new Error(t('attachments.cryptoWorkerError')));
       pending.clear();
       if (!ready) { clearTimeout(timer); resolve(false); }
     };
@@ -193,7 +194,7 @@ function expect(w: Worker, id: number): { promise: Promise<WorkerReply>; arm: (m
       // successor that already replaced this worker.
       if (worker === w) { worker = null; readyPromise = null; }
       try { w.terminate(); } catch { /* ignore */ }
-      p.reject(new Error('attachment crypto worker timed out'));
+      p.reject(new Error(t('attachments.cryptoWorkerTimedOut')));
     }, ms);
   };
   return { promise, arm };
@@ -205,7 +206,7 @@ function post(
   timeoutMs: number = OP_TIMEOUT_MS,
 ): Promise<WorkerReply> {
   const w = worker;
-  if (!w) return Promise.reject(new Error('attachment crypto worker unavailable'));
+  if (!w) return Promise.reject(new Error(t('attachments.cryptoWorkerUnavailable')));
   const { promise, arm } = expect(w, msg.id);
   arm(timeoutMs);
   w.postMessage(msg, transfer);
@@ -273,7 +274,7 @@ export async function encryptFile(key: Uint8Array, source: Blob): Promise<Blob> 
       [keyCopy.buffer],
       timeoutFor(source.size),
     );
-    if (!res.blob) throw new Error('attachment encrypt failed');
+    if (!res.blob) throw new Error(t('attachments.encryptFailed'));
     return res.blob;
   }
   return encryptSourceLocally(key, source);
@@ -369,7 +370,7 @@ export async function encryptBlob(key: Uint8Array, data: Uint8Array): Promise<Ui
     const dataBuf = fullBuffer(data);
     const res = await post({ id, type: 'encrypt', key: keyCopy.buffer, data: dataBuf },
       [keyCopy.buffer, dataBuf], timeoutFor(data.length));
-    if (!res.result) throw new Error('attachment encrypt failed');
+    if (!res.result) throw new Error(t('attachments.encryptFailed'));
     return new Uint8Array(res.result);
   }
   return encryptV2(await mainThreadSodium(), key, data);

@@ -21,7 +21,7 @@ import { describe, it, expect, vi } from 'vitest';
 // lib/filters reads the reminders store for the "Has reminder" chip; nothing
 // here needs it, and loading the real one needs a browser.
 vi.mock('../stores/reminders', () => ({
-  remindersStore: { byNoteId: () => new Map([['n-reminder', {}]]) },
+  remindersStore: { nextByNoteId: () => new Map([['n-reminder', {}]]) },
 }));
 
 import { applyFilters, emptyFilters, filtersActive, labelChips } from './filters';
@@ -68,6 +68,16 @@ describe('"Only mine"', () => {
   it('combines with the other chips', () => {
     const lists = [note('my-list', { openedVia: 'vault', noteType: 'checklist' }), note('their-list', { openedVia: 'share', noteType: 'checklist' }), MINE];
     expect(applyFilters(lists, { ...emptyFilters, onlyMine: true, type: 'checklist' }).map(n => n.id)).toEqual(['my-list']);
+  });
+});
+
+describe('the kind chips', () => {
+  const kinds = [note('text'), note('list', { noteType: 'checklist' }), note('board', { noteType: 'board' }), note('future', { noteType: 'sketch' })];
+  it('"Only boards" keeps boards; "Only notes" no longer lists them; "Only lists" is lists', () => {
+    expect(applyFilters(kinds, { ...emptyFilters, type: 'board' }).map(n => n.id)).toEqual(['board']);
+    expect(applyFilters(kinds, { ...emptyFilters, type: 'text' }).map(n => n.id)).toEqual(['text', 'future']);
+    expect(applyFilters(kinds, { ...emptyFilters, type: 'checklist' }).map(n => n.id)).toEqual(['list']);
+    expect(filtersActive({ ...emptyFilters, type: 'board' })).toBe(true);
   });
 });
 

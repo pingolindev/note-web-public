@@ -16,6 +16,8 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t } from './i18n';
+
 /**
  * "Blocked people": the words, and the two small decisions, of the Settings
  * section and of the Block action on an invitation.
@@ -30,15 +32,16 @@
  * The wording is product copy and only changes deliberately. "even
  * after changing their email address" holds because the server applies a
  * block to the account it is tied to, not only to the address (as in Track).
+ * Each word is read when shown, in the language shown (locales, `blocked`).
  */
 export const BLOCKED_PEOPLE = {
-  title: 'Blocked people',
-  description: "People you block can't share notes or notebooks with you, even after changing their email address. They are not notified.",
-  fieldLabel: 'Email address',
-  block: 'Block',
-  unblock: 'Unblock',
-  empty: "You haven't blocked anyone.",
-} as const;
+  get title() { return t('blocked.title'); },
+  get description() { return t('blocked.description'); },
+  get fieldLabel() { return t('blocked.fieldLabel'); },
+  get block() { return t('blocked.block'); },
+  get unblock() { return t('blocked.unblock'); },
+  get empty() { return t('blocked.empty'); },
+};
 
 /** Something@something.something, with no spaces: enough to tell an address from a slip of the hand. */
 const LOOKS_LIKE_AN_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

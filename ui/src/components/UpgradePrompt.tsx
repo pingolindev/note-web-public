@@ -18,6 +18,7 @@
 
 import { Component, Show } from 'solid-js';
 import { getBillingUrl } from '../stores/auth';
+import { t } from '../lib/i18n';
 
 /**
  * The standing end-to-end-encryption assurance shown on every subscription
@@ -72,7 +73,7 @@ const UpgradePrompt: Component<Props> = (props) => {
         when={inNativeShell()}
         fallback={
           <a href={getBillingUrl()} class="btn btn-sm btn-primary" target="_blank" rel="noopener">
-            Upgrade
+            {t('common.upgrade')}
           </a>
         }
       >
@@ -83,7 +84,7 @@ const UpgradePrompt: Component<Props> = (props) => {
                to go rather than offer a button that cannot work, and never fall
                back to the external link. */
             <p class="upgrade-detail">
-              Manage your subscription from the Pingolin account settings on this device.
+              {t('upgrade.manageInShell')}
             </p>
           }
         >
@@ -93,7 +94,7 @@ const UpgradePrompt: Component<Props> = (props) => {
             window.location.href = `${shellScheme()}://open`;
           }}
         >
-          Premium
+          {t('common.premium')}
         </button>
         </Show>
       </Show>

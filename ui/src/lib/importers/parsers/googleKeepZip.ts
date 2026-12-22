@@ -19,6 +19,7 @@
 import JSZip from 'jszip';
 import type { ImportProgress, ImportedAttachment, ImportedNote, ImportedChecklistItem } from '../types';
 import { keepColor } from '../colorMap';
+import { t } from '../../i18n';
 
 /**
  * Parse a Google Takeout `Keep.zip` export. The Takeout layout puts
@@ -36,7 +37,7 @@ export async function* parseGoogleKeepZip(file: Blob): AsyncGenerator<ImportProg
     // needs FileReader, which only a browser has.
     zip = await JSZip.loadAsync(await file.arrayBuffer());
   } catch {
-    yield { kind: 'error', message: "Couldn't open that file. Pick the .zip file from Google Takeout." };
+    yield { kind: 'error', message: t('importer.keepUnreadable') };
     return;
   }
 

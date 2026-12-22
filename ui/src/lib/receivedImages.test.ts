@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { IMAGES_HIDDEN, SHOW_IMAGES, SHOWN_MAX, imagesShownFor, isVisual, parseShown, withShown } from './receivedImages';
+import { SHOWN_MAX, imagesHiddenText, imagesShownFor, isVisual, parseShown, showImagesText, withShown } from './receivedImages';
 
 const reader = (over: Partial<{ own: string[]; accepted: string[]; shown: string[] }> = {}) => ({
   ownNotebook: (id: string) => (over.own ?? []).includes(id),
@@ -62,7 +62,7 @@ describe("pictures in someone else's note", () => {
   });
 
   it('say so in a line and a button', () => {
-    expect(IMAGES_HIDDEN).toBe('Images in this note are hidden.');
-    expect(SHOW_IMAGES).toBe('Show images');
+    expect(imagesHiddenText()).toBe('Images in this note are hidden.');
+    expect(showImagesText()).toBe('Show images');
   });
 });

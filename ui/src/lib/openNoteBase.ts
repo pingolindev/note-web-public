@@ -29,6 +29,7 @@
  * The window keeps the version its text came from (its base) and saves
  * against that, and decides here what to do when the store's row moves.
  */
+import type { ChecklistItem } from './checklistItems';
 
 /** What a save writes: the parts of a note the window edits. */
 export interface NoteSnap {
@@ -37,6 +38,28 @@ export interface NoteSnap {
   labels: readonly string[];
   color: string | null;
   notebookId: string | null;
+  /**
+   * A checklist's items, with their ids, for putting two edits of it
+   * together (lib/checklistMerge). Not compared by `sameSnap`: `body` says
+   * what they say.
+   */
+  items?: readonly ChecklistItem[];
+}
+
+/**
+ * Whether a save is checked against the version the window's text came from.
+ *
+ * Always, except for a text note whose live session is connected: then
+ * everyone's words merge in the session (lib/collab), and the window saves
+ * them on top of the newest version. A checklist has no live session, and a
+ * session that is not connected merges nothing, so both are checked: a save
+ * on an old version is refused (409) and put together with the newer one, or
+ * kept as a conflict copy. If this asked "could anyone else be in this note?"
+ * instead, a shared checklist would save over the other person's change with
+ * no conflict at all.
+ */
+export function savesAgainstBase(note: { checklist: boolean; liveText: boolean }): boolean {
+  return note.checklist || !note.liveText;
 }
 
 export function sameSnap(a: NoteSnap, b: NoteSnap): boolean {
@@ -55,8 +78,10 @@ export type BaseStep =
   | 'advance'
   /** A save is in flight: decide when it has landed. */
   | 'wait'
-  /** Unsaved typing on an old base: leave it. The save is refused (409) and the
-   *  store keeps both, the typing as a "(conflict copy)"; this runs again then. */
+  /** Unsaved typing on an old base: leave it. The save is refused (409): a
+   *  checklist's two edits are put together (lib/checklistMerge), and where
+   *  they clash, or for a text note, the store keeps both, the typing as a
+   *  "(conflict copy)"; this runs again then. */
   | 'keep-typing'
   /** No edits of ours on top of the base: show the newer version. */
   | 'take-theirs'

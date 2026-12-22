@@ -32,6 +32,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemir
 import type { EditorMode } from './editorModeOverrides';
 import { INLINE_IMAGE_LINE } from './inlineImages';
 import { blockScanOf, revealLineOf } from './markdownDecorations';
+import { t } from './i18n';
 
 export interface InlineImageSource {
   /** The decrypted image, once the note window holds it. */
@@ -108,12 +109,14 @@ class InlineImageWidget extends WidgetType {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'cm-inline-image-remove';
-    remove.setAttribute('aria-label', 'Remove from text');
-    remove.title = 'Remove from text';
+    remove.setAttribute('aria-label', t('editor.removeFromText'));
+    remove.title = t('editor.removeFromText');
     remove.textContent = '×';
     remove.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      // A note this reader may only read (lib/noteAccess) keeps its images.
+      if (view.state.readOnly) return;
       const pos = view.posAtDOM(box);
       const line = view.state.doc.lineAt(pos);
       const doc = view.state.doc;

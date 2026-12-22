@@ -144,6 +144,24 @@ describe('forgetAccountData', () => {
     expect(JSON.parse(local.getItem('pingolin_note_cache_accounts')!)).toEqual([OTHER]);
   });
 
+  it("deletes what the erased account kept about others' post-quantum-only statements, entry by entry, and nobody else's", async () => {
+    const { keptKey } = await import('./pqOnlyKept');
+    const member = '11111111-2222-4333-8444-555555555555';
+    seedBrowser();
+    const mine = [keptKey(SUB, member, 'ab'.repeat(32))!, keptKey(SUB, SUB, 'cd'.repeat(32))!];
+    const theirs = keptKey(OTHER, member, 'ab'.repeat(32))!;
+    for (const key of [...mine, theirs]) local.setItem(key, '{"kept":"entry"}');
+    // Named like an entry, but not one: left alone.
+    const lookalike = `pingolin_note_pq_only.v1.note.${SUB}.${member}`;
+    local.setItem(lookalike, 'x');
+
+    await forget.forgetAccountData(SUB);
+
+    for (const key of mine) expect(local.getItem(key), key).toBeNull();
+    expect(local.getItem(theirs)).toBe('{"kept":"entry"}');
+    expect(local.getItem(lookalike)).toBe('x');
+  });
+
   it("deletes the erased account's removal jobs, which a sign-out keeps, and nobody else's", async () => {
     const { rekeyDbName } = await import('./rekeyStore');
     seedBrowser();
@@ -273,9 +291,9 @@ describe('the route', () => {
     expect(p.calls).toEqual(['strip', 'replace https://account.pingolin.com/login']);
   });
 
-  it("ships dev's verifying key, and none for prod", async () => {
+  it("ships dev's and prod's verifying keys", async () => {
     expect(forget.RECEIPT_KEYS_HEX).toEqual({
-      'note.pingolin.com': [],
+      'note.pingolin.com': ['74c9720359279bf9b271d2b0ace9428afc6b60ed961ca275d2b3227dbe37acad'],
       'note.pingolindev.com': ['30d1d7e73d60a9891667d74cb76713d32b835735ff9e2af08054fdd2051f1979'],
     });
     // A real Ed25519 public key (a point on the curve), not a typo of one.
@@ -284,6 +302,9 @@ describe('the route', () => {
     const dev = sodium.from_hex(forget.RECEIPT_KEYS_HEX['note.pingolindev.com'][0]);
     expect(dev).toHaveLength(32);
     expect(() => sodium.crypto_sign_ed25519_pk_to_curve25519(dev)).not.toThrow();
+    const prod = sodium.from_hex(forget.RECEIPT_KEYS_HEX['note.pingolin.com'][0]);
+    expect(prod).toHaveLength(32);
+    expect(() => sodium.crypto_sign_ed25519_pk_to_curve25519(prod)).not.toThrow();
   });
 
   it("with the compiled keys, a receipt signed by the vectors' test key is refused on dev", async () => {
@@ -346,11 +367,13 @@ describe("the route, with the receipt signature's ML-DSA half", () => {
     expect(local.getItem(`pingolin_note_metadata.${SUB}`)).toBeNull();
   });
 
-  it("ships dev's ML-DSA key (the seed script's), and none for prod", async () => {
-    expect(forget.RECEIPT_MLDSA_KEYS_HEX['note.pingolin.com']).toEqual([]);
+  it("ships dev's and prod's ML-DSA keys (the seed script's)", async () => {
+    const prod = forget.RECEIPT_MLDSA_KEYS_HEX['note.pingolin.com'];
+    expect(prod.map((k) => k.length)).toEqual([3904]);
     const dev = forget.RECEIPT_MLDSA_KEYS_HEX['note.pingolindev.com'];
     expect(dev.map((k) => k.length)).toEqual([3904]);
     const { createHash } = await import('node:crypto');
     expect(createHash('sha256').update(Buffer.from(dev[0], 'hex')).digest('hex')).toBe('c676d7e234a5591a5de94c958d371bd5ae5fc388ab132cbdc2925ffc399c5842');
+    expect(createHash('sha256').update(Buffer.from(prod[0], 'hex')).digest('hex')).toBe('596848debff88275e2d60c223656e7b8a67fc9a68655f66e841fc74162d4c381');
   });
 });

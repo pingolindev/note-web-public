@@ -17,7 +17,8 @@
  */
 
 /**
- * Per-note editor-mode pins: the rule, with no storage and no imports.
+ * Per-note editor-mode pins: the rule, with no storage (the one import is the
+ * words for a mode's name).
  *
  * The global setting is the DEFAULT for every note. Changing the mode while a
  * specific note is open pins that note; setting it back to whatever the global
@@ -33,6 +34,7 @@
  * just because somebody looked at a note in a different mode. A pin must never
  * touch the note.
  */
+import { t } from './i18n';
 
 export type EditorMode = 'hybrid' | 'markdown' | 'preview';
 
@@ -45,9 +47,9 @@ const MODES: readonly string[] = ['hybrid', 'markdown', 'preview'];
  *  the click cannot disagree about what comes next. */
 export const MODE_CYCLE: readonly EditorMode[] = ['hybrid', 'markdown', 'preview'];
 
-/** Display name for a mode. */
+/** Display name for a mode, in the language shown. */
 export function modeName(m: EditorMode): string {
-  return m === 'hybrid' ? 'Hybrid' : m === 'markdown' ? 'Markdown' : 'Preview';
+  return m === 'hybrid' ? t('editor.modeHybrid') : m === 'markdown' ? t('editor.modeMarkdown') : t('editor.modePreview');
 }
 
 /** Where the next click goes. The button shows the mode you are IN; without

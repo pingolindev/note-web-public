@@ -123,8 +123,9 @@ describe('confirmations', () => {
     // eight destructive actions ConfirmDialog lists, the two note-delete paths
     // (the grid's and the open note's), web sign-out (which both native shells
     // confirm too), an invitation's block of its sender, which asks what a
-    // note's card asks, and "I'm 18 now", which accepts the Terms.
-    expect(calls.length).toBe(13);
+    // note's card asks, "I'm 18 now", which accepts the Terms, and a board's
+    // two: deleting a column (with its cards) and deleting a card.
+    expect(calls.length).toBe(15);
     for (const call of calls) {
       expect(call, 'missing confirmLabel').toContain('confirmLabel:');
       expect(call, 'missing message').toContain('message:');

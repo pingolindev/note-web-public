@@ -31,6 +31,7 @@ import { ALLOWED_TYPES, fitsUploadLimit, uploadFile } from '../attachmentUpload'
 import { makeCover, type NoteCover } from '../noteCover';
 import { sendWrite, writesForRun, type Writes } from './rateLimit';
 import type { ImportFiles, ImportProgress, ImportState, ImportedAttachment, ImportedNote } from './types';
+import { t } from '../i18n';
 
 /** A note this run created: what its files are sealed under, and what it holds. */
 interface Created {
@@ -73,7 +74,7 @@ export async function ingestProgress(
   opts: IngestOptions = {},
 ): Promise<void> {
   if (!isCryptoReady()) {
-    onState({ kind: 'error', message: "Your notes aren't unlocked yet. Sign in again, then try again." });
+    onState({ kind: 'error', message: t('importer.notUnlocked') });
     return;
   }
 
@@ -269,6 +270,7 @@ async function createItem(
   // the app would normally give a new note.
   if (note.sortOrder !== undefined) content.sort_order = note.sortOrder;
   if (note.editMode !== undefined) content.edit_mode = note.editMode;
+  if (note.boardState) content.board_state = note.boardState;
   if (note.notebookId != null) content.notebook_id = note.notebookId;
 
   // Client-generate the item id (as createNote and the Android app do) so the

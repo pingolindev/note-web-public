@@ -19,6 +19,7 @@
 import { Component, Show } from 'solid-js';
 import { authStore } from '../stores/auth';
 import { keysUnavailableCopy, offersPortalUnlock } from '../lib/lockedCopy';
+import { t } from '../lib/i18n';
 
 /**
  * Shown while this tab is signed in but holds no E2EE keys, so the app is locked:
@@ -46,14 +47,14 @@ const KeysUnavailableNotice: Component = () => (
         <div class="keys-unavailable-actions">
           <Show when={offersPortalUnlock(reason)}>
             <a class="btn btn-sm keys-unavailable-unlock" href={authStore.unlockUrl()}>
-              Unlock
+              {t('locked.unlock')}
             </a>
           </Show>
           <button
             type="button"
             class="keys-unavailable-dismiss"
             onClick={() => authStore.dismissKeysUnavailable()}
-            aria-label="Hide this notice"
+            aria-label={t('locked.hideNotice')}
           >
             ×
           </button>

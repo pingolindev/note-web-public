@@ -35,7 +35,7 @@
 
 import { isSharedBatch } from './shellShared';
 
-export type NewNoteMode = 'text' | 'checklist';
+export type NewNoteMode = 'text' | 'checklist' | 'board';
 
 export interface NewNoteRequest {
   mode: NewNoteMode;
@@ -101,9 +101,10 @@ export function parseNewNoteLink(fragment: string | null | undefined): NewNoteRe
 
   try {
     const params = new URLSearchParams(fragment.startsWith('#') ? fragment.slice(1) : fragment);
-    // Anything other than the one alternate mode is text. An unrecognised type
-    // must not produce a third state.
-    const mode: NewNoteMode = params.get('type') === 'checklist' ? 'checklist' : 'text';
+    // Anything other than the alternate modes is text. An unrecognised type
+    // must not produce another state.
+    const type = params.get('type');
+    const mode: NewNoteMode = type === 'checklist' || type === 'board' ? type : 'text';
     const shared = params.get('shared');
     return {
       mode,

@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { bareType, clockText, isAudio, micErrorText, pickRecordingType, recordingName } from './voiceRecording';
+import { translate } from './i18n/translate';
 
 describe('voiceRecording', () => {
   it('records AAC where it can, then plain MP4, then WebM Opus', () => {
@@ -38,6 +39,8 @@ describe('voiceRecording', () => {
     const at = new Date(2026, 10, 27, 9, 5);
     expect(recordingName(at, 'audio/mp4;codecs=mp4a.40.2')).toBe('Recording 2026-11-27 09.05.m4a');
     expect(recordingName(at, 'audio/webm;codecs=opus')).toBe('Recording 2026-11-27 09.05.webm');
+    // The word is the locale files' (written into the note in the language shown); the date and time are the same in every language.
+    expect(recordingName(at, 'audio/mp4')).toBe(`${translate('en', 'voice.recordingName', { date: '2026-11-27', time: '09.05' })}.m4a`);
     expect(recordingName(at, 'audio/ogg')).toBe('Recording 2026-11-27 09.05.ogg');
   });
 

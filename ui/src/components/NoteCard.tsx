@@ -24,12 +24,15 @@ import { remindersStore } from '../stores/reminders';
 import { selectionStore } from '../stores/selection';
 import { formatReminder } from '../lib/reminderSchedule';
 import { mathReady, renderMarkdown } from '../lib/markdown';
+import { cardClickAction, cardExcerpt } from '../lib/cardLinks';
 import { sanitizeHtml } from '../lib/sanitizeHtml';
 import { sharesInboxStore } from '../stores/sharesInbox';
 import { canWriteNote } from '../lib/dropOrder';
 import { noteColorValue } from '../lib/noteColor';
 import { openNoteLabel } from '../lib/noteCardLabel';
 import { receivedImagesStore } from '../stores/receivedImages';
+import { parseMarkdown } from '../lib/board/markdown';
+import { t } from '../lib/i18n';
 
 export type ViewMode = 'active' | 'archived' | 'trash' | 'reminders' | 'inbox';
 
@@ -40,6 +43,8 @@ interface Props {
   onClick: () => void;
   onPin?: (e: Event) => void;
   onCopy?: (e: Event) => void;
+  /** A board's "Duplicate", in place of Copy (lib/board/duplicate). */
+  onDuplicate?: (e: Event) => void;
   onArchive?: (e: Event) => void;
   onDelete: (e: Event) => void;
   onShare?: (e: Event) => void;
@@ -47,6 +52,8 @@ interface Props {
   /** Inbox (shared-with-me) recipient-consent actions. */
   onDismiss?: (e: Event) => void;
   onBlock?: (e: Event) => void;
+  /** Report it as unlawful (components/ShareReport): every shared item can be reported. */
+  onReport?: (e: Event) => void;
   /** Pointer-down intent hook: the parent wires drag logic on pointer events
    * rather than HTML5 drag-drop. Fires with the raw PointerEvent and the
    * card's note id; the handler decides whether to start a drag. */
@@ -75,13 +82,16 @@ const NoteCard: Component<Props> = (props) => {
     mathReady();
     const body = props.note.body;
     if (!body) return '';
-    const truncated = body.length > 500 ? body.slice(0, 500) + '...' : body;
-    return sanitizeHtml(renderMarkdown(truncated));
+    // An address the cut would split ends the excerpt before it (lib/cardLinks).
+    return sanitizeHtml(renderMarkdown(cardExcerpt(body)));
   });
 
   const hasContent = () => !!props.note.body?.trim();
 
   const isChecklist = () => props.note.noteType === 'checklist' && !!props.note.checklistItems;
+  const isBoard = () => props.note.noteType === 'board';
+  /** A board's columns as its text has them (lib/board/model writes it), for the card. */
+  const boardColumns = createMemo(() => (isBoard() ? parseMarkdown(props.note.body ?? '').columns : []));
   const uncheckedItems = () => (props.note.checklistItems || []).filter(i => !i.checked);
   const checkedCount = () => (props.note.checklistItems || []).filter(i => i.checked).length;
 
@@ -130,7 +140,19 @@ const NoteCard: Component<Props> = (props) => {
       e.stopPropagation();
       return;
     }
-    if (isSelectable() && (selectionStore.isSelectionMode() || e.ctrlKey || e.metaKey)) {
+    // A link in the preview opens by itself (a target=_blank anchor), and its
+    // click opens only the link: the note opens from anywhere else on the
+    // card. While cards are being selected, a click on a link selects too,
+    // and the link stays shut (lib/cardLinks).
+    const action = cardClickAction({
+      selectable: isSelectable(),
+      selecting: selectionStore.isSelectionMode(),
+      onLink: !!(e.target as Element | null)?.closest?.('.note-card-preview a[href]'),
+      modifier: e.ctrlKey || e.metaKey,
+    });
+    if (action === 'link') return;
+    if (action === 'select') {
+      e.preventDefault();
       e.stopPropagation();
       selectionStore.toggle(props.note.id);
       return;
@@ -234,8 +256,8 @@ const NoteCard: Component<Props> = (props) => {
       <Show when={isSelectable()}>
       <button
         class="note-card-select"
-        title={isSelected() ? 'Deselect' : 'Select note'}
-        aria-label={isSelected() ? 'Deselect note' : 'Select note'}
+        title={isSelected() ? t('card.deselect') : t('card.selectNote')}
+        aria-label={isSelected() ? t('card.deselectNote') : t('card.selectNote')}
         onClick={(e) => { e.stopPropagation(); selectionStore.toggle(props.note.id); }}
       >
         <Show when={isSelected()} fallback={
@@ -266,13 +288,29 @@ const NoteCard: Component<Props> = (props) => {
         />
       </Show>
       <Show when={props.note.isPinned && props.viewMode !== 'trash'}>
-        <span class="pin-badge" title="Pinned">
+        <span class="pin-badge" title={t('card.pinned')}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>
         </span>
       </Show>
       {/* Corner marker so a checklist is identifiable at a glance, as on
           mobile. Same glyph as the checklist filter chip. Shifts left when a
           pin already occupies the corner. */}
+      <Show when={isBoard()}>
+        <span
+          class={
+            props.note.isPinned && props.viewMode !== 'trash'
+              ? 'checklist-badge checklist-badge-shifted'
+              : 'checklist-badge'
+          }
+          title={t('card.board')}
+          role="img"
+          aria-label={t('card.board')}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="8" y1="7" x2="8" y2="15"/><line x1="12" y1="7" x2="12" y2="11"/><line x1="16" y1="7" x2="16" y2="13"/>
+          </svg>
+        </span>
+      </Show>
       <Show when={isChecklist()}>
         <span
           class={
@@ -280,9 +318,9 @@ const NoteCard: Component<Props> = (props) => {
               ? 'checklist-badge checklist-badge-shifted'
               : 'checklist-badge'
           }
-          title="Checklist"
+          title={t('card.checklist')}
           role="img"
-          aria-label="Checklist"
+          aria-label={t('card.checklist')}
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="3 6 4.5 7.5 7.5 4.5" />
@@ -297,8 +335,29 @@ const NoteCard: Component<Props> = (props) => {
       <Show when={props.note.title}>
         <h3 class="note-card-title">{props.note.title}</h3>
       </Show>
+      {/* A board: its first columns, each with how many cards it has and its first few. */}
+      <Show when={isBoard() && boardColumns().length > 0}>
+        <div class="note-card-board">
+          <For each={boardColumns().slice(0, 4)}>
+            {(col) => (
+              <div class="note-card-board-column">
+                <div class="note-card-board-head">
+                  <span class="note-card-board-name">{col.title || t('board.untitledColumn')}</span>
+                  <span class="note-card-board-count" title={t('board.cards', { count: col.cards.length })}>{col.cards.length}</span>
+                </div>
+                <For each={col.cards.slice(0, 3)}>
+                  {(card) => <div class="note-card-board-card">{card.title || t('board.untitledCard')}</div>}
+                </For>
+                <Show when={col.cards.length > 3}>
+                  <div class="note-card-checklist-more">{t('card.moreItems', { count: col.cards.length - 3 })}</div>
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
       <Show when={isChecklist()} fallback={
-        <Show when={hasContent()}>
+        <Show when={hasContent() && !isBoard()}>
           <div class="note-card-preview" innerHTML={previewHtml()} />
         </Show>
       }>
@@ -316,12 +375,12 @@ const NoteCard: Component<Props> = (props) => {
             )}
           </For>
           <Show when={uncheckedItems().length > 5}>
-            <div class="note-card-checklist-more">+ {uncheckedItems().length - 5} more</div>
+            <div class="note-card-checklist-more">{t('card.moreItems', { count: uncheckedItems().length - 5 })}</div>
           </Show>
           <Show when={checkedCount() > 0}>
             <div class="note-card-checklist-completed">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-              <span>{checkedCount()} completed</span>
+              <span>{t('card.completed', { count: checkedCount() })}</span>
             </div>
           </Show>
         </div>
@@ -354,7 +413,7 @@ const NoteCard: Component<Props> = (props) => {
           // A sender can share notes out of a notebook without sharing the
           // notebook object. We hold their id but no name for it, and "a
           // notebook" is still the right answer: it is why this note is here.
-          const label = () => name() ?? (props.note.ownerNotebookId ? 'A notebook' : null);
+          const label = () => name() ?? (props.note.ownerNotebookId ? t('card.aNotebook') : null);
           if (!label()) return null;
           // Our own notebook, and we have shared it: the same marker the
           // sidebar row carries, so "this notebook is shared" reads the same
@@ -367,7 +426,7 @@ const NoteCard: Component<Props> = (props) => {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
               <span>{label()}</span>
               <Show when={notebookIsShared()}>
-                <span class="note-card-notebook-shared" role="img" aria-label="Shared notebook" title="This notebook is shared">
+                <span class="note-card-notebook-shared" role="img" aria-label={t('card.sharedNotebook')} title={t('card.notebookIsShared')}>
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
                     <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
@@ -383,18 +442,24 @@ const NoteCard: Component<Props> = (props) => {
         {(() => {
           const share = sharesInboxStore.getByItemId(props.note.id);
           if (!share) return null;
-          const label = share.sharerEmail ?? 'another user';
+          // The sender's address, or none: then "another user", a line of its
+          // own (a language words it differently from an address).
+          const email = share.sharerEmail ?? null;
           // 'unverified' = first contact (TOFU): either the wrap was unsigned,
           // or it was signed but we hold no pin for this sender yet. Either way
           // the sender's identity rests on the server's word until they are
           // pinned, so say so rather than implying a checked identity.
           const unverified = share.wrapTrust === 'unverified';
+          const sharedByTitle = () => email === null
+            ? (unverified ? t('card.sharedByAnotherUserNotVerifiedYet') : t('card.sharedByAnotherUser'))
+            : (unverified ? t('card.sharedByNotVerifiedYet', { email }) : t('card.sharedBy', { email }));
+          const sharedByLine = () => email === null
+            ? (unverified ? t('card.sharedByAnotherUserUnverified') : t('card.sharedByAnotherUser'))
+            : (unverified ? t('card.sharedByUnverified', { email }) : t('card.sharedBy', { email }));
           return (
             <div
               class="note-card-shared"
-              title={unverified
-                ? `Shared by ${label} (not verified yet)`
-                : `Shared by ${label}`}
+              title={sharedByTitle()}
             >
               {/* LINE 2, INBOUND. An arrow into a tray, not the outbound share
                   nodes: direction should be readable without reading. Where it
@@ -405,7 +470,7 @@ const NoteCard: Component<Props> = (props) => {
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="3" x2="12" y2="15"/>
               </svg>
-              <span>Shared by {label}{unverified ? ' (unverified)' : ''}</span>
+              <span>{sharedByLine()}</span>
             </div>
           );
         })()}
@@ -446,23 +511,24 @@ const NoteCard: Component<Props> = (props) => {
             const id = props.note.notebookId;
             return id ? notebooksStore.getNotebookShares(id).length : 0;
           };
-          const withWhom = () =>
+          // "Sharing", or "Sharing with 3 people": a whole line each, the
+          // count a plural.
+          const sharingLine = () =>
             recipients() > 0
-              ? ` with ${recipients()} ${recipients() === 1 ? 'person' : 'people'}`
-              : '';
+              ? t('card.sharingWith', { count: recipients() })
+              : t('card.sharing');
           return (
             <div
               class="note-card-shared-badge"
               title={recipients() > 0
-                ? `You are sharing this, with everyone in its notebook (${recipients()} ` +
-                  `${recipients() === 1 ? 'person' : 'people'})`
-                : 'You are sharing this note'}
+                ? t('card.sharingNotebookTitle', { count: recipients() })
+                : t('card.sharingTitle')}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
                 <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
               </svg>
-              <span>Sharing{withWhom()}</span>
+              <span>{sharingLine()}</span>
             </div>
           );
         })()}
@@ -472,25 +538,25 @@ const NoteCard: Component<Props> = (props) => {
           is safe, and a row that looks identical to a synced one invites the
           person to close the app believing the server already has it. */}
       <Show when={props.note.pendingSync}>
-        <div class="note-card-pending-badge" title="Saved on this device. It syncs when you're back online.">
+        <div class="note-card-pending-badge" title={t('card.savedOnDevice')}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
           </svg>
-          <span>Not synced</span>
+          <span>{t('card.notSynced')}</span>
         </div>
       </Show>
 
       <Show when={props.note.hasAttachments}>
-        <div class="note-card-attachment-badge" title="Has attachments">
+        <div class="note-card-attachment-badge" title={t('card.hasAttachments')}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
           </svg>
         </div>
       </Show>
 
-      <Show when={remindersStore.byNoteId().get(props.note.id) && props.viewMode !== 'trash'}>
+      <Show when={remindersStore.nextByNoteId().get(props.note.id) && props.viewMode !== 'trash'}>
         {(() => {
-          const r = remindersStore.byNoteId().get(props.note.id)!;
+          const r = remindersStore.nextByNoteId().get(props.note.id)!;
           const past = new Date(r.triggerAt).getTime() < Date.now();
           return (
             <span class={past ? 'reminder-chip reminder-chip-past' : 'reminder-chip'} title={formatReminder(r.triggerAt)}>
@@ -505,18 +571,25 @@ const NoteCard: Component<Props> = (props) => {
           not shown on the shared-with-me inbox, which gets its own consent set. */}
       <Show when={props.viewMode !== 'trash' && props.viewMode !== 'inbox'}>
         <div class="note-card-actions" onClick={(e) => e.stopPropagation()}>
-          <button class="card-action" onClick={props.onPin} title={props.note.isPinned ? 'Unpin' : 'Pin'}>
+          <button class="card-action" onClick={props.onPin} title={props.note.isPinned ? t('card.unpin') : t('card.pin')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill={props.note.isPinned ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2">
               <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/>
             </svg>
           </button>
-          <button class="card-action" onClick={props.onShare} title="Share">
+          <button class="card-action" onClick={props.onShare} title={t('common.share')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
           </button>
-          <button class="card-action" onClick={props.onCopy} title="Copy">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-          <button class="card-action" onClick={props.onArchive} title={props.viewMode === 'archived' ? 'Move to Notes' : 'Archive'}>
+          {/* On a board, a copy to work in (a new board from this one), not its text. */}
+          <Show when={isBoard() && props.onDuplicate} fallback={
+            <button class="card-action" onClick={props.onCopy} title={t('common.copy')}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+          }>
+            <button class="card-action" onClick={props.onDuplicate} title={t('board.duplicate')} aria-label={t('board.duplicate')}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h11"/><line x1="14.5" y1="11.5" x2="14.5" y2="17.5"/><line x1="11.5" y1="14.5" x2="17.5" y2="14.5"/></svg>
+            </button>
+          </Show>
+          <button class="card-action" onClick={props.onArchive} title={props.viewMode === 'archived' ? t('card.moveToNotes') : t('common.archive')}>
             <Show when={props.viewMode === 'archived'}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
             </Show>
@@ -524,7 +597,7 @@ const NoteCard: Component<Props> = (props) => {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
             </Show>
           </button>
-          <button class="card-action" onClick={props.onDelete} title="Delete">
+          <button class="card-action" onClick={props.onDelete} title={t('common.delete')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           </button>
         </div>
@@ -533,10 +606,10 @@ const NoteCard: Component<Props> = (props) => {
       {/* Trash actions */}
       <Show when={props.viewMode === 'trash'}>
         <div class="note-card-actions" onClick={(e) => e.stopPropagation()}>
-          <button class="card-action" onClick={props.onRestore} title="Restore">
+          <button class="card-action" onClick={props.onRestore} title={t('common.restore')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
           </button>
-          <button class="card-action card-action-danger" onClick={props.onDelete} title="Delete forever">
+          <button class="card-action card-action-danger" onClick={props.onDelete} title={t('common.deleteForever')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
           </button>
         </div>
@@ -545,12 +618,17 @@ const NoteCard: Component<Props> = (props) => {
       {/* Inbox (shared-with-me) recipient-consent actions */}
       <Show when={props.viewMode === 'inbox'}>
         <div class="note-card-actions" onClick={(e) => e.stopPropagation()}>
-          <button class="card-action" onClick={props.onDismiss} title="Dismiss from inbox">
+          <button class="card-action" onClick={props.onDismiss} title={t('card.dismissFromInbox')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
-          <button class="card-action card-action-danger" onClick={props.onBlock} title="Block sender">
+          <button class="card-action card-action-danger" onClick={props.onBlock} title={t('card.blockSender')}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
           </button>
+          <Show when={props.onReport}>
+            <button class="card-action" onClick={props.onReport} title={t('report.open')} aria-label={t('report.open')}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+            </button>
+          </Show>
         </div>
       </Show>
     </div>

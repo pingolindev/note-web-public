@@ -28,12 +28,15 @@
  *
  * Pure, so that rule has a test.
  */
+
+import { t } from './i18n';
+
 export interface SharerGroup<N> {
   sharer: string;
+  /** Whether the shares named who shared them: the label has a sentence of its own otherwise. */
+  known: boolean;
   notes: N[];
 }
-
-const UNKNOWN_SENDER = 'Unknown sender';
 
 export function groupBySharer<N extends { id: string }>(
   shares: readonly { sharerEmail: string | null; note: N | null }[],
@@ -42,8 +45,8 @@ export function groupBySharer<N extends { id: string }>(
   const groups = new Map<string, SharerGroup<N>>();
   for (const s of shares) {
     if (!s.note || !shown.has(s.note.id)) continue;
-    const key = s.sharerEmail ?? UNKNOWN_SENDER;
-    if (!groups.has(key)) groups.set(key, { sharer: key, notes: [] });
+    const key = s.sharerEmail ?? t('inbox.unknownSender');
+    if (!groups.has(key)) groups.set(key, { sharer: key, known: s.sharerEmail != null, notes: [] });
     groups.get(key)!.notes.push(s.note);
   }
   // Stable alphabetical ordering by sharer email so the groups don't

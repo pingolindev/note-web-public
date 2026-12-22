@@ -22,12 +22,11 @@ import { notesStore } from '../stores/notes';
 import { remindersStore } from '../stores/reminders';
 import { sharesInboxStore } from '../stores/sharesInbox';
 import { shareHealthStore } from '../stores/shareHealth';
+import { t } from '../lib/i18n';
 
 /** The badge's words for `count` people not receiving a notebook's notes. */
 function notReceivingTitle(count: number): string {
-  return count === 1
-    ? "1 person can't read everything in this notebook. Open Share to see why."
-    : `${count} people can't read everything in this notebook. Open Share to see why.`;
+  return t('sidebar.notReceiving', { count });
 }
 import SharedNotebooks from './SharedNotebooks';
 import { confirmAction } from './ConfirmDialog';
@@ -95,10 +94,11 @@ const Sidebar: Component<Props> = (props) => {
   };
 
   const deleteLabel = async (label: string) => {
+    const question = t('sidebar.removeLabelQuestion', { label });
     if (!(await confirmAction({
-      message: `Remove "${label}" from all notes?`,
-      detail: "Notes won't be deleted. Only the label comes off them, and adding it back means retyping it on each note.",
-      confirmLabel: 'Remove label',
+      message: question,
+      detail: t('sidebar.removeLabelDetail'),
+      confirmLabel: t('sidebar.removeLabel'),
       destructive: true,
     }))) return;
     for (const n of notesStore.notes().filter(n => n.labels.includes(label))) {
@@ -129,10 +129,11 @@ const Sidebar: Component<Props> = (props) => {
   };
 
   const handleDelete = async (nb: Notebook) => {
+    const question = t('sidebar.deleteNotebookQuestion', { name: nb.name });
     if (await confirmAction({
-      message: `Delete notebook "${nb.name}"?`,
-      detail: 'Notes inside will become uncategorized. They are not deleted, and anyone you shared them with through this notebook loses access.',
-      confirmLabel: 'Delete notebook',
+      message: question,
+      detail: t('sidebar.deleteNotebookDetail'),
+      confirmLabel: t('sidebar.deleteNotebook'),
       destructive: true,
     })) {
       // Forward secrecy: revoke + rotate any shared child notes before the
@@ -150,21 +151,21 @@ const Sidebar: Component<Props> = (props) => {
        landmark list has something to jump to and the hamburger's
        aria-controls has a target. The id is the target of that aria-controls
        (NotesView's header button). */
-    <nav class="sidebar" id="note-sidebar" aria-label="Notebooks and labels">
+    <nav class="sidebar" id="note-sidebar" aria-label={t('sidebar.notebooksAndLabels')}>
       <div class="sidebar-section">
         <button
           class={props.selectedNotebook === null && !props.showReminders ? 'sidebar-item active' : 'sidebar-item'}
           onClick={() => props.onSelect(null)}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-          All notes
+          {t('sidebar.allNotes')}
         </button>
         <button
           class={props.showReminders ? 'sidebar-item active' : 'sidebar-item'}
           onClick={props.onSelectReminders}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 1 7 7c0 2.6.8 5.1 2.3 7.3.4.6-.1 1.4-.9 1.4H3.6c-.8 0-1.3-.8-.9-1.4C4.2 14.1 5 11.6 5 9a7 7 0 0 1 7-7z"/><path d="M9 21a3 3 0 0 0 6 0"/></svg>
-          <span class="sidebar-item-name">Reminders</span>
+          <span class="sidebar-item-name">{t('common.reminders')}</span>
           <Show when={remindersStore.upcoming().length > 0}>
             <span class="sidebar-item-count">{remindersStore.upcoming().length}</span>
           </Show>
@@ -174,13 +175,13 @@ const Sidebar: Component<Props> = (props) => {
           onClick={props.onSelectInbox}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
-          <span class="sidebar-item-name">Shared with me</span>
+          <span class="sidebar-item-name">{t('common.sharedWithMe')}</span>
           <Show when={sharesInboxStore.unreadCount() > 0} fallback={
             <Show when={sharesInboxStore.sharedNotes().length > 0}>
               <span class="sidebar-item-count">{sharesInboxStore.sharedNotes().length}</span>
             </Show>
           }>
-            <span class="sidebar-item-count sidebar-item-unread" title="New shares">
+            <span class="sidebar-item-count sidebar-item-unread" title={t('sidebar.newShares')}>
               {sharesInboxStore.unreadCount()}
             </span>
           </Show>
@@ -189,8 +190,8 @@ const Sidebar: Component<Props> = (props) => {
 
       <div class="sidebar-section">
         <div class="sidebar-section-header">
-          <span>Notebooks</span>
-          <button class="sidebar-add-btn" onClick={() => setCreating(true)} title="New notebook">+</button>
+          <span>{t('sidebar.notebooks')}</span>
+          <button class="sidebar-add-btn" onClick={() => setCreating(true)} title={t('sidebar.newNotebook')}>+</button>
         </div>
 
         <For each={notebooksStore.notebooks()}>
@@ -229,9 +230,8 @@ const Sidebar: Component<Props> = (props) => {
                     <span
                       class="sidebar-item-shared"
                       role="img"
-                      title={`Shared with ${notebooksStore.getNotebookShares(nb.id).length} ` +
-                        `${notebooksStore.getNotebookShares(nb.id).length === 1 ? 'person' : 'people'}`}
-                      aria-label="Shared notebook"
+                      title={t('sidebar.sharedWith', { count: notebooksStore.getNotebookShares(nb.id).length })}
+                      aria-label={t('sidebar.sharedNotebook')}
                     >
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
@@ -256,13 +256,13 @@ const Sidebar: Component<Props> = (props) => {
                   </Show>
                   <span class="sidebar-item-count">{nb.noteCount}</span>
                   <div class="sidebar-item-actions" onClick={(e) => e.stopPropagation()}>
-                    <button class="sidebar-action" onClick={() => props.onShareNotebook(nb.id)} title="Share notebook">
+                    <button class="sidebar-action" onClick={() => props.onShareNotebook(nb.id)} title={t('sidebar.shareNotebook')}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                     </button>
-                    <button class="sidebar-action" onClick={() => startRename(nb)} title="Rename">
+                    <button class="sidebar-action" onClick={() => startRename(nb)} title={t('sidebar.rename')}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     </button>
-                    <button class="sidebar-action" onClick={() => handleDelete(nb)} title="Delete">
+                    <button class="sidebar-action" onClick={() => handleDelete(nb)} title={t('common.delete')}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     </button>
                   </div>
@@ -276,7 +276,7 @@ const Sidebar: Component<Props> = (props) => {
           <div class="sidebar-rename">
             <input
               type="text"
-              placeholder="Notebook name"
+              placeholder={t('notebooks.namePlaceholder')}
               value={newName()}
               onInput={(e) => setNewName(e.currentTarget.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreate(); if (e.key === 'Escape') setCreating(false); }}
@@ -293,11 +293,11 @@ const Sidebar: Component<Props> = (props) => {
               <button
                 class="btn btn-sm btn-secondary"
                 onPointerDown={(e) => { e.preventDefault(); setCreating(false); setNewName(''); }}
-              >Cancel</button>
+              >{t('common.cancel')}</button>
               <button
                 class="btn btn-sm"
                 onPointerDown={(e) => { e.preventDefault(); handleCreate(); }}
-              >Save</button>
+              >{t('common.save')}</button>
             </div>
           </div>
         </Show>
@@ -313,7 +313,7 @@ const Sidebar: Component<Props> = (props) => {
       <Show when={notesStore.allLabels().length > 0}>
         <div class="sidebar-section">
           <div class="sidebar-section-header">
-            <span>Labels</span>
+            <span>{t('sidebar.labels')}</span>
           </div>
           <For each={notesStore.allLabels()}>
             {(label) => (
@@ -345,10 +345,10 @@ const Sidebar: Component<Props> = (props) => {
                   <div class="sidebar-item-right">
                     <span class="sidebar-item-count">{labelCounts().get(label) ?? 0}</span>
                     <div class="sidebar-item-actions" onClick={(e) => e.stopPropagation()}>
-                      <button class="sidebar-action" onClick={() => startLabelRename(label)} title="Rename">
+                      <button class="sidebar-action" onClick={() => startLabelRename(label)} title={t('sidebar.rename')}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                       </button>
-                      <button class="sidebar-action" onClick={() => deleteLabel(label)} title="Remove from all notes">
+                      <button class="sidebar-action" onClick={() => deleteLabel(label)} title={t('sidebar.removeLabelEverywhere')}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                       </button>
                     </div>

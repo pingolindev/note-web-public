@@ -26,6 +26,7 @@
  * parent", the code a parent hands over in person, and "I'm 18 now".
  */
 
+import { t } from './i18n';
 import { apiRequest, type ApiResponse } from './apiClient';
 
 /** `minor` of /auth/me: null for an adult. */
@@ -69,14 +70,17 @@ export function approvedMinor(minor: Minor | null | undefined): minor is Minor {
 }
 
 /**
- * Google's document scanner, in the Android app's Google Play build, is not
- * offered to a Child Account under 13 (it sends Google device identifiers,
- * COPPA 312.5(a)(2)). A child's account whose age
- * group is missing counts as under 13; an adult's (no minor) never does. The
- * iPhone app's scanner is Apple's, on the phone, and stays for everyone.
+ * Google's document scanner, in the Android app's Google Play build,
+ * is not offered to a Child Account under 16. It sends Google device
+ * identifiers on consent alone: under 13 that needs a parent (COPPA
+ * 312.5(a)(2)), and so does under 16 in the EEA (GDPR Art 8(1)), so it
+ * is blocked under 16, one rule everywhere. Only the two groups from
+ * 16 on may have it: a child's account whose age group is missing or
+ * unknown is barred too; an adult's (no minor) never is. The iPhone
+ * app's scanner is Apple's, on the phone, and stays for everyone.
  */
 export function googleScannerBarred(minor: Minor | null | undefined): boolean {
-  return !!minor && (minor.age_group === 'under_13' || !minor.age_group);
+  return !!minor && minor.age_group !== '16_17' && minor.age_group !== '18_plus';
 }
 
 /** The id of the Android app's Settings row for Google's scanner (WebAppDeviceState). */
@@ -128,27 +132,30 @@ export function codeComplete(typed: string): boolean {
   return codeCharacters(typed).length === CODE_LENGTH;
 }
 
-/** The words of these screens, in one place. */
+/**
+ * The words for parent-approved accounts, in one place, in the language shown (lib/i18n):
+ * getters, so each read words it now and a switch of language reaches them.
+ */
 export const FAMILY_COPY = {
-  awaitingTitle: 'A parent needs to approve this account',
-  askParent: 'Ask a parent',
-  email: 'Email',
-  send: 'Send',
-  sent: 'Sent.',
-  haveCode: 'I have a code',
-  code: 'Code',
-  useCode: 'Continue',
-  codeInvalid: "That code didn't work.",
-  aboutLocation: 'What happens to your location',
-  signOut: 'Sign out',
-  approvedBy: (name: string) => `Approved by ${name}`,
-  grownUp: "I'm 18 now",
-  grownUpDetail: 'From now on you accept the Terms yourself.',
-  grownUpConfirm: 'Accept',
-  terms: 'Terms',
-  tryAgain: 'Try again in a moment.',
-  saveNotes: 'Save my notes',
-} as const;
+  get awaitingTitle() { return t('family.awaitingTitle'); },
+  get askParent() { return t('family.askParent'); },
+  get email() { return t('family.email'); },
+  get send() { return t('family.send'); },
+  get sent() { return t('family.sent'); },
+  get haveCode() { return t('family.haveCode'); },
+  get code() { return t('family.code'); },
+  get useCode() { return t('common.continue'); },
+  get codeInvalid() { return t('family.codeInvalid'); },
+  get aboutLocation() { return t('family.aboutLocation'); },
+  get signOut() { return t('common.signOut'); },
+  approvedBy: (name: string) => t('family.approvedBy', { name }),
+  get grownUp() { return t('family.grownUp'); },
+  get grownUpDetail() { return t('family.grownUpDetail'); },
+  get grownUpConfirm() { return t('family.grownUpConfirm'); },
+  get terms() { return t('family.terms'); },
+  get tryAgain() { return t('family.tryAgain'); },
+  get saveNotes() { return t('family.saveNotes'); },
+};
 
 /**
  * Whether this page may register for push. A push token is a persistent

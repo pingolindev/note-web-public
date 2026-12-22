@@ -273,7 +273,7 @@ describe('the own-note check is asked of the list as it is now', () => {
     await withCache(cachedNote());
     expect(isOwnNote(NOTE)).toBe(true);
     expect(isOwnNote(NOTE.toUpperCase())).toBe(true);
-    notes.notesStore.permanentlyDelete(NOTE);
+    await notes.notesStore.permanentlyDelete(NOTE);
     expect(isOwnNote(NOTE)).toBe(false);
     expect(isOwnNote(NOTE.toUpperCase())).toBe(false);
   });

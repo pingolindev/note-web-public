@@ -17,6 +17,7 @@
  */
 
 import type { ImportProgress, ImportedNote } from '../types';
+import { t } from '../../i18n';
 
 /**
  * Parses Evernote ENEX exports: XML wrapping one or more `<note>`
@@ -34,12 +35,12 @@ export async function* parseEvernoteEnex(file: Blob): AsyncGenerator<ImportProgr
   try {
     doc = new DOMParser().parseFromString(text, 'application/xml');
   } catch {
-    yield { kind: 'error', message: "Couldn't read that file. Pick the .enex file Evernote exported." };
+    yield { kind: 'error', message: t('importer.evernoteUnreadable') };
     return;
   }
   const parserError = doc.querySelector('parsererror');
   if (parserError) {
-    yield { kind: 'error', message: "Couldn't read that file. Pick the .enex file Evernote exported." };
+    yield { kind: 'error', message: t('importer.evernoteUnreadable') };
     return;
   }
 

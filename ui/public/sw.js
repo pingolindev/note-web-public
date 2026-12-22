@@ -124,6 +124,28 @@ const PRECACHE = /** @type {string[]} */ ([] /* __PRECACHE_URLS__ */);
 const CACHE_PREFIX = 'pingolin-note-';
 const CACHE_NAME = `${CACHE_PREFIX}${BUILD_ID}`;
 const DOCUMENT = '/index.html';
+
+/**
+ * The words of a push in each language the app has, a reminder's and a board
+ * card's: the same strings as
+ * `serviceWorker.*` in src/lib/i18n/locales (serviceWorkerWords.test.ts holds
+ * the two together; the table is JSON between the markers so it can). The
+ * worker cannot import the app's words and does not know the account's
+ * language, so it follows the browser's languages, as the page does for an
+ * account that never chose one. Chinese is Simplified only, as on the page.
+ */
+const REMINDER_WORDS = /* words */ {"en":{"title":"Reminder","body":"Tap to view your reminders","cardTitle":"A card was assigned to you","cardBody":"Tap to open the board"},"fr":{"title":"Rappel","body":"Touchez pour voir vos rappels","cardTitle":"Une carte vous a été attribuée","cardBody":"Touchez pour ouvrir le tableau"},"de":{"title":"Erinnerung","body":"Tippe, um deine Erinnerungen anzusehen","cardTitle":"Dir wurde eine Karte zugewiesen","cardBody":"Tippe, um das Board zu öffnen"},"es":{"title":"Recordatorio","body":"Toca para ver tus recordatorios","cardTitle":"Se te asignó una tarjeta","cardBody":"Toca para abrir el tablero"},"ja":{"title":"リマインダー","body":"タップしてリマインダーを表示","cardTitle":"カードが割り当てられました","cardBody":"タップしてボードを開く"},"ko":{"title":"리마인더","body":"탭하여 리마인더 보기","cardTitle":"카드가 할당되었습니다","cardBody":"탭하여 보드 열기"},"pt":{"title":"Lembrete","body":"Toque para ver seus lembretes","cardTitle":"Um cartão foi atribuído a você","cardBody":"Toque para abrir o quadro"},"zh":{"title":"提醒","body":"点按即可查看你的提醒","cardTitle":"你被分配了一张卡片","cardBody":"点按即可打开看板"}} /* /words */;
+
+function reminderWords() {
+  const nav = self.navigator;
+  const tags = nav ? (nav.languages && nav.languages.length ? nav.languages : [nav.language]) : [];
+  for (const tag of tags) {
+    const parts = String(tag || '').replace(/_/g, '-').toLowerCase().split('-');
+    if (parts[0] === 'zh' && parts.slice(1).some((p) => p === 'hant' || p === 'tw' || p === 'hk' || p === 'mo')) continue;
+    if (Object.prototype.hasOwnProperty.call(REMINDER_WORDS, parts[0])) return REMINDER_WORDS[parts[0]];
+  }
+  return REMINDER_WORDS.en;
+}
 /** How long a navigation waits for the network when a cached document exists. */
 const NAV_TIMEOUT_MS = 4000;
 
@@ -281,9 +303,24 @@ self.addEventListener('push', (event) => {
     return;
   }
 
-  const title = 'Reminder';
+  // Content-free: the server never sees a note, so the words are the app's own.
+  const words = reminderWords();
+  // A card on a board given to this person:
+  // which board is the note `refId`; which card and what it says, only the board knows.
+  if (payload.kind === 'board_card') {
+    const note = typeof payload.refId === 'string' && NOTE_ID.test(payload.refId) ? payload.refId : null;
+    event.waitUntil(self.registration.showNotification(words.cardTitle, {
+      body: words.cardBody,
+      tag: note ? `board-card-${note}` : 'board-card',
+      icon: '/favicon.png',
+      badge: '/favicon.png',
+      data: { kind: 'board_card', note },
+    }));
+    return;
+  }
+  const title = words.title;
   const options = {
-    body: 'Tap to view your reminders',
+    body: words.body,
     tag: payload.reminderId ? `reminder-${payload.reminderId}` : 'reminder',
     icon: '/favicon.png',
     badge: '/favicon.png',
@@ -293,16 +330,25 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+/** A note's id as the server sends one: the only thing of a push a click opens. */
+const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  // A board card's notice opens its board; everything else opens the app.
+  const data = event.notification.data || {};
+  const target = data.kind === 'board_card' && typeof data.note === 'string' && NOTE_ID.test(data.note) ? `/note/${data.note}` : '/';
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clients) {
       // Prefer an already-open tab on our origin
-      if ('focus' in client) return client.focus();
+      if ('focus' in client) {
+        if (target !== '/' && 'navigate' in client) await client.navigate(target).catch(() => {});
+        return client.focus();
+      }
     }
     if (self.clients.openWindow) {
-      return self.clients.openWindow('/');
+      return self.clients.openWindow(target);
     }
   })());
 });

@@ -18,6 +18,7 @@
 
 import { Component, Show, createSignal, createEffect, onCleanup, onMount } from 'solid-js';
 import { registerBackHandler } from '../lib/backHandlers';
+import { t } from '../lib/i18n';
 
 /**
  * The app's own text-entry dialog, used instead of `window.prompt()`.
@@ -196,11 +197,11 @@ export const PromptHost: Component = () => {
                     type="button"
                     class="prompt-reveal"
                     aria-pressed={revealed()}
-                    aria-label={revealed() ? 'Hide passphrase' : 'Show passphrase'}
-                    title={revealed() ? 'Hide' : 'Show'}
+                    aria-label={revealed() ? t('dialogs.hidePassphrase') : t('dialogs.showPassphrase')}
+                    title={revealed() ? t('dialogs.hide') : t('dialogs.show')}
                     onClick={() => setRevealed(v => !v)}
                   >
-                    {revealed() ? 'Hide' : 'Show'}
+                    {revealed() ? t('dialogs.hide') : t('dialogs.show')}
                   </button>
                 </Show>
               </div>
@@ -212,7 +213,7 @@ export const PromptHost: Component = () => {
                 data-testid="prompt-cancel"
                 onClick={() => answer(null)}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 class="btn btn-sm"

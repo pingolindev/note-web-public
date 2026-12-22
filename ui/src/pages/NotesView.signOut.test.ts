@@ -19,6 +19,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { translate } from '../lib/i18n/translate';
 
 /**
  * The web's own sign-out (not the shells'): the dialog says the device clears
@@ -31,7 +32,11 @@ import { join } from 'path';
 describe('signing out of the web page', () => {
   it('after its dialog, sends what is waiting and asks about anything left (lib/signOut), with the store\'s own steps', () => {
     const view = readFileSync(join(__dirname, 'NotesView.tsx'), 'utf8');
-    const handler = view.slice(view.indexOf("message: 'Sign out?',"), view.indexOf('title="Sign out"'));
+    const asked = view.indexOf("message: t('notes.signOutQuestion'),");
+    expect(asked).toBeGreaterThan(0);
+    expect(translate('en', 'notes.signOutQuestion')).toBe('Sign out?');
+    expect(translate('en', 'common.signOut')).toBe('Sign out');
+    const handler = view.slice(asked, view.indexOf("title={t('common.signOut')}"));
     const call = handler.indexOf('await signOutAfterSending({');
     expect(call).toBeGreaterThan(0);
     expect(handler.slice(call)).toContain('flush: () => notesStore.flushPending(),');

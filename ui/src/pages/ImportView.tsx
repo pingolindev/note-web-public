@@ -19,6 +19,7 @@
 import { Component, createSignal, For, Show } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import { providerSpecs, sourceForSpec, type ProviderSpec, type AuthMethod } from '../lib/importers/providerSpecs';
+import { providerWords } from '../lib/importers/providerWords';
 import { fileParserFor } from '../lib/importers/parserFactory';
 import { ingestProgress } from '../lib/importers/pipeline';
 import { readBackupFile, runRestore } from '../lib/importers/restoreBackup';
@@ -27,6 +28,7 @@ import { renderMarkdown } from '../lib/markdown';
 import { sanitizeHtml } from '../lib/sanitizeHtml';
 import { importFileLines, type ImportState } from '../lib/importers/types';
 import { promptAction } from '../components/PromptDialog';
+import { t } from '../lib/i18n';
 
 type View =
   | { kind: 'list' }
@@ -80,7 +82,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
         kind: 'progress',
         state: {
           kind: 'error',
-          message: `Importing from ${spec.display_name} isn't available yet.`,
+          message: t('importer.notAvailable', { provider: providerWords(spec).name }),
         },
       });
     }
@@ -94,12 +96,12 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
     if (v.kind !== 'walkthrough') return;
     const source = sourceForSpec(v.spec);
     if (!source) {
-      setView({ kind: 'progress', state: { kind: 'error', message: `Importing from ${v.spec.display_name} isn't available yet.` } });
+      setView({ kind: 'progress', state: { kind: 'error', message: t('importer.notAvailable', { provider: providerWords(v.spec).name }) } });
       return;
     }
     const parser = fileParserFor(source);
     if (!parser) {
-      setView({ kind: 'progress', state: { kind: 'error', message: `Importing from ${v.spec.display_name} isn't available yet.` } });
+      setView({ kind: 'progress', state: { kind: 'error', message: t('importer.notAvailable', { provider: providerWords(v.spec).name }) } });
       return;
     }
     setView({ kind: 'progress', state: { kind: 'idle' } });
@@ -138,16 +140,16 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
     // See components/PromptDialog.tsx.
     let read = await readBackupFile(file);
     while (!read.ok && read.needsPassphrase) {
-      const retry = read.error.includes('did not open');
+      const retry = read.wrongPassphrase === true;
       const entered = await promptAction({
         message: retry
-          ? 'That passphrase did not open the backup. Try again:'
-          : 'This backup is encrypted. Enter its passphrase:',
+          ? t('importer.passphraseRetry')
+          : t('importer.passphrasePrompt'),
         detail: retry
           ? undefined
-          : 'The passphrase you chose when you exported the backup.',
-        confirmLabel: 'Open backup',
-        placeholder: 'Passphrase',
+          : t('importer.passphrasePromptDetail'),
+        confirmLabel: t('importer.openBackup'),
+        placeholder: t('importer.passphrasePlaceholder'),
         secret: true,
       });
       if (entered === null) {
@@ -177,17 +179,17 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
     <div class={props.embedded ? "import-view import-view-embedded" : "import-view"}>
       <Show when={!props.embedded}>
         <header class="import-header">
-          <button class="btn btn-link" onClick={leave}>&larr; Notes</button>
+          <button class="btn btn-link" onClick={leave}>{t('importer.notesBackLink')}</button>
           {/* Sentence case, matching the Settings button that opens it and the
               dialog heading: "Import notes". */}
-          <h1>Import notes</h1>
+          <h1>{t('importer.importNotes')}</h1>
         </header>
       </Show>
 
       <Show when={view().kind === 'list'}>
         <section class="import-section">
-          <h2>From a file</h2>
-          <p class="muted">Import notes you&rsquo;ve already exported</p>
+          <h2>{t('importer.fromFile')}</h2>
+          <p class="muted">{t('importer.fromFileHint')}</p>
           <For each={fileProviders()}>{(spec) =>
             <ProviderCard spec={spec} onSelect={() => pickProvider(spec)} />
           }</For>
@@ -198,8 +200,8 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
             stranded "Connect" header. */}
         <Show when={connectProviders().length > 0}>
           <section class="import-section">
-            <h2>Connect an account</h2>
-            <p class="muted">Sign in and import directly from the provider</p>
+            <h2>{t('importer.connectAccount')}</h2>
+            <p class="muted">{t('importer.connectAccountHint')}</p>
             <For each={connectProviders()}>{(spec) =>
               <ProviderCard spec={spec} onSelect={() => pickProvider(spec)} />
             }</For>
@@ -207,13 +209,12 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
         </Show>
 
         <section class="import-section">
-          <h2>Restore a backup</h2>
+          <h2>{t('importer.restoreBackup')}</h2>
           <p class="muted">
-            Bring back a backup you made from Pingolin, with your notebooks, labels
-            and reminders. Nothing already here is changed or removed.
+            {t('importer.restoreBackupHint')}
           </p>
           <button class="btn btn-secondary" onClick={() => backupInput!.click()}>
-            Choose a backup file
+            {t('importer.chooseBackupFile')}
           </button>
         </section>
       </Show>
@@ -221,7 +222,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
       <Show when={view().kind === 'restored' ? (view() as Extract<View, { kind: 'restored' }>) : null}>
         {(done) => (
           <section class="import-progress">
-            <h2>Restored</h2>
+            <h2>{t('importer.restored')}</h2>
             <p>{done().summary}</p>
             <Show when={done().warnings.length > 0}>
               <ul class="muted">
@@ -229,7 +230,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
               </ul>
             </Show>
             <button class="btn btn-primary" onClick={leave}>
-              {props.embedded ? 'Done' : 'Back to notes'}
+              {props.embedded ? t('common.done') : t('importer.backToNotes')}
             </button>
           </section>
         )}
@@ -238,31 +239,32 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
       <Show when={view().kind === 'walkthrough' ? (view() as Extract<View, { kind: 'walkthrough' }>) : null}>
         {(walk) => {
           const spec = walk().spec;
+          const said = () => providerWords(spec);
           return (
             <section class="import-walkthrough">
               <div class="walkthrough-header">
                 <span class="walkthrough-icon" style={{ background: spec.brand_color }} />
-                <h2>{spec.display_name}</h2>
+                <h2>{said().name}</h2>
               </div>
-              <div class="walkthrough-instructions" innerHTML={sanitizeHtml(renderMarkdown(spec.instructions_markdown))} />
-              <Show when={spec.caveats.length > 0}>
+              <div class="walkthrough-instructions" innerHTML={sanitizeHtml(renderMarkdown(said().instructions))} />
+              <Show when={said().caveats.length > 0}>
                 <div class="walkthrough-caveats">
-                  <strong>Things to know</strong>
+                  <strong>{t('importer.thingsToKnow')}</strong>
                   <ul>
-                    <For each={spec.caveats}>{(c) => <li>{c}</li>}</For>
+                    <For each={said().caveats}>{(c) => <li>{c}</li>}</For>
                   </ul>
                 </div>
               </Show>
               <div class="walkthrough-actions">
                 <button class="btn btn-primary" onClick={() => startImport(spec)}>
-                  {ctaLabel(spec.auth_method, spec.display_name)}
+                  {ctaLabel(spec.auth_method, said().name)}
                 </button>
                 <Show when={spec.auth_method.kind === 'takeout_link'}>
                   <button class="btn btn-secondary" onClick={() => pickFile(spec)}>
-                    Pick the downloaded file…
+                    {t('importer.pickDownloadedFile')}
                   </button>
                 </Show>
-                <button class="btn btn-link" onClick={cancel}>Cancel</button>
+                <button class="btn btn-link" onClick={cancel}>{t('common.cancel')}</button>
               </div>
             </section>
           );
@@ -280,24 +282,24 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
           const s = prog.state;
           return (
             <section class="import-progress">
-              {s.kind === 'idle' && <p>Starting…</p>}
+              {s.kind === 'idle' && <p>{t('importer.starting')}</p>}
               {s.kind === 'importing' && (
                 <>
-                  <p><strong>Importing {s.current} notes…</strong></p>
+                  <p><strong>{t('importer.importing', { count: s.current })}</strong></p>
                   {s.currentTitle && <p class="muted">{s.currentTitle}</p>}
                 </>
               )}
               {s.kind === 'complete' && (
                 <>
-                  <p>Imported {s.count} notes.</p>
+                  <p>{t('importer.imported', { count: s.count })}</p>
                   <For each={importFileLines(s.files)}>{(line) => <p>{line}</p>}</For>
-                  <button class="btn btn-primary" onClick={cancel}>Done</button>
+                  <button class="btn btn-primary" onClick={cancel}>{t('common.done')}</button>
                 </>
               )}
               {s.kind === 'error' && (
                 <>
                   <p class="error">{s.message}</p>
-                  <button class="btn" onClick={cancel}>Back</button>
+                  <button class="btn" onClick={cancel}>{t('common.back')}</button>
                 </>
               )}
             </section>
@@ -333,28 +335,28 @@ const ProviderCard: Component<{ spec: ProviderSpec; onSelect: () => void }> = (p
   >
     <span class="provider-card-icon" />
     <span class="provider-card-text">
-      <strong>{props.spec.display_name}</strong>
+      <strong>{providerWords(props.spec).name}</strong>
       <small>{authLabel(props.spec.auth_method)}</small>
     </span>
-    <span class="provider-card-chevron">&rsaquo;</span>
+    <span class="provider-card-chevron">›</span>
   </button>
 );
 
 function authLabel(m: AuthMethod): string {
   switch (m.kind) {
-    case 'file_upload':   return 'Pick a file';
-    case 'takeout_link':  return 'Via Google Takeout';
-    case 'o_auth2_pkce':  return 'Sign in to connect';
-    case 'credentials':   return 'Sign in to connect';
+    case 'file_upload':   return t('importer.pickFile');
+    case 'takeout_link':  return t('importer.viaGoogleTakeout');
+    case 'o_auth2_pkce':  return t('importer.signInToConnect');
+    case 'credentials':   return t('importer.signInToConnect');
   }
 }
 
 function ctaLabel(m: AuthMethod, displayName: string): string {
   switch (m.kind) {
-    case 'file_upload':   return 'Pick a file';
-    case 'takeout_link':  return 'Open Google Takeout';
-    case 'o_auth2_pkce':  return `Sign in to ${displayName}`;
-    case 'credentials':   return 'Connect';
+    case 'file_upload':   return t('importer.pickFile');
+    case 'takeout_link':  return t('importer.openGoogleTakeout');
+    case 'o_auth2_pkce':  return t('importer.signInTo', { provider: displayName });
+    case 'credentials':   return t('importer.connect');
   }
 }
 

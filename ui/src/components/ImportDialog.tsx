@@ -17,6 +17,7 @@
  */
 
 import { Component, lazy, Suspense } from 'solid-js';
+import { t } from '../lib/i18n';
 
 /**
  * Lazy, and it has to stay that way.
@@ -53,10 +54,10 @@ const ImportDialog: Component<Props> = (props) => {
         if ((e.target as HTMLElement).classList.contains('modal-overlay')) props.onClose();
       }}
     >
-      <div class="modal-card modal-card-lg" role="dialog" aria-modal="true" aria-label="Import notes">
+      <div class="modal-card modal-card-lg" role="dialog" aria-modal="true" aria-label={t('importer.importNotes')}>
         <div class="modal-header modal-header-bar">
-          <h2>Import notes</h2>
-          <button class="btn-icon" onClick={props.onClose} aria-label="Close">
+          <h2>{t('importer.importNotes')}</h2>
+          <button class="btn-icon" onClick={props.onClose} aria-label={t('common.close')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />

@@ -24,6 +24,7 @@
  */
 
 import { createSignal } from 'solid-js';
+import { t } from '../lib/i18n';
 import {
   initCrypto,
   restoreFromSession,
@@ -41,6 +42,7 @@ import {
   sameAccountKeys,
   wipeTabState,
   hasPqRoot,
+  keepOwnPqOnly,
   type StoredKeyProbe,
 } from '../lib/crypto';
 import { adoptLegacyCache, clearLocalCache, keepOnlyAccountCache } from '../lib/noteDb';
@@ -51,6 +53,7 @@ import {
 } from '../lib/offlineSession';
 import { clearAll as clearRetainedKeys } from '../lib/retainedKeys';
 import { ensurePushSubscription, unsubscribePush } from '../lib/webPush';
+import { forgetVermont, setVermontAccount } from '../lib/vermont';
 import { notebooksStore } from './notebooks';
 import type { KeysUnavailableReason } from '../lib/lockedCopy';
 import { inBridgeMode } from '../lib/keyBridge';
@@ -60,6 +63,8 @@ import { awaitingParent, mayRegisterPush, minorOf, sameMinor, type Minor } from 
 import { resetPreviousIdentities } from '../lib/previousIdentities';
 import { forgetNoteReads, noteReadsFrom, setNoteReadsRefresher } from '../lib/vaultWriter';
 import { pqReadsToReport } from '../lib/pqWriters';
+import { accountPqOnlyServed, noteAccountPqOnly } from '../lib/accountPqOnly';
+import { refreshSession } from '../lib/sessionRefresh';
 import {
   accountFetch,
   AccountMismatchError,
@@ -84,6 +89,32 @@ import {
  */
 const SHELL_DENIAL_RETRY_MS: readonly number[] = [300, 1000, 2000];
 const inNativeShell = (): boolean => isAndroidShell() || isIosShell();
+
+/** Auth's own JSON 401/403 on /auth/me: what checkAuth and the re-check take
+ *  for a denial (lib/offlineSession classifyFailure). */
+const deniedAnswer = (r: Response): boolean =>
+  !r.ok && classifyFailure({ status: r.status, contentType: r.headers.get('content-type') }) === 'denied';
+
+/**
+ * In a browser, a denial is put to the session's own refresh before anything
+ * is wiped (lib/sessionRefresh). Returns /auth/me's answer after it: a 200 when
+ * the refresh cured the denial (or another tab did), still a denial only when
+ * auth refused the refresh too, which is the session's real end. Null when
+ * nothing was decided: the refresh got no answer of auth's, or it worked and
+ * /auth/me still denied, which says the session is alive and this browser
+ * could not show it. Throws as accountFetch throws (no connection, or another
+ * account's session: AccountMismatchError, the stop already begun).
+ */
+async function askAgainAfterRefresh(): Promise<Response | null> {
+  const outcome = await refreshSession();
+  if (outcome === 'unknown') return null;
+  const again = await accountFetch(`${API_URL}/auth/me`, { credentials: 'include' });
+  if (outcome === 'refreshed' && deniedAnswer(again)) {
+    console.warn('[Note] the session was refreshed and /auth/me still refused it; nothing is wiped');
+    return null;
+  }
+  return again;
+}
 
 /**
  * How long checkAuth holds the app after it has sent a tab with no key to the
@@ -146,7 +177,12 @@ interface User {
   minor?: Minor | null;
 }
 
-const [user, setUser] = createSignal<User | null>(null);
+const [user, setUserSignal] = createSignal<User | null>(null);
+/** Every change of the signed-in user also tells lib/vermont.ts whether the account is a minor. */
+function setUser(next: User | null): void {
+  setUserSignal(next);
+  setVermontAccount(next?.minor != null);
+}
 const [isLoggedIn, setIsLoggedIn] = createSignal(false);
 const [isReady, setIsReady] = createSignal(false);
 const [keysLoaded, setKeysLoadedSignal] = createSignal(false);
@@ -155,7 +191,10 @@ const [keysLoaded, setKeysLoadedSignal] = createSignal(false);
  *  the account root says what it reads (post-quantum readiness). */
 function setKeysLoaded(loaded: boolean): void {
   setKeysLoadedSignal(loaded);
-  if (loaded) void reportPqReadsOnce();
+  if (loaded) {
+    void reportPqReadsOnce();
+    void keepOwnPqOnlyStatement();
+  }
 }
 
 // Post-quantum readiness: a browser tab that holds the account root reads
@@ -171,6 +210,27 @@ setNoteReadsRefresher(async () => {
   const body = await r.json();
   if (account && tryCanonicalAccountId(body?.data?.id) === account) noteReadsFrom(body?.data);
 });
+
+/**
+ * This account's own post-quantum-only statement,
+ * when /auth/me served one, verified under the keys this page holds itself and kept for good
+ * (lib/crypto keepOwnPqOnly). Tried once the keys are loaded; a page without the root (the iOS
+ * shell keeps it in the app) verifies nothing and keeps nothing, and the next load tries again.
+ * The writers' rule (lib/pqWriters) acts on a kept statement.
+ */
+async function keepOwnPqOnlyStatement(): Promise<void> {
+  const account = expectedAccount()?.id ?? null;
+  const served = accountPqOnlyServed();
+  if (!account || !served || !hasPqRoot()) return;
+  try {
+    const outcome = await keepOwnPqOnly(account, served);
+    if (outcome !== 'kept' && outcome !== 'already' && outcome !== 'not-pinned') {
+      console.warn(`[Note] this account's post-quantum-only statement was not kept: ${outcome}`);
+    }
+  } catch (e) {
+    console.warn("[Note] this account's post-quantum-only statement was not kept:", e);
+  }
+}
 
 let pqReadsReportedFor: string | null = null;
 async function reportPqReadsOnce(): Promise<void> {
@@ -783,6 +843,8 @@ async function wipeLocalUserData(): Promise<void> {
   // account-specific, and unregistering it deactivates any subscription the
   // next login makes until a reminder happens to be set again.
   await unsubscribePush().catch(() => false);
+  // Whether this device is in Vermont was asked for this account (a minor's); the next one asks again.
+  forgetVermont();
   await clearLocalCache();
   notebooksStore.reset();
 }
@@ -847,10 +909,11 @@ export const authStore = {
    * The open-tab re-check: ask /auth/me whose session this browser now
    * carries. Another account, or this account with other keys (a password
    * reset elsewhere), stops the tab: wipe, then reload. A definite sign-out
-   * runs the usual wipe. A network failure proves nothing and is left for
-   * the next check. Called on coming into view and on a timer; the account
-   * header on every request is what stops a hidden tab in between. The same
-   * answer brings a changed plan to an open page (adoptPlan).
+   * runs the usual wipe: in a browser, a denial the session's refresh then
+   * cures is not one (askAgainAfterRefresh). A network failure proves nothing
+   * and is left for the next check. Called on coming into view and on a timer;
+   * the account header on every request is what stops a hidden tab in between.
+   * The same answer brings a changed plan to an open page (adoptPlan).
    */
   async recheckAccount(): Promise<void> {
     const acct = getTabAccount();
@@ -863,11 +926,7 @@ export const authStore = {
     } catch {
       return;
     }
-    const deniedNow = (r: Response) => classifyFailure({
-      status: r.status,
-      contentType: r.headers.get('content-type'),
-    }) === 'denied' && !r.ok;
-    if (deniedNow(response) && inNativeShell()) {
+    if (deniedAnswer(response) && inNativeShell()) {
       // The app refreshes the session and re-seeds this page's cookie; on a
       // resume or a long read that can land a moment after this check. Give it
       // the time before believing the sign-out (see SHELL_DENIAL_RETRY_MS).
@@ -883,10 +942,24 @@ export const authStore = {
         } catch {
           return;
         }
-        if (!deniedNow(response)) break;
+        if (!deniedAnswer(response)) break;
       }
+    } else if (deniedAnswer(response)) {
+      // In a browser the page refreshes the session itself: the access cookie
+      // lapsed under a live session, or another page's refresh revoked it and
+      // its reply never reached this browser. Only auth refusing the refresh
+      // too ends the session here.
+      let again: Response | null;
+      try {
+        again = await askAgainAfterRefresh();
+      } catch {
+        return; // no connection, or another account's session (the stop has begun)
+      }
+      if (asked !== recheckAsked) return; // a newer re-check decides
+      if (!again) return; // nothing decided: the next re-check asks again
+      response = again;
     }
-    if (deniedNow(response)) {
+    if (deniedAnswer(response)) {
       await wipeLocalUserData();
       window.location.reload();
       return;
@@ -959,6 +1032,24 @@ export const authStore = {
         }
       }
 
+      // In a browser the page refreshes the session itself before it believes a
+      // denial (askAgainAfterRefresh): an access cookie that lapsed overnight
+      // under a session that never times out is refreshed here, not wiped and
+      // sent to the portal, which would refresh it anyway. When nothing could
+      // be decided, nothing is wiped: the last confirmed session resumes, as on
+      // any answer that proves nothing (below).
+      if (!inNativeShell() && deniedAnswer(response)) {
+        const again = await askAgainAfterRefresh();
+        if (!again) {
+          if (await resumeFromCache()) return;
+          setUser(null);
+          setIsLoggedIn(false);
+          setIsReady(true);
+          return;
+        }
+        response = again;
+      }
+
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
           // Only a genuine auth denial from the auth service is proof the
@@ -1009,6 +1100,8 @@ export const authStore = {
       }
       // Whether every Note session of the account reads vault key v2 (lib/vaultWriter).
       noteReadsFrom(userData?.data);
+      // This account's own post-quantum-only statement, verified and kept once the keys are loaded.
+      noteAccountPqOnly(userData?.data);
       // Before hydrating anything: if the authenticated user differs
       // from the last one we cached decrypted notes for, run the full logout
       // wipe so account B never renders account A's cache. First login (no prior
@@ -1274,7 +1367,7 @@ export const authStore = {
       const data = await response.json();
       return { success: data.success, error: data.error };
     } catch {
-      return { success: false, error: 'Network error' };
+      return { success: false, error: t('errors.network') };
     }
   },
 };

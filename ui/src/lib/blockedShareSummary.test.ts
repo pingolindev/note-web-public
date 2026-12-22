@@ -66,7 +66,7 @@ describe('groupBlockedShares', () => {
   it('names a sender-less row rather than printing an empty address', () => {
     const groups = groupBlockedShares([share({ sharerEmail: null })]);
     expect(groups[0].sender).toBe('Someone');
-    expect(groupHeadline(groups[0])).toBe('A note from Someone');
+    expect(groupHeadline(groups[0])).toBe('A note from someone');
   });
 
   /** The duplicated technical sentence was half the complaint. */

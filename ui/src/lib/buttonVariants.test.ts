@@ -120,6 +120,25 @@ describe('the touch select affordance is not offered while it is inert', () => {
   });
 });
 
+describe('a tapped card keeps its look on touch', () => {
+  /**
+   * A tapped card stays `:hover` on a touch screen until the next tap
+   * elsewhere. With the hover look, its shadow and border would change under
+   * the note window as it shrinks back into the card, and the grid behind
+   * would be drawn again for each frame of that.
+   */
+  it('the hover rule under hover:none gives back the card\u2019s own values at rest', () => {
+    const rule = hoverNoneBlocks().match(/(?:^|\n)\s*\.note-card:hover\s*\{([^}]*)\}/);
+    expect(rule, '.note-card:hover rule inside @media (hover: none)').toBeTruthy();
+    expect(rule![1]).toMatch(/box-shadow\s*:\s*none/);
+    expect(rule![1]).toMatch(/border-color\s*:\s*var\(--border-color\)/);
+    // What it gives back is what the card has at rest: that border, and no shadow.
+    const bases = [...css.matchAll(/(?:^|\n)\.note-card\s*\{([^}]*)\}/g)].map(m => m[1]);
+    expect(bases.some(b => /border\s*:\s*1px solid var\(--border-color\)/.test(b))).toBe(true);
+    expect(bases.some(b => /(?:^|[;\s])box-shadow\s*:/.test(b))).toBe(false);
+  });
+});
+
 describe('a notebook row\u2019s actions exist on touch', () => {
   /**
    * Share / Rename / Delete on a notebook row are hidden at rest (`opacity: 0`

@@ -16,6 +16,8 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { t } from './i18n';
+
 /**
  * What the reader is told once a report is sent (components/SharedNotebooks.tsx).
  *
@@ -24,14 +26,17 @@
  * - Nothing that says Pingolin doesn't judge or can't act: support can end a
  *   share (the admin Reports page).
  * - The support line after every report, to everyone (Ofcom PCU F3.5): the
- *   form doesn't ask what kind of harm. Plain text and a link, no logo.
+ *   form doesn't ask what kind of harm. Plain text and links, no logo. It is
+ *   the child helpline for the device's region (components/HelplineLine,
+ *   lib/helpline.ts), not a line here.
+ *
+ * The words are in the locale files (report.*), read when shown. The
+ * reference is a marked part (lib/i18n/Marked), `<code>`.
  */
 export const REPORT_COPY = {
-  received: 'Report received.',
-  reference: 'Your reference is',
-  next: "We decide what to do about it. If you gave us an email address, we'll tell you what we decided and how to challenge it.",
-  timeframe: 'We aim to decide within 5 working days.',
-  support: 'Talk to someone you trust. In the UK, call Childline free on 0800 1111 or visit',
-  supportLink: 'childline.org.uk',
-  supportUrl: 'https://www.childline.org.uk',
-} as const;
+  get received(): string { return t('report.received'); },
+  /** "Your reference is <code>R-…</code>." */
+  reference(reference: string): string { return t('report.reference', { reference }); },
+  get next(): string { return t('report.next'); },
+  get timeframe(): string { return t('report.timeframe'); },
+};

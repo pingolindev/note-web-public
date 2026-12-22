@@ -37,6 +37,20 @@ export interface Reminder {
   dismissed: boolean;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Set by one of a board's cards for its due date (lib/board/cardReminder):
+   * its sealed details name the card. Not the note's own reminder, which the
+   * note's bell shows and changes (`byNoteId` leaves these out).
+   */
+  forCard?: boolean;
+}
+
+/** Why a create was refused: the status, the server's words, and for a 402 its code and counts. */
+export interface ReminderRefusal {
+  error: string;
+  status?: number;
+  error_code?: string;
+  quota?: { limit?: number; current?: number };
 }
 
 interface ServerReminder {
@@ -58,6 +72,23 @@ const [loaded, setLoaded] = createSignal(false);
 
 const pendingTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** Per note, the next-upcoming active reminder (else the latest that fired). */
+function nextPerNote(list: Reminder[]): Map<string, Reminder> {
+  const map = new Map<string, Reminder>();
+  const now = Date.now();
+  // Sort by trigger_at ascending so upcoming ones win; fall back to latest fired.
+  const sorted = [...list].sort((a, b) => a.triggerAt.localeCompare(b.triggerAt));
+  for (const r of sorted) {
+    if (r.dismissed) continue;
+    const existing = map.get(r.itemId);
+    const isUpcoming = new Date(r.triggerAt).getTime() >= now;
+    if (!existing || (isUpcoming && !existing.dismissed)) {
+      map.set(r.itemId, r);
+    }
+  }
+  return map;
+}
+
 function fromServer(s: ServerReminder): Reminder {
   return {
     id: s.id,
@@ -68,6 +99,7 @@ function fromServer(s: ServerReminder): Reminder {
     dismissed: s.dismissed,
     createdAt: s.created_at,
     updatedAt: s.updated_at,
+    ...(s.encrypted_details ? { forCard: true } : {}),
   };
 }
 
@@ -92,28 +124,34 @@ function scheduleLocal(r: Reminder, onFire: (r: Reminder) => void) {
   pendingTimeouts.set(r.id, t);
 }
 
+/** A reminder gone on the server: no longer listed here, nor set to fire. */
+function forget(reminderId: string) {
+  clearTimer(reminderId);
+  setReminders(prev => prev.filter(r => r.id !== reminderId));
+}
+
+/**
+ * After a create that named `replaces`: the server's `replaced` says whether
+ * it deleted that one. Absent, the server predates it and kept it: deleted
+ * here, as the bell always did (a note's own, so no `?card=1`).
+ */
+async function settleReplaced(replaces: string, replaced: boolean | undefined) {
+  if (replaced === true) { forget(replaces); return; }
+  if (replaced === undefined) {
+    const gone = await apiRequest(`/api/v1/reminders/${replaces}`, { method: 'DELETE' });
+    if (gone.success) forget(replaces);
+  }
+}
+
 export const remindersStore = {
   reminders,
   loaded,
 
-  /** Reminder indexed by noteId (returns the next-upcoming active reminder). */
-  byNoteId: createMemo(() => {
-    const map = new Map<string, Reminder>();
-    const now = Date.now();
-    // Sort by trigger_at ascending so upcoming ones win; fall back to latest fired.
-    const sorted = [...reminders()].sort(
-      (a, b) => a.triggerAt.localeCompare(b.triggerAt)
-    );
-    for (const r of sorted) {
-      if (r.dismissed) continue;
-      const existing = map.get(r.itemId);
-      const isUpcoming = new Date(r.triggerAt).getTime() >= now;
-      if (!existing || (isUpcoming && !existing.dismissed)) {
-        map.set(r.itemId, r);
-      }
-    }
-    return map;
-  }),
+  /** The note's own reminder indexed by noteId (the next-upcoming active one): what its bell shows and changes. */
+  byNoteId: createMemo(() => nextPerNote(reminders().filter(r => !r.forCard))),
+
+  /** Any reminder of a note, a board's cards' among them, indexed by noteId: its card's chip, the Reminders view. */
+  nextByNoteId: createMemo(() => nextPerNote(reminders())),
 
   /** Upcoming reminders (not fired, not dismissed), sorted by trigger time. */
   upcoming: createMemo(() =>
@@ -152,27 +190,93 @@ export const remindersStore = {
     for (const r of list) scheduleLocal(r, onFire);
   },
 
-  /** Create a reminder. Returns the created reminder or null on failure. */
-  async create(itemId: string, triggerAt: Date, onFire: (r: Reminder) => void): Promise<Reminder | { error: string; status?: number } | null> {
-    const result = await apiRequest<ServerReminder>('/api/v1/reminders', {
+  /**
+   * Create the note's reminder. `replaces`: the note's reminder this one takes
+   * the place of, deleted by the server in the same step, so moving a reminder
+   * never counts as one more on the free plan and a refusal leaves the old one
+   * set. A server from before `replaces` says nothing of it, and the old one is
+   * deleted after, as the bell always did.
+   */
+  async create(
+    itemId: string,
+    triggerAt: Date,
+    onFire: (r: Reminder) => void,
+    opts: { replaces?: string } = {},
+  ): Promise<Reminder | ReminderRefusal | null> {
+    const result = await apiRequest<ServerReminder & { replaced?: boolean }>('/api/v1/reminders', {
       method: 'POST',
       body: {
         item_id: itemId,
         trigger_at: triggerAt.toISOString(),
+        ...(opts.replaces ? { replaces: opts.replaces } : {}),
       },
     });
     if (!result.success) {
-      return { error: result.error, status: result.status };
+      return { error: result.error, status: result.status, error_code: result.error_code, quota: result.quota };
     }
+    if (opts.replaces) await settleReplaced(opts.replaces, result.data.replaced);
     const r = fromServer(result.data);
-    // Replace any existing reminder for this note in-memory
-    setReminders(prev => [...prev.filter(x => x.itemId !== itemId), r]);
+    // Replace any existing reminder for this note in-memory (not a card's: those are the board's)
+    setReminders(prev => [...prev.filter(x => x.itemId !== itemId || x.forCard), r]);
     scheduleLocal(r, onFire);
     return r;
   },
 
-  async delete(reminderId: string): Promise<boolean> {
-    const result = await apiRequest(`/api/v1/reminders/${reminderId}`, { method: 'DELETE' });
+  /**
+   * A reminder for one of a board's cards (lib/board/cardReminder): beside the
+   * note's own, never in its place. `details` is sealed by the caller and
+   * names the card.
+   */
+  async createForCard(
+    itemId: string,
+    triggerAt: Date,
+    details: { ciphertext: string; nonce: string },
+    onFire: (r: Reminder) => void,
+    opts: { replaces?: string } = {},
+  ): Promise<(Reminder & { replaced: boolean }) | ReminderRefusal> {
+    const result = await apiRequest<ServerReminder & { replaced?: boolean }>('/api/v1/reminders', {
+      method: 'POST',
+      body: {
+        item_id: itemId,
+        trigger_at: triggerAt.toISOString(),
+        encrypted_details: details.ciphertext,
+        details_nonce: details.nonce,
+        // The card's reminder this one moves: the server deletes it in the same
+        // step, when it is this note's card's (a conflict copy's names the
+        // original's, which stays).
+        ...(opts.replaces ? { replaces: opts.replaces } : {}),
+      },
+    });
+    if (!result.success) {
+      return { error: result.error, status: result.status, error_code: result.error_code, quota: result.quota };
+    }
+    const replaced = result.data.replaced === true;
+    if (replaced && opts.replaces) forget(opts.replaces);
+    const r = { ...fromServer(result.data), forCard: true };
+    setReminders(prev => [...prev, r]);
+    scheduleLocal(r, onFire);
+    return { ...r, replaced };
+  },
+
+  /**
+   * The server's list as read just now (readAll), in place of the page's: a
+   * board's card reminders are only forgotten or deleted on it
+   * (lib/board/cardReminderFollow). A reminder new to the page fires here by
+   * push, as one set on another device always has.
+   */
+  take(list: Reminder[]) {
+    setReminders(list);
+    setLoaded(true);
+  },
+
+  /**
+   * Delete a reminder. `card` for a board card's (one with sealed details): the
+   * server refuses to delete one without it, so a client that does not know
+   * cards (an older page's bell, which counts a card's reminder as the
+   * note's) cannot delete it by mistake.
+   */
+  async delete(reminderId: string, opts: { card?: boolean } = {}): Promise<boolean> {
+    const result = await apiRequest(`/api/v1/reminders/${reminderId}${opts.card ? '?card=1' : ''}`, { method: 'DELETE' });
     if (!result.success) return false;
     clearTimer(reminderId);
     setReminders(prev => prev.filter(r => r.id !== reminderId));
@@ -181,7 +285,7 @@ export const remindersStore = {
 
   /** Delete any reminder attached to a note. Returns true if one was removed. */
   async deleteForNote(itemId: string): Promise<boolean> {
-    const existing = reminders().find(r => r.itemId === itemId);
+    const existing = reminders().find(r => r.itemId === itemId && !r.forCard);
     if (!existing) return false;
     return remindersStore.delete(existing.id);
   },

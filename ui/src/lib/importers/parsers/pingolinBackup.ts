@@ -20,6 +20,7 @@ import type { ImportProgress, ImportedAttachment, ImportedNote } from '../types'
 import { validateBackup, type BackupFile, type BackupNote, type NoteBackup } from '../../backupFormat';
 import { isEncryptedContainer } from '../../backupContainer';
 import type { BackupFileSource } from '../../backupFiles';
+import { t } from '../../i18n';
 
 /**
  * Restores a Pingolin Note backup: the file this app's own export writes.
@@ -40,7 +41,7 @@ export async function* parsePingolinBackup(file: Blob): AsyncGenerator<ImportPro
   try {
     parsed = JSON.parse(await file.text());
   } catch (e) {
-    yield { kind: 'error', message: `Couldn't read that file: ${(e as Error).message}` };
+    yield { kind: 'error', message: t('importer.couldNotReadFile', { reason: (e as Error).message }) };
     return;
   }
 
@@ -49,7 +50,7 @@ export async function* parsePingolinBackup(file: Blob): AsyncGenerator<ImportPro
   // calls `parseBackupNotes` with the result, so reaching this branch means the
   // file arrived through the plain file picker.
   if (isEncryptedContainer(parsed)) {
-    yield { kind: 'error', message: 'That backup is encrypted. Use Restore a backup, which will ask for its passphrase.' };
+    yield { kind: 'error', message: t('importer.backupEncryptedUseRestore') };
     return;
   }
 
@@ -103,11 +104,15 @@ export async function* parseBackupNotes(backup: NoteBackup, files?: BackupFileSo
  * halfway through a restore.
  */
 function toImportedNote(n: BackupNote, knownNotebooks: Set<string>): ImportedNote {
-  const noteType: 'text' | 'checklist' = n.noteType === 'checklist' ? 'checklist' : 'text';
+  // Any other kind is text: a note is never restored as a kind this app cannot open.
+  const noteType: 'text' | 'checklist' | 'board' =
+    n.noteType === 'checklist' || n.noteType === 'board' ? n.noteType : 'text';
   return {
     title: typeof n.title === 'string' ? n.title : '',
     body: typeof n.body === 'string' ? n.body : '',
     noteType,
+    // A board without its state still opens: it is read from its text.
+    ...(noteType === 'board' && typeof n.boardState === 'string' && n.boardState ? { boardState: n.boardState } : {}),
     checklistItems: Array.isArray(n.checklistItems)
       ? n.checklistItems
           .filter(i => i && typeof i.text === 'string')

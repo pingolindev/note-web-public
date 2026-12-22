@@ -57,6 +57,7 @@
  */
 
 import { fromB64Fast, toB64Fast } from './fastBase64';
+import { t } from './i18n';
 
 /**
  * Argon2id lives in the sumo build, which the standard `libsodium-wrappers`
@@ -243,20 +244,20 @@ export async function openBackup(
   opts: { filesKey?: boolean } = {},
 ): Promise<OpenResult> {
   if (!isEncryptedContainer(container)) {
-    return { ok: false, error: 'That file is not an encrypted Pingolin backup.' };
+    return { ok: false, error: t('backup.notEncryptedBackup') };
   }
   if (container.formatVersion > CONTAINER_VERSION) {
     // Refuse rather than guess: a future container may seal differently, and
     // "decrypted" with the wrong assumptions is worse than "cannot open".
     return {
       ok: false,
-      error: 'This backup was made by a newer version of Pingolin. Update the app, then open it.',
+      error: t('backup.newerContainer'),
     };
   }
   if (container.kdf?.algorithm !== 'argon2id' || container.cipher !== 'xchacha20poly1305-ietf') {
-    return { ok: false, error: "This version of Pingolin can't open this backup." };
+    return { ok: false, error: t('backup.unsupportedContainer') };
   }
-  if (!passphrase) return { ok: false, error: 'Enter the passphrase for this backup.' };
+  if (!passphrase) return { ok: false, error: t('backup.enterPassphrase') };
 
   // Refuse absurd parameters instead of trying to honour them: a hostile file
   // could otherwise ask for gigabytes of Argon2 memory and hang or crash the
@@ -265,7 +266,7 @@ export async function openBackup(
   const iterations = container.kdf.iterations;
   if (!Number.isFinite(memoryKib) || memoryKib < 8192 || memoryKib > 1048576
       || !Number.isFinite(iterations) || iterations < 1 || iterations > 10) {
-    return { ok: false, error: "This backup's settings aren't supported, so it can't be opened." };
+    return { ok: false, error: t('backup.unsupportedSettings') };
   }
 
   try {
@@ -288,7 +289,7 @@ export async function openBackup(
     return {
       ok: false,
       wrongPassphrase: true,
-      error: 'That passphrase did not open this backup. If you are sure it is right, the file may have been altered.',
+      error: t('backup.wrongPassphrase'),
     };
   }
 }

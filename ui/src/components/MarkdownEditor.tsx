@@ -19,6 +19,7 @@
 import { Component, createMemo, Show } from 'solid-js';
 import { mathReady, renderMarkdown } from '../lib/markdown';
 import { sanitizeHtml } from '../lib/sanitizeHtml';
+import { t } from '../lib/i18n';
 
 interface Props {
   value: string;
@@ -44,7 +45,7 @@ const MarkdownEditor: Component<Props> = (props) => {
         class="md-textarea"
         value={props.value}
         onInput={(e) => props.onChange(e.currentTarget.value)}
-        placeholder={props.placeholder || 'Write markdown...'}
+        placeholder={props.placeholder || t('markdown.writeMarkdown')}
         rows={6}
       />
       <Show when={props.value.trim()}>

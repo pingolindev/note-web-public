@@ -55,9 +55,10 @@ describe('a note that did not reach someone', () => {
     expect(unsentShares().map(e => e.noteId)).toEqual(['n2']);
   });
 
-  it('is not kept for a failure that will not pass: a changed key, a plan without sharing', () => {
+  it('is not kept for a failure that will not pass: a changed key, a plan without sharing, a takedown', () => {
     rememberUnsent('n1', 'nb', 'ben@example.test', 'key-changed');
     rememberUnsent('n2', 'nb', 'ben@example.test', 'upgrade');
+    rememberUnsent('n3', 'nb', 'ben@example.test', 'taken-down');
     expect(unsentShares()).toEqual([]);
   });
 

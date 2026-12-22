@@ -49,6 +49,7 @@ import {
 import { notesStore, type NoteItem } from '../stores/notes';
 import { noteDocument } from './noteDocument';
 import { authStore } from '../stores/auth';
+import { takedownsStore } from '../stores/takedowns';
 import { pqSealFieldsFor, type ListedKem } from './pqWriters';
 
 /** Signature over a fresh share-invite wrap. Returns null if signing isn't
@@ -145,9 +146,11 @@ async function fetchContentKeyGeneration(itemId: string): Promise<number | null>
  *  - `cannot-sign`: no signing key, so the wrap would be one the recipient's
  *    app has to reject.
  *  - `upgrade`: sharing is a paid feature and the server said so (402).
+ *  - `taken-down`: a copyright takedown holds the note:
+ *    nothing is shared until it is lifted.
  *  - `failed`: anything else the request came back with.
  */
-export type ShareFailure = 'key-changed' | 'cannot-sign' | 'upgrade' | 'failed';
+export type ShareFailure = 'key-changed' | 'cannot-sign' | 'upgrade' | 'taken-down' | 'failed';
 export type ShareOutcome = { ok: true } | { ok: false; reason: ShareFailure };
 
 /** POST /items/{id}/share with a freshly-wrapped content key. Returns
@@ -211,9 +214,15 @@ export async function shareNoteWithRecipientResult(
     return { ok: false, reason: 'cannot-sign' };
   }
   // Post-quantum: the same key sealed to the recipient's X-Wing key, beside the box.
-  const { alone, ...pqFields } = wrapped
+  const { alone, none, ...pqFields } = wrapped
     ? await pqSealFieldsFor(contentKey, noteId, currentGen, recipient, authStore.user()?.id)
-    : {};
+    : {} as { alone?: boolean; none?: boolean };
+  // The writers' rule: only a seal may go to them, and none could be
+  // made. Nothing is sent: a share written without a key would replace the one they hold.
+  if (none) {
+    console.warn(`[note] no share for ${recipient.email} yet: only a seal may go and none could be made`);
+    return { ok: false, reason: 'failed' };
+  }
   const r = await apiRequest(`/api/v1/items/${noteId}/share`, {
     method: 'POST',
     body: {
@@ -229,6 +238,12 @@ export async function shareNoteWithRecipientResult(
     },
   });
   if (r.success) return { ok: true };
+  if (r.error_code === 'share_taken_down') {
+    // A copyright takedown holds the note: never retried (lib/unsentShares
+    // RETRYABLE), and the page reads what is held again to say so.
+    void takedownsStore.load();
+    return { ok: false, reason: 'taken-down' };
+  }
   return { ok: false, reason: r.status === 402 ? 'upgrade' : 'failed' };
 }
 
@@ -623,7 +638,14 @@ async function rotateItemContentKey(
           newKey, itemId, rotateGen, { email: s.recipient_email, userId: entry?.userId ?? null }, authStore.user()?.id, entry?.kem,
         );
         // Seals alone: to a holder every Note session of whom reads one, the seal goes without the box.
-        const { alone, ...seal } = pqFields;
+        const { alone, none, ...seal } = pqFields;
+        if (none) {
+          // The writers' rule: only a seal may go to them, and none could be made. Re-keyed past
+          // them they would lose the note, so the key change stops here, before anything is
+          // sent: nobody's access changes, as when the new key cannot be signed.
+          console.warn(`[note] rotate: only a seal may go to ${s.recipient_email} and none could be made; nothing is sent`);
+          return { ...NOT_ROTATED, remainingCount: remaining.length, reWrapFailures: [s.recipient_email], couldNotSign: true };
+        }
         updateShares.push(alone ? { share_id: s.id, ...seal } : { share_id: s.id, wrapped_key: wrapped, wrap_signature: sig, ...seal });
       } else if (wrapped) {
         // Sealed, and not signed even when tried again. An unsigned rewrap is

@@ -19,6 +19,7 @@
 import { Component, createSignal, For, Show } from 'solid-js';
 import { notesStore } from '../stores/notes';
 import LabelPalette from './LabelPalette';
+import { t } from '../lib/i18n';
 
 interface Props {
   labels: string[];
@@ -64,14 +65,14 @@ const LabelEditor: Component<Props> = (props) => {
           {(label) => (
             <span class="label-chip editable">
               {label}
-              <button class="label-remove" onClick={() => removeLabel(label)}>&times;</button>
+              <button class="label-remove" onClick={() => removeLabel(label)}>×</button>
             </span>
           )}
         </For>
         <input
           class="label-input"
           type="text"
-          placeholder="Add label..."
+          placeholder={t('labels.addPlaceholder')}
           value={inputValue()}
           onInput={(e) => { setInputValue(e.currentTarget.value); setShowSuggestions(true); }}
           onKeyDown={handleKeyDown}

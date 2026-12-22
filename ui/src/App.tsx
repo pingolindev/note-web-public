@@ -20,6 +20,8 @@ import { Component, createSignal, onCleanup, onMount, ParentProps, Show, Suspens
 import { useNavigate } from '@solidjs/router';
 import { authStore } from './stores/auth';
 import { notesStore } from './stores/notes';
+// The account's default editor mode, heard from the first read of the list on.
+import './stores/defaultEditorMode';
 import { keysArrivedAgain, startRemovalJobs } from './lib/rekeyDepsLive';
 import { keepTrustNow } from './lib/keptTrust';
 import { ConfirmHost } from './components/ConfirmDialog';
@@ -27,6 +29,10 @@ import { PromptHost } from './components/PromptDialog';
 import BootSkeleton from './components/BootSkeleton';
 import AwaitingParent from './components/AwaitingParent';
 import { startAccountRecheck } from './lib/accountRecheck';
+import { signOutInShell } from './lib/shellSignOut';
+import { languageReady, t } from './lib/i18n';
+import { readAccountLanguage } from './lib/i18n/accountLanguage';
+import { apiRequest } from './lib/apiClient';
 
 // There are no unauthenticated paths: every route requires a session.
 
@@ -118,8 +124,14 @@ const App: Component<ParentProps> = (props) => {
     } catch (e) {
       console.error('Auth check failed:', e);
     } finally {
+      // The first screen in the language it will stay in, not English first.
+      await languageReady();
       setLoading(false);
     }
+
+    // The account's language (lib/i18n/language.ts), followed in a browser;
+    // read inside the apps too, since the read tells auth the language shown.
+    if (authStore.isAuthenticated() && !authStore.isOffline()) void readAccountLanguage(apiRequest);
 
     // If not authenticated after check, redirect immediately
     // (don't let child routes flash before redirect)
@@ -160,15 +172,15 @@ const App: Component<ParentProps> = (props) => {
     <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center">
       <div style="max-width:420px">
         <div style="font-size:44px;line-height:1;margin-bottom:12px">⏳</div>
-        <h1 style="font-size:22px;font-weight:700;color:var(--text-primary,#111827);margin:0">Your account is under review</h1>
+        <h1 style="font-size:22px;font-weight:700;color:var(--text-primary,#111827);margin:0">{t('app.underReviewTitle')}</h1>
         <p style="margin-top:12px;color:var(--text-muted,#6b7280);line-height:1.5">
-          An admin checks each account request. We'll email you when yours is approved.
+          {t('app.underReviewBody')}
         </p>
         <button
-          onClick={() => authStore.logout()}
+          onClick={() => { if (!signOutInShell()) void authStore.logout(); }}
           style="margin-top:20px;padding:8px 20px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;background:var(--bg-secondary,#ffffff);color:var(--text-primary,#111827);font-size:14px;cursor:pointer"
         >
-          Sign out
+          {t('common.signOut')}
         </button>
       </div>
     </div>
@@ -184,7 +196,7 @@ const App: Component<ParentProps> = (props) => {
         <Show when={authStore.isAuthenticated()} fallback={
           <div class="loading-wrapper">
             <div class="loading-spinner" />
-            <p style="margin-top: 16px; color: var(--text-muted)">Redirecting to login...</p>
+            <p style="margin-top: 16px; color: var(--text-muted)">{t('app.redirectingToLogin')}</p>
           </div>
         }>
           {/* Suspense, or the fallback is replaced by a second blank screen.

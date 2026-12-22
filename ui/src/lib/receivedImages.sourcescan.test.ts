@@ -46,7 +46,7 @@ describe("a received note's pictures, held until accepted", () => {
     expect(modal).toContain('imagesAllowed: () => receivedImagesStore.shown(props.note),');
     expect(modal).toContain('<Show when={viewerAt() !== null && attachmentStore.imagesAllowed()}>');
     expect(modal).toContain('<Show when={attachmentStore.imagesAllowed() && pdfOpen()}>');
-    expect(modal).toContain("if (isVisual(att.contentType) && !attachmentStore.imagesAllowed()) { out[id] = { state: IMAGES_HIDDEN }; continue; }");
+    expect(modal).toContain("if (isVisual(att.contentType) && !attachmentStore.imagesAllowed()) { out[id] = { state: imagesHiddenText() }; continue; }");
     expect(modal).toContain('if (att && isVisual(att.contentType) && !attachmentStore.imagesAllowed()) return;');
     expect(modal).toContain('held={picturesHeld()}');
     expect(modal).toContain('imagesHeld={picturesHeld()}');
@@ -63,11 +63,11 @@ describe("a received note's pictures, held until accepted", () => {
     const strip = read('components/AttachmentStrip.tsx');
     expect(strip).toContain('<Show when={props.held}>');
     expect(strip).toContain('<Show when={!props.held && props.media.length > 0}>');
-    expect(strip).toContain('{IMAGES_HIDDEN}');
-    expect(strip).toContain('{SHOW_IMAGES}');
+    expect(strip).toContain('{imagesHiddenText()}');
+    expect(strip).toContain('{showImagesText()}');
     const dialog = read('components/AttachmentButton.tsx');
     expect(dialog).toContain('<Show when={props.imagesHeld}>');
-    expect(dialog).toContain('{SHOW_IMAGES}');
+    expect(dialog).toContain('{showImagesText()}');
   });
 
   it("the reader's choices are kept per account on this device", () => {

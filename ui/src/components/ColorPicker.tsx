@@ -17,20 +17,22 @@
  */
 
 import { Component, For } from 'solid-js';
+import { t } from '../lib/i18n';
 
-const COLORS = [
-  { name: 'None', value: null, bg: 'transparent', border: true },
-  { name: 'Red', value: '#f28b82', bg: '#f28b82' },
-  { name: 'Orange', value: '#fbbc04', bg: '#fbbc04' },
-  { name: 'Yellow', value: '#fff475', bg: '#fff475' },
-  { name: 'Green', value: '#ccff90', bg: '#ccff90' },
-  { name: 'Teal', value: '#a7ffeb', bg: '#a7ffeb' },
-  { name: 'Blue', value: '#cbf0f8', bg: '#cbf0f8' },
-  { name: 'Purple', value: '#d7aefb', bg: '#d7aefb' },
-  { name: 'Pink', value: '#fdcfe8', bg: '#fdcfe8' },
-  { name: 'Brown', value: '#e6c9a8', bg: '#e6c9a8' },
-  { name: 'Gray', value: '#e8eaed', bg: '#e8eaed' },
-  { name: 'Dark', value: '#aecbfa', bg: '#aecbfa' },
+/** `value` is what a note stores; the name is only shown (and read out), in the language on screen. */
+const COLORS: { name: () => string; value: string | null; bg: string; border?: boolean }[] = [
+  { name: () => t('colors.none'), value: null, bg: 'transparent', border: true },
+  { name: () => t('colors.red'), value: '#f28b82', bg: '#f28b82' },
+  { name: () => t('colors.orange'), value: '#fbbc04', bg: '#fbbc04' },
+  { name: () => t('colors.yellow'), value: '#fff475', bg: '#fff475' },
+  { name: () => t('colors.green'), value: '#ccff90', bg: '#ccff90' },
+  { name: () => t('colors.teal'), value: '#a7ffeb', bg: '#a7ffeb' },
+  { name: () => t('colors.blue'), value: '#cbf0f8', bg: '#cbf0f8' },
+  { name: () => t('colors.purple'), value: '#d7aefb', bg: '#d7aefb' },
+  { name: () => t('colors.pink'), value: '#fdcfe8', bg: '#fdcfe8' },
+  { name: () => t('colors.brown'), value: '#e6c9a8', bg: '#e6c9a8' },
+  { name: () => t('colors.gray'), value: '#e8eaed', bg: '#e8eaed' },
+  { name: () => t('colors.dark'), value: '#aecbfa', bg: '#aecbfa' },
 ];
 
 interface Props {
@@ -49,7 +51,7 @@ const ColorPicker: Component<Props> = (props) => {
               background: c.bg,
               ...(c.border ? { border: '2px dashed var(--border-color)' } : {}),
             }}
-            title={c.name}
+            title={c.name()}
             onClick={() => props.onChange(c.value)}
           >
             {props.selected === c.value && (
