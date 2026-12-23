@@ -22,13 +22,13 @@
  *
  * Why: in Preview and Hybrid an empty pair such as `**` is hidden, and
  * `misplacedInsertSpec`'s second case teleports the next typed character into
- * the pair's centre, which is the right thing when the toolbar's B just created the
- * pair (the browser has parked the DOM caret past the invisible cluster and
- * the word must still land inside). It is the wrong thing when the user has
- * typed the two stars themselves: `**bold**` would come out as `*bold** …*`,
- * and a typed fence ``` would lose its third backtick to the pair. The two
- * situations are the same document and the same caret; the only difference is
- * HOW the pair came to exist, which is what this field records.
+ * the pair's centre, which is the right thing when the toolbar's B just
+ * created the pair (the browser has parked the DOM caret past the invisible
+ * cluster and the word must still land inside). It is the wrong thing when
+ * the user has typed the two stars themselves: `**bold**` would come out as
+ * `*bold** …*`, and a typed fence ``` would lose its third backtick to the
+ * pair. The two situations are the same document and the same caret; the only
+ * difference is how the pair came to exist, which is what this field records.
  * `@codemirror/state` only, so it tests without a DOM.
  */
 import { StateField, Transaction } from '@codemirror/state';

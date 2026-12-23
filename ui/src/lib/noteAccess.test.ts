@@ -20,9 +20,9 @@ import { describe, it, expect } from 'vitest';
 import { readOnlyNote } from './noteAccess';
 
 /**
- * A note shared to read only opens read only. The server refuses
- * every change such a reader sends, so a window that offered them
- * would leave the reader's words at "Saving…" until it closed.
+ * A note shared to read only opens read only. The server refuses every change
+ * such a reader sends, so a window that offered them would leave the reader's
+ * words at "Saving…" until it closed.
  */
 describe('readOnlyNote', () => {
   it('a note shared with us to read only', () => {

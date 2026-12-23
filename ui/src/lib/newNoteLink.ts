@@ -19,8 +19,6 @@
 /**
  * Parsing a `/new` deep link: how the Android shell opens a fresh note.
  *
- * ## Why the parameters live in the fragment, not the query string
- *
  * Share-into-app hands us the text the user is sharing, and that is note
  * content. A query string is sent to the server in the request line of the GET,
  * so `/new?body=...` would put plaintext note content in the server's logs and

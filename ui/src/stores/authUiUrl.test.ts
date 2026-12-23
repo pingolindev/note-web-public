@@ -19,15 +19,13 @@
 /**
  * The account-portal origin must follow the environment note-ui is served from.
  *
- * Why this is a test and not a comment
- *   One bundle is served in every environment, and nothing in the image
- *   build sets VITE_AUTH_UI_URL, so the origin has to come from the
- *   page's own host. A mapping that is wrong only in production cannot
- *   be seen in a development stack, where the wrong answer and the
- *   right answer can be the same string; in production it would bounce
- *   users to the wrong environment's portal on login, logout, billing
- *   and cross-origin key federation. So the production row below
- *   asserts the mapping that a development stack can never exercise.
+ * One bundle is served in every environment, and nothing in the image build
+ * sets VITE_AUTH_UI_URL, so the origin has to come from the page's own host. A
+ * mapping that is wrong only in production cannot be seen in a development
+ * stack, where the wrong answer and the right answer can be the same string;
+ * in production it would bounce users to the wrong environment's portal on
+ * login, logout, billing and cross-origin key federation. So the production
+ * row below asserts the mapping that a development stack can never exercise.
  */
 import { describe, it, expect } from 'vitest';
 import { accountOriginForHost } from './auth';

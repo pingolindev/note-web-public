@@ -140,8 +140,8 @@ describe('a moving cursor is always obeyed eventually', () => {
    * answerable.
    */
   it('never goes dead on a pointer that keeps moving', () => {
-    // A gesture where the card is roughly where it should go and the hand
-    // is fine-tuning: the pointer keeps travelling but revisits the same few
+    // A gesture where the card is roughly where it should go and the hand is
+    // fine-tuning: the pointer keeps travelling but revisits the same few
     // slots. A rule that refuses a target in the vacated list without
     // advancing that list would see those slots fill it, refuse every hover,
     // and answer nothing in the second half of this loop.
@@ -188,13 +188,13 @@ describe('a moving cursor is always obeyed eventually', () => {
 });
 
 /**
- * The gate as NotesView actually drives it. `releaseLatch` is called only
- * when the pointer reaches a different card: moving onto a gutter, the hole
- * the dragged card left, or the clone is deliberately not "leaving the target"
+ * The gate as NotesView actually drives it. `releaseLatch` is called only when
+ * the pointer reaches a different card: moving onto a gutter, the hole the
+ * dragged card left, or the clone is deliberately not "leaving the target"
  * (that is half the jitter). So with only two cards in play there is no third
- * card to hover, and without the release by distance the pair could be
- * swapped exactly once per drag: a note could not be moved back and forth
- * past one other note.
+ * card to hover, and without the release by distance the pair could be swapped
+ * exactly once per drag: a note could not be moved back and forth past one
+ * other note.
  */
 function hoverSequence(gate: SwapGate, steps: Array<{ id: string; index: number; at: Pointer }>) {
   let lastHovered: string | null = null;

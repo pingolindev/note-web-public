@@ -23,10 +23,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * account's own live note, and a note whose id another account holds is filed
  * under the id derived for it.
  *
- * Counting every 409 as "already here" fails against a
- * server that answers every taken id with 409, another
- * account's included: a squatted id would silently drop the
- * user's note from the restore, and the page would say it
+ * Counting every 409 as "already here" fails against a server that answers
+ * every taken id with 409, another account's included: a squatted id would
+ * silently drop the user's note from the restore, and the page would say it
  * was restored.
  */
 

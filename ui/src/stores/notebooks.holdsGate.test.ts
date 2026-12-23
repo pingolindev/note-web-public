@@ -23,13 +23,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * removal jobs, opened only by the read begun last, and one promise for as
  * long as it is closed.
  *
- * If a second arm before the gate opened replaced its promise,
- * everything already waiting on the first (the sync, and the whole
- * metadata write queue, a removal's list write among them) would
- * wait until a reload, and the other devices would keep sealing new
- * notes to the person just removed. And if any read could open it,
- * an older one could too, holding the jobs as they were when it
- * began.
+ * If a second arm before the gate opened replaced its promise, everything
+ * already waiting on the first (the sync, and the whole metadata write queue, a
+ * removal's list write among them) would wait until a reload, and the other
+ * devices would keep sealing new notes to the person just removed. And if any
+ * read could open it, an older one could too, holding the jobs as they were when
+ * it began.
  */
 
 const apiRequest = vi.fn();

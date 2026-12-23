@@ -22,14 +22,15 @@ import { keysUnavailableCopy, offersPortalUnlock } from '../lib/lockedCopy';
 import { t } from '../lib/i18n';
 
 /**
- * Shown while this tab is signed in but holds no E2EE keys, so the app is locked:
- * nothing decrypts, syncs or saves until the account portal hands the key over.
+ * Shown while this tab is signed in but holds no E2EE keys, so the app is
+ * locked: nothing decrypts, syncs or saves until the account portal hands the
+ * key over.
  *
- * Without it this is a dead end. Somebody who pressed Back on the
- * portal's "Enter your password to continue" screen gets the cached
- * (or an empty) grid, no sync, and a composer that swallows every
- * note, with nothing on screen connecting it to a key handoff that
- * failed. The words are Note's own (lib/lockedCopy.ts).
+ * Without it this is a dead end. Somebody who pressed Back on the portal's
+ * "Enter your password to continue" screen gets the cached (or an empty) grid,
+ * no sync, and a composer that swallows every note, with nothing on screen
+ * connecting it to a key handoff that failed. The words are Note's own
+ * (lib/lockedCopy.ts).
  *
  * Persistent rather than a toast: the condition lasts until the user visits the
  * portal. The action matters more than the text: unlocking happens on the

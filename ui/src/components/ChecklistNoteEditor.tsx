@@ -245,15 +245,15 @@ const ChecklistNoteEditor: Component<Props> = (props) => {
     // ---- Undo / redo reach the APP's stack, never the textarea's ----------
     //
     // Each row is a <textarea>, so the browser keeps its own edit history for
-    // it, and the browser's undo fires an `input` event carrying
-    // `inputType: "historyUndo"`, which lands in the onInput above and runs
-    // setText -> update() -> record(). record()'s snapshot() reads
-    // `props.items`, which at that instant is still the PRE-undo list, so the
-    // browser's undo would push the state it had just undone onto our stack
-    // and clear the redo stack with it: type "Bravo EXTRA", Ctrl+Z leaves
-    // ["Alpha","Bravo"], then the toolbar's Undo hands back
-    // ["Alpha","Bravo EXTRA"]. The Undo button would redo what Ctrl+Z had
-    // just undone, and the real redo would be gone.
+    // it, and the browser's undo fires an `input` event carrying `inputType:
+    // "historyUndo"`, which lands in the onInput above and runs setText ->
+    // update() -> record(). record()'s snapshot() reads `props.items`, which
+    // at that instant is still the pre-undo list, so the browser's undo would
+    // push the state it had just undone onto our stack and clear the redo
+    // stack with it: type "Bravo EXTRA", Ctrl+Z leaves ["Alpha","Bravo"],
+    // then the toolbar's Undo hands back ["Alpha","Bravo EXTRA"]. The Undo
+    // button would redo what Ctrl+Z had just undone, and the real redo would
+    // be gone.
     //
     // Without a handler here, the browser's history would be the only one the
     // keyboard could reach, and it only ever knows about one row.

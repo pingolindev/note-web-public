@@ -57,8 +57,8 @@ const NoteToolDialog: Component<Props> = (props) => {
    * Escape closes, in the capture phase, for the reason ConfirmDialog and
    * PromptDialog both document: NotesView and NoteModal each bind Escape on
    * `document`, so a bubbling listener here would be reached only after the
-   * modal behind us had already closed itself, so one key press dismissing two
-   * things.
+   * modal behind us had already closed itself, so one key press dismissing
+   * two things.
    */
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;

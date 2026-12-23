@@ -323,10 +323,10 @@ describe('a sync that was given up on applies nothing more', () => {
 });
 
 /**
- * A sync is given up on when it has shown no sign of life for a
- * minute (lib/oneAtATime), not when it has run for one: a first sync
- * of a large account takes longer than that. So it has to say that
- * it is alive, every time something comes back from the server.
+ * A sync is given up on when it has shown no sign of life for a minute
+ * (lib/oneAtATime), not when it has run for one: a first sync of a large
+ * account takes longer than that. So it has to say that it is alive, every
+ * time something comes back from the server.
  */
 describe('a sync says that it is alive', () => {
   const counting = () => {

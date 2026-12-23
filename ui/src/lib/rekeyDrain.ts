@@ -107,10 +107,10 @@ async function recordStep(deps: RekeyDeps, actedOn: RekeyJob, progress: (job: Re
 /**
  * Record the intent to remove someone, before any of it is carried out.
  *
- * Persisting first is what makes this safe. A removal that revokes
- * access and then dies mid-rotation leaves notes holding a key the
- * removed member has; if the intent was never written down, nothing will
- * ever finish the job and "removed" means "removed from most of it".
+ * Persisting first is what makes this safe. A removal that revokes access and
+ * then dies mid-rotation leaves notes holding a key the removed member has; if
+ * the intent was never written down, nothing will ever finish the job and
+ * "removed" means "removed from most of it".
  *
  * Merges into an outstanding job for the same notebook rather than starting a
  * second one; see [mergeRemoval] for why two concurrent jobs are worse than
@@ -250,10 +250,10 @@ export async function drainJob(deps: RekeyDeps, job: RekeyJob): Promise<RekeyJob
  * Resume every outstanding job.
  *
  * Called on startup, which is the moment that matters: the interruption this
- * recovers from is usually the tab being closed mid-removal. Each drain first
- * takes the job's people off the standing list again (see [drainJob]). Failures are
- * swallowed per job so one stuck notebook cannot block the others; the job
- * stays on disk and the next start tries again.
+ * recovers from is usually the tab being closed mid-removal. Each drain first takes
+ * the job's people off the standing list again (see [drainJob]). Failures are
+ * swallowed per job so one stuck notebook cannot block the others; the job stays on
+ * disk and the next start tries again.
  */
 export async function resumeRekeyJobs(deps: RekeyDeps): Promise<{
   jobs: number;

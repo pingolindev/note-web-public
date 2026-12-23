@@ -28,10 +28,10 @@ import {
 import { deriveXWingSeed, xwingPublicKey } from './pqSeal';
 
 /**
- * The account's post-quantum-only statement against
- * pingolin-crypto's vectors (tests/data/pq-only-vectors.json, copied here unchanged and pinned by
- * sha256): Note web must build the same bytes as the SDK and auth (aws-lc-rs) from the same account,
- * and verify a statement they signed as they verify one signed here.
+ * The account's post-quantum-only statement against pingolin-crypto's vectors
+ * (tests/data/pq-only-vectors.json, copied here unchanged and pinned by sha256): Note web must
+ * build the same bytes as the SDK and auth (aws-lc-rs) from the same account, and verify a
+ * statement they signed as they verify one signed here.
  */
 
 const VECTORS = join(__dirname, 'pqOnly.vectors.json');

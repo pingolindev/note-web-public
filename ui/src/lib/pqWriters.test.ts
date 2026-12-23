@@ -1,6 +1,24 @@
-// Post-quantum writers: the switch, and the fields a share request gets: the recipient's
-// listed X-Wing key, looked up once, handed to keyOps.sealShareKey only when the listing
-// names the account the classical box is for.
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Post-quantum writers: the switch, and the fields a share request gets: the recipient's listed
+// X-Wing key, looked up once, handed to keyOps.sealShareKey only when the listing names the
+// account the classical box is for.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -152,9 +170,9 @@ describe('a share for an account that is post-quantum only', () => {
     expect(await pqSealFieldsFor(KEY, 'item-1', 4, { email: 'bob@example.test', userId: BOB }, ME)).toEqual({ ...fields, alone: true });
   });
 
-  // The servers' switch holds both ends and tells a writer per recipient.
-  // The directory's `no_classical_copy` is read as its
-  // `pq_only` is: whether the statement is theirs or this account's own, no classical copy.
+  // The servers' switch holds both ends and tells a writer per recipient. The directory's
+  // `no_classical_copy` is read as its `pq_only` is: whether the statement is theirs or
+  // this account's own, no classical copy.
   it("goes as the seal alone when the directory says a classical copy would be refused from this account", async () => {
     apiRequest.mockResolvedValue({
       success: true,

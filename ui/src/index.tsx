@@ -20,12 +20,12 @@ import { lazy } from 'solid-js';
 import { render } from 'solid-js/web';
 import { Route, Router } from '@solidjs/router';
 import App from './App';
-// Self-host IBM Plex (via @fontsource) so the browser never reaches
-// out to fonts.googleapis.com: the app is E2EE end-to-end and
-// shouldn't leak a request-per-visit to Google. Latin-only subsets
-// to keep the bundle footprint tight; the default `NNN.css` import
-// pulls in every language subset (Cyrillic, Greek, Vietnamese, etc.)
-// and balloons the asset count.
+// Self-host IBM Plex (via @fontsource) so the browser never reaches out
+// to fonts.googleapis.com: the app is end-to-end encrypted and
+// shouldn't leak a request-per-visit to Google. Latin-only subsets to
+// keep the bundle footprint tight; the default `NNN.css` import pulls
+// in every language subset (Cyrillic, Greek, Vietnamese, etc.) and
+// balloons the asset count.
 import '@fontsource/ibm-plex-sans/latin-400.css';
 import '@fontsource/ibm-plex-sans/latin-500.css';
 import '@fontsource/ibm-plex-sans/latin-600.css';
@@ -53,16 +53,16 @@ const ImportView = lazy(() => import('./pages/ImportView'));
 // Start the list chunk now, not after the auth phase.
 //
 // App gates the router outlet on `!loading()`, which only flips in the finally
-// of `await authStore.checkAuth()`, and Solid's <Show> never reads its
-// children while the condition is false. So the lazy() above would not even
-// begin its fetch until the /auth/me round trip and the libsodium WASM
-// instantiate had both finished, leaving the download strictly after work it
-// could have overlapped. preload() is the same trick NotesView uses on
-// NoteModal; it is a prefetch, so a failure is retried by the ordinary lazy
-// load when the route mounts.
-// The erasure chain's stop here (lib/forgetAccount.ts) runs instead of the app:
-// nothing signs in, loads or registers first, because the ordinary start would
-// wipe every account's data on this browser, not only the erased one's.
+// of `await authStore.checkAuth()`, and Solid's <Show> never reads its children
+// while the condition is false. So the lazy() above would not even begin its
+// fetch until the /auth/me round trip and the libsodium WASM instantiate had
+// both finished, leaving the download strictly after work it could have
+// overlapped. preload() is the same trick NotesView uses on NoteModal; it is a
+// prefetch, so a failure is retried by the ordinary lazy load when the route
+// mounts. The erasure chain's stop here (lib/forgetAccount.ts) runs instead of
+// the app: nothing signs in, loads or registers first, because the ordinary
+// start would wipe every account's data on this browser, not only the erased
+// one's.
 const forgetting = window.location.pathname === '/forget-account';
 
 if (!forgetting) void NotesView.preload();

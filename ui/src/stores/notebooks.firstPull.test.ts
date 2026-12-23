@@ -22,15 +22,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * A change made while no base is known reaches the server, whatever the sync
  * does first, and never at the cost of anything else in the list.
  *
- * With no base, the write a change asks for waits for the session's first
- * pull, and if the row that pull brings replaced the signals, the change would
- * be lost and the held write would send the server's own blob back. So the
- * first row adopted is merged with the session's changes and written at once.
- * These pin that, and what the merge must not do: delete fields other clients
- * wrote, read what a locked list set aside as this page's own changes, or
- * merge against a session start that a later row has made stale. (A reload
- * before the first pull still loses the change: the session's start is not
- * kept.)
+ * With no base, the write a change asks for waits for the session's first pull,
+ * and if the row that pull brings replaced the signals, the change would be lost
+ * and the held write would send the server's own blob back. So the first row
+ * adopted is merged with the session's changes and written at once. These pin
+ * that, and what the merge must not do: delete fields other clients wrote, read
+ * what a locked list set aside as this page's own changes, or merge against a
+ * session start that a later row has made stale. (A reload before the first pull
+ * still loses the change: the session's start is not kept.)
  *
  * Unlike notebooks.mergeBase.test.ts, the stores here read as empty until the
  * tab's account is confirmed, as lib/account does: the module loads first.

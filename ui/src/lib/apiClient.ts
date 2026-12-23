@@ -89,9 +89,9 @@ export const ANSWER_LIMIT_MS = 10 * 60_000;
  *
  * Not the answer's own body through a reader: Chromium then reports the
  * request as cancelled (net::ERR_ABORTED) although the page is given every
- * byte, for nearly every request, with nothing in the page aborting
- * anything. The page works, and everything that watches its requests is told
- * they failed: the browser's own network panel, and every check that reads an
+ * byte, for nearly every request, with nothing in the page aborting anything.
+ * The page works, and everything that watches its requests is told they
+ * failed: the browser's own network panel, and every check that reads an
  * answer the page was served. The same holds for every other way of draining
  * the body in the page (`tee`, `pipeThrough`, `pipeTo`, `for await`); read by
  * `json()` with a copy watched, the request is reported finished.
@@ -136,10 +136,9 @@ function watchCopy(response: Response, heard: () => void): void {
  * there: the listener object is injected per-origin by the Android app's
  * WebAppActivity) the page is the app's only editing surface, while
  * widgets, the reminder reconciler and the pinned-note notification read
- * the native Room mirror: without this they lag every in-app edit by up
- * to the 15-min periodic sync. One message per successful non-GET; the
- * shell folds bursts into a single unique+KEEP sync and rate-limits on its
- * side.
+ * the native Room mirror: without this they lag every in-app edit by up to
+ * the 15-min periodic sync. One message per successful non-GET; the shell
+ * folds bursts into a single unique+KEEP sync and rate-limits on its side.
  */
 function nudgeShellSync() {
   try {

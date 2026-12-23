@@ -24,12 +24,12 @@ import { translate } from './i18n/translate';
 /**
  * "Delete account" in Settings, in the apps.
  *
- * The Android and iOS shells push an `account` row that opens account
- * deletion. The page names it, instead of showing the shell's word
- * for it ("Account" on Android, "Manage" on iOS), and puts it last
- * under the Account heading; the shells open their confirmation
- * straight from it, with no sheet holding one button in between. The
- * shells' side is in their own repos; this binds the page's.
+ * The Android and iOS shells push an `account` row that opens account deletion.
+ * The page names it, instead of showing the shell's word for it ("Account" on
+ * Android, "Manage" on iOS), and puts it last under the Account heading; the
+ * shells open their confirmation straight from it, with no sheet holding one
+ * button in between. The shells' side is in their own repos; this binds the
+ * page's.
  */
 const SRC = join(__dirname, '..');
 const PANEL = readFileSync(join(SRC, 'components', 'SettingsPanel.tsx'), 'utf-8');

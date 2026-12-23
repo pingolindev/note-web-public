@@ -19,65 +19,56 @@
 /**
  * Register the service worker so the app opens offline.
  *
- * ## Why this exists at startup, not on push opt-in
- *
  * Registered only from `ensurePushSubscription`, i.e. only for someone who had
  * turned notifications on and granted permission, the worker would never
  * install for anyone else, nor would the offline shell it carries.
  * Registration has to be unconditional, with the exceptions below.
  *
- * ## Where it applies, and where it deliberately does not
- *
  * Both mobile clients are this web app: Android's home screen is
  * WebAppActivity at the origin root, iOS's RootView renders WebShellView, and
- * neither keeps a worker: the offline shell is the browser's. Both decisions
- * are shipped by deploying the web editor rather than by an app release.
+ * neither keeps a worker: the offline shell is the browser's. The iOS decision
+ * ships by deploying the web editor; Android's comes with an app update.
  *
  * iOS is skipped, and its worker removed. The shell judges every TLS challenge
  * a page's loads raise, but a worker's soft update has no page: WebKit fetches
- * the script itself and settles the challenge with the system's default
- * trust. So a certificate from a key the shell refuses and the system still
- * trusts would be accepted for the worker, and from the next cold start that
- * worker would serve the document the shell hands the vault key to
- * (WebKeyBridge checks the frame and the origin, never who served the
- * document). The iOS shell therefore registers nothing, and on every start
- * unregisters what an earlier build registered and drops the worker's caches
+ * the script itself and settles the challenge with the system's default trust.
+ * So a certificate from a key the shell refuses and the system still trusts
+ * would be accepted for the worker, and from the next cold start that worker
+ * would serve the document the shell hands the vault key to (WebKeyBridge
+ * checks the frame and the origin, never who served the document). The iOS
+ * shell therefore registers nothing, and on every start unregisters what an
+ * earlier build registered and drops the worker's caches
  * (`retireIosShellWorker`). That does not remove the registration: WebKit
  * keeps its row while this page is its client, and this page is the shell's
  * only one, so the row survives every launch until the shell clears it before
  * its first load. The shell is recognised by what it writes at document start
  * (`isIosShell`), which every build that can have a worker writes. Cost: a
  * cold start with no network shows the shell's retry view. (A WKWebView that
- * has not opted into App-Bound Domains has NO `navigator.serviceWorker` at
- * all (absent, not inert) and the guard below exits silently there.)
+ * has not opted into App-Bound Domains has no `navigator.serviceWorker` at all
+ * (absent, not inert) and the guard below exits silently there.)
  *
- * Android is skipped on purpose. The Android shell already ships the build in
- * the APK and serves it from `WebViewClient.shouldInterceptRequest` when there
- * is no validated network. That hook is per-WebView; a service worker's own
- * `fetch()` calls route through `ServiceWorkerController`, which the shell
- * never configures, so once a worker controlled the document, the instant
- * APK answer for a captive portal or a connected-but-dead Wi-Fi would never be
- * consulted, and the load would wait out a network timeout instead. The
- * worker would make a proven path worse and give Android nothing it lacks.
- * The shell marks itself in the user agent (`PingolinNativeShell`,
- * WebAppActivity.kt), which is the same signal UpgradePrompt already uses.
+ * Android is skipped on purpose. The Android shell ships the build in the APK
+ * and always serves it from `WebViewClient.shouldInterceptRequest`. That hook
+ * is per-WebView; a service worker's own `fetch()` calls route through
+ * `ServiceWorkerController`, which the shell never configures, so a worker in
+ * control of the document would fetch the page from the network instead of the
+ * APK, and behind a captive portal or on a dead Wi-Fi the load would wait out
+ * a timeout. It would give Android nothing it lacks. The shell marks itself in
+ * the user agent (`PingolinNativeShell`, WebAppActivity.kt), which is the same
+ * signal UpgradePrompt already uses.
  *
- * ## The script URL is `/sw`, not `/sw.js`
- *
- * Cloudflare caches responses by file extension: with the origin sending
- * `Cache-Control: no-cache` for `/sw.js`, the edge still returns
- * `max-age=28800` with `cf-cache-status: MISS`, the same rule that caches an
- * HTML error page under a stylesheet's URL for eight hours. An
- * extension-less path is not subject to that rule (`/` comes back `DYNAMIC`),
- * and the web server serves the same file at `/sw`. `updateViaCache: 'none'`
- * keeps the browser's HTTP cache out of the update check as well. It is also
- * what makes the kill switch a routing change: whatever the server serves at
- * `/sw` is the worker (see public/sw-kill.js).
+ * The script URL is `/sw`, not `/sw.js`. Cloudflare caches responses by file
+ * extension: with the origin sending `Cache-Control: no-cache` for `/sw.js`,
+ * the edge still returns `max-age=28800` with `cf-cache-status: MISS`, the
+ * same rule that caches an HTML error page under a stylesheet's URL for eight
+ * hours. An extension-less path is not subject to that rule (`/` comes back
+ * `DYNAMIC`), and the web server serves the same file at `/sw`.
+ * `updateViaCache: 'none'` keeps the browser's HTTP cache out of the update
+ * check as well. It is also what makes the kill switch a routing change:
+ * whatever the server serves at `/sw` is the worker (see public/sw-kill.js).
  *
  * Both registration sites (this one and `ensurePushSubscription`) must use
  * the same URL, or every registration would flip the script back and forth.
- *
- * ## When a new build takes over
  *
  * No `skipWaiting`, no forced update prompt, no reload-on-update. A new worker
  * installs and waits; it activates only once every page on the origin that the
@@ -193,8 +184,8 @@ export async function registerOfflineShell(): Promise<void> {
  * Why not unregister. The Web Push subscription hangs off the registration:
  * unregistering deactivates it, and since the only other subscribe lives
  * inside the reminder picker, a re-login on the same browser would silently
- * stop reminders until the next one was set. The subscription is the
- * account's and is unsubscribed on sign-out (auth.ts); the registration stays.
+ * stop reminders until the next one was set. The subscription is the account's
+ * and is unsubscribed on sign-out (auth.ts); the registration stays.
  *
  * Why not DELETE the caches either. The worker fills its cache exactly once
  * per build, at install; nothing refills it afterwards. A delete on every

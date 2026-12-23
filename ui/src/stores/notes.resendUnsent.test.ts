@@ -372,9 +372,9 @@ describe('a notebook a copyright takedown holds', () => {
 
 describe("the owner's shared marks", () => {
   /**
-   * A pull's `share_counts` says what this account shares now; present and empty, it shares nothing.
-   * The marks it moves are kept in this device's cache too: a page loaded from the cache would otherwise show
-   * them again, and a pull with nothing new carries no map to correct them.
+   * A pull's `share_counts` says what this account shares now; present and empty, it shares
+   * nothing. The marks it moves are kept in this device's cache too: a page loaded from the cache
+   * would otherwise show them again, and a pull with nothing new carries no map to correct them.
    */
   it('come off when a pull says nothing is shared, in the cache as well', async () => {
     rows.push(note(OLD, null, { isShared: true, sharedWithCount: 1 }));

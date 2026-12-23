@@ -37,8 +37,8 @@ import { resetLanguageForTests, type Language } from './i18n';
 import { addDictionary, hasDictionary, removeDictionaryForTests, type Dictionary } from './i18n/translate';
 
 /**
- * The table Track web, Track for Android and Track for iOS read too. Changing it is one change in all
- * four repos (the same bytes in each) and this pin with it.
+ * The table Track web, Track for Android and Track for iOS read too. Changing it is one change in
+ * all four repos (the same bytes in each) and this pin with it.
  */
 const TABLE_SHA256 = '2bceaf8a56b9b12ae7249af8db60a0485564503dfc741fc68285fc656c284ff2';
 
@@ -115,7 +115,7 @@ describe('the helpline table', () => {
 });
 
 describe('the line shown', () => {
-  it('in English, in the words of helplines.md', () => {
+  it('in English, one for each country', () => {
     show('en');
     expect(seen(helplineFor('GB', 'en'))).toBe(
       'Talk to someone you trust. In the UK, call Childline free on 0800 1111 or visit childline.org.uk.',
@@ -179,7 +179,7 @@ describe('the line shown', () => {
     expect(pieces.filter((p) => p.text === '1388')).toEqual([{ text: '1388' }, { text: '1388' }]);
   });
 
-  it('in Japanese in Japan, the line helplines.md gives', () => {
+  it('in Japanese in Japan, the line for Japan', () => {
     show('ja');
     expect(seen(helplineFor('JP', 'ja'))).toBe(
       '信頼できる人に話してください。24時間子供SOSダイヤル（通話無料）0120-0-78310 に電話できます。',

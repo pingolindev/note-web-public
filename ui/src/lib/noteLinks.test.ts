@@ -22,9 +22,9 @@ import { autolinkHref, autolinkSpans, bareUrlSpans, linkHref } from './noteLinks
 /**
  * Which addresses in a note open, and where links sit in a line.
  *
- * A link in a note is a hyperlink in Preview and Hybrid.
- * A shared note's author picks its addresses, so only http, https and mailto
- * open; everything else stays text.
+ * A link in a note is a hyperlink in Preview and Hybrid. A shared note's
+ * author picks its addresses, so only http, https and mailto open;
+ * everything else stays text.
  */
 
 /** A character by its code point, so the invisible ones are visible in the source. */

@@ -16,9 +16,8 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-// The add-only store of "this identity is post-quantum only":
-// an entry per identity, written once, never rewritten, and an entry that does not
-// read is `unreadable`, never `none`.
+// The add-only store of "this identity is post-quantum only": an entry per identity, written
+// once, never rewritten, and an entry that does not read is `unreadable`, never `none`.
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';

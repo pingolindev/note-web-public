@@ -33,9 +33,9 @@ import { notesToSave, notesWithFiles, readOwnBackup } from '../lib/saveMyNotes';
 
 /**
  * A child's account no parent has approved yet: this one screen instead of the
- * notes. "Ask a parent" emails a parent; "I have a code" takes the code a parent
- * handed over in person, and a right one approves the account there and then,
- * so the notes take this screen's place.
+ * notes. "Ask a parent" emails a parent; "I have a code" takes the code a
+ * parent handed over in person, and a right one approves the account there and
+ * then, so the notes take this screen's place.
  *
  * An account whose approval was withdrawn, or ran out, is back here, and auth
  * deletes it 60 days later. When it has notes, "Save my notes" saves them with

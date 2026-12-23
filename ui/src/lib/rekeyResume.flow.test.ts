@@ -23,12 +23,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * real job store over an in-memory database per account, the real loader and
  * drain.
  *
- * Re-key jobs kept in the note cache, which every session
- * end deletes whole, would be lost by a sign-out in the
- * middle of a removal: the notes it had not reached would
- * keep the removed person's share rows, and the first sync
- * after signing back in would adopt a list that still named
- * them.
+ * Re-key jobs kept in the note cache, which every session end deletes whole,
+ * would be lost by a sign-out in the middle of a removal: the notes it had
+ * not reached would keep the removed person's share rows, and the first sync
+ * after signing back in would adopt a list that still named them.
  */
 
 const { ACCOUNT_A, ACCOUNT_B } = vi.hoisted(() => ({

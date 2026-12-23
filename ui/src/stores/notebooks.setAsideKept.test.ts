@@ -23,11 +23,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * object a user encounters should be usable no matter what.
  *
  * After a reset the notebook list on the server opens with no key the page
- * holds, so it cannot be read; a write meets the server's
- * one-list-per-account rule (409), and the page cannot read the row it
- * finds. Without the repair it gives up at every write, for good, and a
- * notebook made after the reset is on no list anywhere: another device never
- * shows it.
+ * holds, so it cannot be read; a write meets the server's one-list-per-account
+ * rule (409), and the page cannot read the row it finds. Without the repair it
+ * gives up at every write, for good, and a notebook made after the reset is on
+ * no list anywhere: another device never shows it.
  *
  * Keys here are words. "cur:" opens with this identity's vault key, "old:" only
  * with one recovered from before a reset, and anything else with none. A

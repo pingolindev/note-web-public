@@ -101,9 +101,9 @@ function tableToPipes(inner: string): string {
 }
 
 /**
- * ENML's tables as pipe tables. The tag strip below would otherwise
- * run a row's cells together into one word. Innermost first: a
- * table inside another one's cell ends up as text in that cell.
+ * ENML's tables as pipe tables. The tag strip below would otherwise run a
+ * row's cells together into one word. Innermost first: a table inside
+ * another one's cell ends up as text in that cell.
  */
 function tablesToPipes(enml: string): string {
   let out = enml;

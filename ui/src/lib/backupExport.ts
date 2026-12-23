@@ -31,6 +31,7 @@ import { decryptWithContentKey, unwrapContentKeyWithVault } from './crypto';
 import { getRetained } from './retainedKeys';
 import { t } from './i18n';
 import type { NoteItem } from '../stores/notes';
+import { errorLine } from './errorLine';
 
 /** What goes in the file. */
 export interface BackupSource {
@@ -67,9 +68,9 @@ export type BackupResult = { ok: true } | { ok: false; error: string };
  * come out empty (its items live in `checklistItems`, not `body`), every note
  * would come out unfiled (no `notebookId`) and nothing could be matched on
  * re-import (no `id`). This writes the whole note plus the organisation that
- * lives outside notes (notebooks, label colours, editor-mode pins,
- * reminders) and says what it could not bring. Says whether the file
- * reached the user (or the shell took it), and why not.
+ * lives outside notes (notebooks, label colours, editor-mode pins, reminders)
+ * and says what it could not bring. Says whether the file reached the user
+ * (or the shell took it), and why not.
  */
 export async function exportBackup(source: BackupSource, opts: BackupOptions): Promise<BackupResult> {
   const byId = new Map(source.notes.map(n => [n.id, n]));
@@ -206,8 +207,8 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
     }
 
     // Strip the cached recipient keys. They are a wrapping shortcut, and a key
-    // that has since rotated wraps future notes for the wrong party. A
-    // restore must look recipients up fresh.
+    // that has since rotated wraps future notes for the wrong party. A restore
+    // must look recipients up fresh.
     const notebookShares: Record<string, { email: string; permission: 'edit' | 'view' }[]> = {};
     for (const [notebookId, recipients] of Object.entries(source.notebookShares)) {
       notebookShares[notebookId] = recipients.map(r => ({ email: r.email, permission: r.permission }));
@@ -306,7 +307,7 @@ export async function exportBackup(source: BackupSource, opts: BackupOptions): P
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return { ok: true };
   } catch (e) {
-    console.error('export failed:', e);
+    console.error('export failed:', errorLine(e));
     return { ok: false, error: t('backup.exportFailed') };
   } finally {
     sealer?.dispose();

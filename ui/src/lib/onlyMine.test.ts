@@ -26,10 +26,10 @@ import { ACCOUNT_SCOPED_STORES } from './account';
 /**
  * "Only mine" leaves other people's notes out of the plain Notes grid.
  *
- * Three things here can each go wrong silently: what counts as mine
- * (a wrong answer hides a note of the reader's own), where the filter
- * acts (inside a shared notebook it would empty the notebook), and
- * what a change made out of its place does to the remembered choice.
+ * Three things here can each go wrong silently: what counts as mine (a wrong
+ * answer hides a note of the reader's own), where the filter acts (inside a
+ * shared notebook it would empty the notebook), and what a change made out of
+ * its place does to the remembered choice.
  */
 describe('what counts as somebody else\'s note', () => {
   it('is a note a share\'s key opened', () => {

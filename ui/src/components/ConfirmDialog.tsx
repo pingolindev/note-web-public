@@ -23,24 +23,21 @@ import { t } from '../lib/i18n';
 /**
  * The app's own confirmation dialog, used instead of `window.confirm()`.
  *
- * Why
- *   Eight destructive actions ask their question through it: moving a
- *   selection to Trash, deleting a selection forever, deleting one note
- *   forever, moving the open note to trash, deleting a notebook, removing a
- *   label from every note, deleting an attachment, and blocking a sender. A
- *   native dialog cannot be themed (it renders in the OS's light chrome over
- *   a dark app), cannot say anything beyond one line, and cannot distinguish
- *   "this is reversible" from "this is not", which is exactly the
- *   distinction that matters when the button destroys data.
+ * Actions that can't be taken lightly ask their question through it: moving
+ * notes to Trash, deleting for good, deleting a notebook, a label, an
+ * attachment or a board's column, blocking a sender, signing out. A native
+ * dialog cannot be themed (it renders in the OS's light chrome over a dark
+ * app), cannot say anything beyond one line, and cannot distinguish "this is
+ * reversible" from "this is not", which is exactly the distinction that
+ * matters when the button destroys data.
  *
  * The shape
  *   A promise, so a call site reads
  *       if (!(await confirmAction({ … }))) return;
  *   exactly where a native dialog would read
  *       if (!confirm('…')) return;
- *   Every one of the eight has the confirm as its first statement, so there
- *   is no window in which a cancel can leave half-finished work: the early
- *   return happens before anything is written.
+ *   Every call site asks before anything is written, so a cancel leaves no
+ *   half-finished work.
  *
  *   `<ConfirmHost />` mounts once, in App. Rendering the dialog from a module
  *   signal rather than from each caller is what keeps the call sites to one

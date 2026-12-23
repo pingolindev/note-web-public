@@ -44,24 +44,23 @@
  * A row that is ticked but has no text survives either way. It is empty text,
  * but the tick is a state somebody set on purpose.
  *
- * ── WHAT "TRAILING" MEANS HERE ──────────────────────────────────────────────
+ * What "trailing" means here:
  *
  * The end of the array, which is where `addRow` puts its new row:
  * `[...props.items, { id: newItemId(), text: '', checked: false }]`.
  *
- * It is worth being precise, because `toggleChecked` REORDERS: a newly
- * checked item moves to the top of the checked group, a newly unchecked one to
- * the end of the unchecked group, so a settled list is shaped
- * `[unchecked…, checked…]`. On a list that has any completed items, a blank
- * sitting above the "N Completed items" header is therefore NOT last in the
- * array, and this rule leaves it alone even though it looks trailing on
- * screen.
+ * It is worth being precise, because `toggleChecked` reorders: a newly checked
+ * item moves to the top of the checked group, a newly unchecked one to the end
+ * of the unchecked group, so a settled list is shaped `[unchecked…,
+ * checked…]`. On a list that has any completed items, a blank sitting above
+ * the "N Completed items" header is therefore not last in the array, and this
+ * rule leaves it alone even though it looks trailing on screen.
  *
- * That is deliberate: reaching further would mean deleting a row
- * the user can see and did not just create, which is the
- * destructive case this rule exists to avoid. The row `addRow`
- * appends is always last, so that case is covered exactly; a blank
- * row already saved in the middle stays until the user removes it.
+ * That is deliberate: reaching further would mean deleting a row the user can
+ * see and did not just create, which is the destructive case this rule exists
+ * to avoid. The row `addRow` appends is always last, so that case is covered
+ * exactly; a blank row already saved in the middle stays until the user
+ * removes it.
  *
  * The live signal is never trimmed, only what is written. The row the user
  * just added stays on screen and under the cursor; it simply does not reach

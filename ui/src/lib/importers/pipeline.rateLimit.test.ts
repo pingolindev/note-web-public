@@ -23,11 +23,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * apiRequest: the server is a fetch that answers with the note server's own
  * 429 (status 429, a JSON body, no Retry-After).
  *
- * Taking that 429 as the note's own answer would make a
- * re-restore of a large file, or one restore after
- * another, report present notes as "couldn't be
- * restored", and a large import would lose the notes past
- * the limit.
+ * Taking that 429 as the note's own answer would make a re-restore of a
+ * large file, or one restore after another, report present notes as
+ * "couldn't be restored", and a large import would lose the notes past the
+ * limit.
  */
 
 const ME = '0e0e0e0e-0000-4000-8000-00000000000e';

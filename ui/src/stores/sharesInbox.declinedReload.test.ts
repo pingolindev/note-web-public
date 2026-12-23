@@ -25,9 +25,9 @@ import { describe, it, expect, vi } from 'vitest';
  * sharesInbox.ownNote's "new page" confirms the tab's account again, which
  * reads them back on the account change; a real reload loads every module
  * anew with the account confirmed before this store, and only the store's
- * first read can have them, so this pins that first read, which no other
- * test covers. Its own file: the reload re-imports the modules, which no
- * other test here should see.
+ * first read can have them, so this pins that first read, which no other test
+ * covers. Its own file: the reload re-imports the modules, which no other
+ * test here should see.
  */
 const ME = '11111111-1111-4111-8111-111111111111';
 const NB = '7c7c7c7c-0000-4000-8000-000000000001';

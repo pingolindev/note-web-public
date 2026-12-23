@@ -26,13 +26,11 @@ const { ME } = vi.hoisted(() => ({ ME: '0e0e0e0e-0000-4000-8000-00000000000e' })
  * A note added to a shared notebook is sealed to the key each recipient holds
  * now, and a recipient it cannot reach is recorded, not just logged.
  *
- * Why
- *   The standing share list caches each recipient's key from when they were
- *   invited. After the recipient's password reset that is a key they no longer
- *   hold: sealed to it, every new note "shares" fine and none can be opened;
- *   and a send-side pin check that compared the cached key with a pin taken
- *   from the same cache could never notice, so the sharer's screen would show
- *   nothing.
+ * The standing share list caches each recipient's key from when they were
+ * invited. After the recipient's password reset that is a key they no longer
+ * hold: sealed to it, every new note "shares" fine and none can be opened; and
+ * a send-side pin check that compared the cached key with a pin taken from the
+ * same cache could never notice, so the sharer's screen would show nothing.
  */
 
 const apiRequest = vi.fn();
@@ -455,8 +453,8 @@ describe('a replayed create whose note is already on the server', () => {
         deleted: true, wrapped_content_key: 'someone-elses-wrap',
         encrypted_content: JSON.stringify({ title: 'Theirs', 'sealed-under-another-vault': true }),
       }],
-      // Any own note opens with our vault, so a row of another own
-      // note would pass every check above and take this card's place.
+      // Any own note opens with our vault, so a row of another own note
+      // would pass every check above and take this card's place.
       ['a row with another note\'s id, though it is our own and opens', { id: 'bbbbbbbb-2222-4222-8222-22222222222b' }],
       ['a row that carries no id', { id: undefined }],
       ['a row whose content was sealed for another item', {
@@ -679,7 +677,8 @@ describe('a replayed create whose note is already on the server', () => {
       expect(put.map(c => c[1].body)).toEqual([{
         encrypted_content: row({}).encrypted_content, content_nonce: 'n', expected_version: 4, notebook_id: 'nb',
       }]);
-      // Placed before it is passed on: the row is what keeps it from a reader who declined the notebook.
+      // Placed before it is passed on: the row is what keeps it from a reader who declined the
+      // notebook.
       const order = apiRequest.mock.invocationCallOrder[apiRequest.mock.calls.indexOf(put[0])];
       expect(order).toBeLessThan(shareNoteWithRecipientResult.mock.invocationCallOrder[0]);
       expect(sharedTo()).toEqual([[queued.id, 'ben@example.test']]);

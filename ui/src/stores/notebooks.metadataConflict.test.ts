@@ -21,14 +21,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /**
  * The metadata blob's version conflict is recovered, not wedged.
  *
- * `persistToServer` PUTs the single item_type=10 row under a
- * version CAS. A 409 left unrecovered keeps `metadataVersion`
- * stale, so every later write 409s too: the sidebar keeps accepting
- * notebooks, label colours, share recipients and pins that never
- * reach the server, until logout. (Android self-heals from the
- * epoch.) A 409 from the create (another device made the row first)
- * must not throw the write away either, or `metadataItemId` stays
- * null forever.
+ * `persistToServer` PUTs the single item_type=10 row under a version CAS. A 409
+ * left unrecovered keeps `metadataVersion` stale, so every later write 409s
+ * too: the sidebar keeps accepting notebooks, label colours, share recipients
+ * and pins that never reach the server, until logout. (Android self-heals from
+ * the epoch.) A 409 from the create (another device made the row first) must
+ * not throw the write away either, or `metadataItemId` stays null forever.
  */
 
 const apiRequest = vi.fn();

@@ -16,10 +16,10 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-// The contacts' ML-DSA pin pass: asks only about contacts pinned here with no
-// ML-DSA key yet, each at most hourly, in batches; takes an answer only for the account asked
-// about under that address; reports a changed key and a refusal without failing; a lookup that
-// fails waits for the next load.
+// The contacts' ML-DSA pin pass: asks only about contacts pinned here with no ML-DSA key yet,
+// each at most hourly, in batches; takes an answer only for the account asked about under that
+// address; reports a changed key and a refusal without failing; a lookup that fails waits for
+// the next load.
 
 import { describe, it, expect } from 'vitest';
 import { pinContactsMldsaKeys, MLDSA_ASK_INTERVAL_MS, type ContactMlDsaPassDeps, type ListedMlDsaUser } from './mldsaPinPass';
@@ -100,10 +100,10 @@ describe("the contacts' ML-DSA pin pass", () => {
   });
 });
 
-// The same pass keeps contacts' post-quantum-only
-// statements. The inbox's word is the reason to ask; the statement is kept only through `keep`
-// (crypto keepContactPqOnly), after the contact's ML-DSA key is pinned; a contact with a
-// statement kept, or with an entry that does not read, is not asked about.
+// The same pass keeps contacts' post-quantum-only statements. The inbox's word is the reason to
+// ask; the statement is kept only through `keep` (crypto keepContactPqOnly), after the contact's
+// ML-DSA key is pinned; a contact with a statement kept, or with an entry that does not read, is
+// not asked about.
 describe('the pass keeps post-quantum-only statements', () => {
   const said = { pq_only_signature: '51', pq_only_mldsa_signature: '52' };
 

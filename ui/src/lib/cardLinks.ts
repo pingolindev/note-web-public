@@ -20,10 +20,9 @@
  * Links on a note's card: what a click on the card does, and where a long
  * note's card stops.
  *
- * A web address in a note is a link in the preview and in
- * hybrid. A card draws the same links (lib/noteLinks), so
- * they work there too: a click on a link opens only the
- * link, and a click anywhere else on the card opens the
+ * A web address in a note is a link in the preview and in hybrid. A card
+ * draws the same links (lib/noteLinks), so they work there too: a click on a
+ * link opens only the link, and a click anywhere else on the card opens the
  * note.
  */
 

@@ -42,11 +42,11 @@ const URL_ATTRS = ['href', 'src', 'xlink:href'] as const;
  * test environment, and nothing that transitively reached it could be unit
  * tested.
  *
- * Guarding the hook registration is safe only because [sanitizeHtml]
- * refuses to run in the same condition (see below). A hook that
- * silently failed to register while sanitizing continued would be
- * the dangerous version: markup would be sanitized by DOMPurify's
- * defaults with our scheme-stripping and rel-pinning absent.
+ * Guarding the hook registration is safe only because [sanitizeHtml] refuses to
+ * run in the same condition (see below). A hook that silently failed to
+ * register while sanitizing continued would be the dangerous version: markup
+ * would be sanitized by DOMPurify's defaults with our scheme-stripping and
+ * rel-pinning absent.
  */
 const HAS_DOM = typeof window !== 'undefined' && typeof window.document !== 'undefined';
 
@@ -57,9 +57,9 @@ const HAS_DOM = typeof window !== 'undefined' && typeof window.document !== 'und
 //
 // Then every link left opens in a new tab, cut off from this page. The
 // html profile does not keep `target`, so the renderer's target="_blank"
-// does not come through: without this a click on a card's link would take the
-// note's own tab to the other site (the phone apps hide it, sending any page
-// that is not theirs to the browser).
+// does not come through: without this a click on a card's link would take
+// the note's own tab to the other site (the phone apps hide it, sending
+// any page that is not theirs to the browser).
 if (HAS_DOM) DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   for (const attr of URL_ATTRS) {
     if (node.hasAttribute(attr) && DANGEROUS_SCHEME.test(node.getAttribute(attr) ?? '')) {

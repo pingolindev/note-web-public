@@ -1,14 +1,32 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * A card's corner row, laid out so the select circle never runs into a
- * board's column counts. From the right: the pin, the card's kind (a list, a
- * board), and the select circle to their left, never dropped below them onto
- * the card's content. Nothing in the card runs under the row. This reads the
- * rules in the stylesheet; how each kind of card looks at phone and desktop
- * widths needs a browser.
+ * A card's corner row, laid out so the select circle never runs into a board's
+ * column counts. From the right: the pin, the card's kind (a list, a board),
+ * and the select circle to their left, never dropped below them onto the
+ * card's content. Nothing in the card runs under the row. This reads the rules
+ * in the stylesheet; how each kind of card looks at phone and desktop widths
+ * needs a browser.
  */
 const css = readFileSync(join(__dirname, '..', 'index.css'), 'utf8');
 

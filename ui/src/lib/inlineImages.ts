@@ -19,8 +19,7 @@
 import { t } from './i18n';
 
 /**
- * A note's own images,
- * shown in its text.
+ * A note's own images, shown in its text.
  *
  * The text holds a reference, alone on its line:
  *

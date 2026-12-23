@@ -25,8 +25,7 @@ import { type Tree, leaves } from './sources.testlib';
  * A corrected translation stays corrected (reviewed.json). A merge can put
  * the old words back without anyone noticing, as happened to a Korean fix on
  * the website; here an undone correction fails the suite. A later change to
- * a guarded string changes its entry in reviewed.json in the same
- * commit.
+ * a guarded string changes its entry in reviewed.json in the same commit.
  */
 
 interface Fix { lang: string; key: string; finding: string; is?: string; has?: string[]; not?: string[] }

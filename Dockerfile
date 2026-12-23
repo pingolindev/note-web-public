@@ -14,9 +14,9 @@ COPY ui/package.json ui/package-lock.json ./
 # ranges.
 RUN npm ci
 
-# See .dockerignore: node_modules must stay excluded from this context,
-# or this line merges the build host's installed tree over the one npm
-# ci just resolved, and the lockfile install has no effect.
+# See .dockerignore: node_modules must stay excluded from this context, or
+# this line merges the build host's installed tree over the one npm ci just
+# resolved, and the lockfile install has no effect.
 COPY ui/ .
 
 # Shared design tokens live at <repo>/theme/generated/ and are imported as
@@ -32,10 +32,10 @@ COPY theme/generated/ /theme/generated/
 # closed, so "a fix is deployed" and "you are running it" can come apart for
 # hours with nothing else on screen to say so.
 #
-# BUILD_VERSION is the number this image is tagged with (e.g. `v0.1.668`),
-# the half a person can compare against a deploy.
-# BUILD_TIME is deliberately NOT forwarded to Vite: the version and the commit
-# answer "which build", and a timestamp in the row only adds noise.
+# BUILD_VERSION is the number this image is tagged with (e.g. `v0.1.668`), the
+# half a person can compare against a deploy. BUILD_TIME is deliberately not
+# forwarded to Vite: the version and the commit answer "which build", and a
+# timestamp in the row only adds noise.
 ARG BUILD_COMMIT=unknown
 ARG BUILD_VERSION=unknown
 ENV VITE_BUILD_COMMIT=$BUILD_COMMIT

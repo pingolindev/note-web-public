@@ -377,9 +377,9 @@ describe('a new key that could not be signed for someone who stays', () => {
 
 describe('what is signed', () => {
   /**
-   * The server bumps content_key_generation by exactly 1, so the re-sealed
-   * wraps must be signed under current + 1, the generation the recipient will
-   * read them at. Signing under the current one makes every rewrap unverifiable.
+   * The server bumps content_key_generation by exactly 1, so the re-sealed wraps
+   * must be signed under current + 1, the generation the recipient will read
+   * them at. Signing under the current one makes every rewrap unverifiable.
    */
   it('signs under the generation the server will bump to', async () => {
     await rotateContentKey(NOTE_ID, []);

@@ -19,12 +19,10 @@
 /**
  * Pipe tables drawn as tables in the note window.
  *
- * Tables written in `| --- |` style markdown: the cards
- * drew a table; the note window, in every mode, showed the
- * rows as `| a | b |` text. In Preview mode, a table with
- * the caret in it still showed its markdown text, and
- * Preview is "Formatting always rendered, syntax never
- * shown".
+ * Tables written in `| --- |` style markdown: the cards drew a table; the note
+ * window, in every mode, showed the rows as `| a | b |` text. In Preview mode,
+ * a table with the caret in it still showed its markdown text, and Preview is
+ * "Formatting always rendered, syntax never shown".
  *
  * What it does: a table is drawn by the same renderer as the cards
  * (renderMarkdown), so the two always agree, and only where that renderer
@@ -168,10 +166,10 @@ class TableWidget extends WidgetType {
     const inField = (e: Event) => !!(e.target as HTMLElement).closest('input.cm-md-table-input');
     // A finger: its touchend, cancelled. Left alone, the browser goes on to
     // place its own caret for the tap: iOS sends no click for a tap inside the
-    // editable text at all, and Android puts the caret
-    // where the finger was after the table has turned into its text (the
-    // typing then goes to the end of the delimiter row). A press that moved
-    // is a scroll and stays the browser's.
+    // editable text at all, and Android puts the caret where the finger was
+    // after the table has turned into its text (the typing then goes to the end
+    // of the delimiter row). A press that moved is a scroll and stays the
+    // browser's.
     let start: { x: number; y: number; at: number } | null = null;
     box.addEventListener('touchstart', (e) => {
       const t = e.touches[0];

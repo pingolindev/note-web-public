@@ -24,7 +24,7 @@
  * phone shows two or three cards. With it, holding the card in a band along
  * either edge scrolls that way, faster the closer the pointer is to the edge.
  *
- * ## The rules, and why
+ * The rules:
  *
  * - Speed by depth into the band, squared: slow at the band's inner edge for
  *   placing a card precisely (about 190px/s 40% in), full speed at the edge

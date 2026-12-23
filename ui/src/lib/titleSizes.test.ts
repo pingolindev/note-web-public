@@ -21,10 +21,9 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 /**
- * An open note's title is large; a card's title keeps its own
- * smaller size.
- * The open note's title is 28px in the app's face, above
- * the editor's 20px h1; a card's title stays 18px over its 16px preview.
+ * An open note's title is large; a card's title keeps its own smaller size.
+ * The open note's title is 28px in the app's face, above the editor's 20px
+ * h1; a card's title stays 18px over its 16px preview.
  */
 const css = readFileSync(join(new URL('..', import.meta.url).pathname, 'index.css'), 'utf8');
 const rule = (selector: string): string => {

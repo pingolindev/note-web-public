@@ -383,10 +383,10 @@ describe('a run that shows no sign of life is given up on', () => {
 });
 
 /**
- * Quiet, not long. Counting from the run's start, together with
- * a run that was given up on applying nothing more, would cut
- * off every sync that needs longer than the limit (a first sync
- * of a large account), again and again, with nothing kept.
+ * Quiet, not long. Counting from the run's start, together with a run that
+ * was given up on applying nothing more, would cut off every sync that
+ * needs longer than the limit (a first sync of a large account), again and
+ * again, with nothing kept.
  */
 describe('a run that keeps showing signs of life is never given up on', () => {
   it('however long it runs, and however many ask meanwhile', async () => {

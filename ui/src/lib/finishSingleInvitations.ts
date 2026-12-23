@@ -20,24 +20,22 @@
  * A note shared on its own with an address that had no account, finished once
  * the address has one.
  *
- * ## What is waiting
- *
  * Sharing a note with an address nobody has an account for can seal nothing:
- * there is no key to seal to. The server keeps the share as an invitation,
- * with no key; e-mails the address an invitation to make an account with it
- * (the server's `invite_mail`); and hands the row to the account that signs up
- * with that address, at that account's first read of its inbox (the row is
- * then claimed, and the owner's devices are woken to sync). The key can only
- * come from the owner: this page, in a browser or in either app.
+ * there is no key to seal to. The server keeps the share as an invitation, with
+ * no key; e-mails the address an invitation to make an account with it; and
+ * hands the row to the account that signs up with that address, at that
+ * account's first read of its inbox (the row is then claimed, and the owner's
+ * devices are woken to sync). The key can only come from the owner: this page,
+ * in a browser or in either app.
  *
- * ## The rule
+ * The rule:
  *
  * - The server lists the caller's shares an invitation left without a key
  *   (`GET /api/v1/shares/unfinished`). Only claimed ones are finished: the
  *   address has an account, and the account has asked for its shares.
  * - Only one made in the note's own Share panel (`single`): a notebook's share
- *   writes a row per note, and so does nothing else here tell them apart from
- *   rows a removal from the notebook has not reached yet.
+ *   writes a row per note, and rows a removal from the notebook has not
+ *   reached yet look the same.
  * - A note in a notebook whose standing list has the address belongs to the
  *   notebook's invitation, finished by its own rule: the notebook first, then
  *   its notes. Finished here by itself, it would hand over a note with no

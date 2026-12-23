@@ -19,8 +19,8 @@
 /**
  * Shares inbox: notes that have been shared with the current user by
  * other owners. Parallel to `notesStore` but populated from the
- * `/api/v1/shares/inbox` endpoint and decrypted via the client's
- * X25519 sharing private key (NaCl sealed box).
+ * `/api/v1/shares/inbox` endpoint and decrypted via the client's X25519
+ * sharing private key (NaCl sealed box).
  *
  * Incoming notes live alongside regular notes in the UI. Their record
  * carries the unwrapped content key in-memory so edits can re-encrypt
@@ -53,6 +53,7 @@ import { firstByKey, keptPerList } from '../lib/listIndex';
 import { foldFloors, foldOwners } from '../lib/trustFolds';
 import { scheduleKeep } from '../lib/keptTrust';
 import { t } from '../lib/i18n';
+import { errorLine } from '../lib/errorLine';
 
 /** Server item_type for a note. Notebooks are 2, user metadata is 10. */
 const ITEM_TYPE_NOTE = 1;
@@ -70,21 +71,22 @@ interface ServerShare {
   /** Hex-encoded Ed25519 signature over the wrap, NULL on a legacy wrap. */
   wrap_signature: string | null;
   /** Post-quantum: the same content key sealed to this account's X-Wing key (base64),
-   * and the sender's signature over it (hex). Beside the classical box, never instead of
-   * it; absent until a writer adds one. */
+   * and the sender's signature over it (hex). Beside the classical box, never instead
+   * of it; absent until a writer adds one. */
   pq_wrapped_key?: string | null;
   pq_wrap_signature?: string | null;
   /** That signature's ML-DSA half (hex), when the sender made one. */
   pq_wrap_signature_mldsa?: string | null;
   /** The sender's directory keys, inlined by the server so this client does
-   * not have to POST /users/public-keys to get them; that call cannot
-   * start until this response arrives, so it would sit as a whole round trip
+   * not have to POST /users/public-keys to get them; that call cannot start
+   * until this response arrives, so it would sit as a whole round trip
    * between /shares/inbox and /sync/pull on every cold start.
    *
-   * Same data, same source (the auth server's directory) as that POST
-   * returns, and used for exactly the same thing: TOFU-bootstrapping a pin,
-   * or detecting a substitution against one we already hold. NEVER the key a
-   * wrap signature is verified against; that is always the PINNED key, below.
+   * Same data, same source (the auth server's directory) as that POST returns,
+   * and used for exactly the same thing: TOFU-bootstrapping a pin, or
+   * detecting a substitution against one we already hold. It is never the key
+   * a wrap signature is verified against; that is always the pinned key,
+   * below.
    *
    * Absent on an older server, and absent when the server's own lookup failed
    * (it is best-effort there and must not fail the inbox), so the fallback
@@ -93,9 +95,9 @@ interface ServerShare {
   owner_directory_sharing_key?: string | null;
   owner_directory_signing_key?: string | null;
   /**
-   * The directory says the sender has made their post-quantum-only statement for Note:
-   * true, or absent. Only a reason to ask for the statement itself
-   * (lib/mldsaPinPass): absent says nothing about a statement kept here.
+   * The directory says the sender has made their post-quantum-only statement for Note: true, or
+   * absent. Only a reason to ask for the statement itself (lib/mldsaPinPass): absent says nothing
+   * about a statement kept here.
    */
   owner_directory_pq_only?: boolean | null;
   /** The item's current content-key generation (base 1, bumped only on
@@ -116,9 +118,10 @@ interface ServerShare {
 export type WrapTrust =
   | 'verified'          // signature checked OK against the PINNED sender signing key (never a server-supplied key)
   | 'unverified'        // no pin yet (first use / TOFU bootstrap) or own user-id unknown; UI shows a soft warning.
-                        // Also covers an unsigned wrap from an unpinned sender: with no pin there is no signature to
-                        // strip, so it is exactly as trustworthy as a signed wrap from an unpinned sender (both take
-                        // the server's word for who sent it). Matches note-android / note-ios first-use grace.
+                        // Also covers an unsigned wrap from an unpinned sender: with no pin there
+                        // is no signature to strip, so it is exactly as trustworthy as a signed
+                        // wrap from an unpinned sender (both take the server's word for who sent
+                        // it). Matches note-android / note-ios first-use grace.
   | 'unsigned-stripped' // PINNED sender, but the wrap arrived with NO signature: a legitimate wrap from them would
                         // carry one, so this is a stripped signature. Dropped, and surfaced via blockedShares().
   | 'no-key'            // no wrapped key at all (pre-registration invite, or a pre-E2EE row): nothing to open
@@ -140,10 +143,10 @@ export interface IncomingShare {
   /**
    * What was shared: 1 = note, 2 = notebook.
    *
-   * A shared notebook is the collection object: it carries the notebook's
-   * name and its roster, not a document anyone wants to read as a note. Without
-   * this field it would surface in "shared with me" as a phantom note titled
-   * with the notebook's name.
+   * A shared notebook is the collection object: it carries the notebook's name
+   * and its roster, not a document anyone wants to read as a note. Without this
+   * field it would surface in "shared with me" as a phantom note titled with
+   * the notebook's name.
    */
   itemType: number;
   /**
@@ -207,8 +210,8 @@ let answeredHere = false;
  * had merely changed keys: its row grades 'invalid' until the reader approves
  * the new key, the refresh still succeeds, and the acceptance would be struck
  * on every device. Whether a notebook is still offered is a different
- * question from whether its row can be opened today, and this answers it.
- * It keeps an acceptance alive and opens nothing.
+ * question from whether its row can be opened today, and this answers it. It
+ * keeps an acceptance alive and opens nothing.
  */
 const [listedNotebooks, setListedNotebooks] = createSignal<ReadonlySet<string> | null>(null);
 /**
@@ -332,10 +335,10 @@ export const DECLINE_MAX_SHARE_IDS = 10_000;
  * INBOX_MAX_PAGES) is shown as far as it was read, and prunes, forgets and
  * evicts nothing.
  *
- * The server says where the end is (`has_more`, asked for
- * with `page_info=true`). This number is only for a server
- * that predates that and sends the bare list: there a page
- * shorter than it is taken for the last one (lib/inboxPage).
+ * The server says where the end is (`has_more`, asked for with
+ * `page_info=true`). This number is only for a server that predates that and
+ * sends the bare list: there a page shorter than it is taken for the last one
+ * (lib/inboxPage).
  */
 export const INBOX_PAGE_LIMIT = 500;
 /** No refresh reads further than this many pages (10,000 shares). */
@@ -379,10 +382,10 @@ const contactMldsaDeps: ContactMlDsaPassDeps = {
  * back on screen until the next one.
  *
  * The rule: an answer is applied unless a refresh that started later has
- * already applied its own. An older one that finishes after that puts
- * nothing on screen and answers "not the list". (Its floors and pins were
- * saved all the same, before this is asked: they only ever rise, and are true
- * whoever read them.)
+ * already applied its own. An older one that finishes after that puts nothing
+ * on screen and answers "not the list". (Its floors and pins were saved all
+ * the same, before this is asked: they only ever rise, and are true whoever
+ * read them.)
  *
  * Not "only the newest refresh STARTED applies": that would throw good
  * answers away: a newer refresh whose first page failed empties the screen,
@@ -529,9 +532,9 @@ function readTrustStore(base: string): Record<string, unknown> | null {
   return obj as Record<string, unknown>;
 }
 
-// Per-item rollback floor. For each shared item we persist the
-// highest content-key generation we've ever accepted from a pin-verified wrap
-// (keyed on the generation the signature actually verified under, not the
+// Per-item rollback floor. For each shared item we persist the highest
+// content-key generation we've ever accepted from a pin-verified wrap (keyed
+// on the generation the signature actually verified under, not the
 // server-claimed one). A pin-verified wrap whose generation is below the floor
 // is a rollback: the server replaying an older wrapped content key (e.g. a
 // stale key a since-removed member still holds), and is dropped. The floor
@@ -547,14 +550,14 @@ function loadGenFloors(): Record<string, number> {
   return foldFloors([readTrustStore(GEN_FLOOR_KEY) ?? {}]);
 }
 
-// Each shared item's owner: the sender of the first share of it this
-// account accepted. Only an item's owner can write a share of it (the server
-// checks ownership before every wrap), so a share of a bound item from
-// anyone else is the server's word, or a removed member's signature it
-// replays, and is refused before anything is unwrapped. A binding is never
-// removed because a share is missing from a refresh: a server that withheld
-// the owner's share once could otherwise bind the item to someone else next
-// time. Only an erasure removes one. Kept across a sign-out like the floors.
+// Each shared item's owner: the sender of the first share of it this account
+// accepted. Only an item's owner can write a share of it (the server checks
+// ownership before every wrap), so a share of a bound item from anyone else
+// is the server's word, or a removed member's signature it replays, and is
+// refused before anything is unwrapped. A binding is never removed because a
+// share is missing from a refresh: a server that withheld the owner's share
+// once could otherwise bind the item to someone else next time. Only an
+// erasure removes one. Kept across a sign-out like the floors.
 const ITEM_OWNER_KEY = 'pingolin_note_item_owner';
 /** The bindings by canonical item id; values canonical owner ids, or
  *  OWNER_CONFLICT for two spellings of one item bound to different owners. An
@@ -578,7 +581,7 @@ function saveFloors(bumps: Map<string, number>): void {
       scopedSetItem(GEN_FLOOR_KEY, JSON.stringify(floors));
       scheduleKeep();
     }
-  } catch (e) { console.warn('[note] rollback floors were not saved this time', e); }
+  } catch (e) { console.warn('[note] rollback floors were not saved this time', errorLine(e)); }
 }
 
 /** Bind the items this refresh accepted, each only while still unbound. */
@@ -594,7 +597,7 @@ function saveBindings(binds: Map<string, string>): void {
       scopedSetItem(ITEM_OWNER_KEY, JSON.stringify(owners));
       scheduleKeep();
     }
-  } catch (e) { console.warn('[note] item owners were not saved this time', e); }
+  } catch (e) { console.warn('[note] item owners were not saved this time', errorLine(e)); }
 }
 
 function toNoteItem(itemId: string, parsed: any, updatedAt: string, createdAt: string): NoteItem {
@@ -733,7 +736,7 @@ export const sharesInboxStore = {
         owners = loadItemOwners();
       } catch (e) {
         if (!(e instanceof StoreUnreadable)) throw e;
-        console.error('[note] INBOX NOT REFRESHED: a stored trust record (rollback floors or item owners) cannot be read. Nothing was fetched, opened or changed.', { store: e.message });
+        console.error(`[note] INBOX NOT REFRESHED: a stored trust record (rollback floors or item owners) cannot be read (${errorLine(e)}). Nothing was fetched, opened or changed.`);
         return false;
       }
       const served = await fetchInbox(onAnswer);
@@ -752,24 +755,24 @@ export const sharesInboxStore = {
       // sender's Note finished it, and the server lifted the dismissal
       // (`dismissedKeylessHere`).
       //
-      // Accepted: a page that still showed the
-      // keyless notice after the share was finished, and was dismissed then,
-      // dismissed a keyed row, which nothing lifts; a lagging replica's answer
-      // from between the finish and the dismissal can show it once more, until
-      // the next refresh. The server's row is right throughout.
+      // Accepted: a page that still showed the keyless notice after the share
+      // was finished, and was dismissed then, dismissed a keyed row, which
+      // nothing lifts; a lagging replica's answer from between the finish and
+      // the dismissal can show it once more, until the next refresh. The
+      // server's row is right throughout.
       for (const row of served.rows) {
         if (row.wrapped_key && dismissedKeylessHere.delete(row.share_id)) dismissedHere.delete(row.share_id);
       }
       // A row this page dismissed is an older answer's (see `dismissedHere`).
       const result = { data: served.rows.filter(s => !dismissedHere.has(s.share_id)) };
-      // A seal signature's ML-DSA half is checked by code loaded on demand; load it before
-      // the seals are read. Should it not load, a half from a sender whose ML-DSA key is pinned
-      // is refused (the reader never skips one), and the next refresh tries again.
+      // A seal signature's ML-DSA half is checked by code loaded on demand; load it before the
+      // seals are read. Should it not load, a half from a sender whose ML-DSA key is pinned is
+      // refused (the reader never skips one), and the next refresh tries again.
       if (result.data.some(s => s.pq_wrap_signature_mldsa)) {
         try {
           await pinCrypto.ensureMlDsa();
         } catch (e) {
-          console.warn('[sharesInbox] ML-DSA code not loaded:', e);
+          console.warn('[sharesInbox] ML-DSA code not loaded:', errorLine(e));
         }
       }
 
@@ -822,14 +825,14 @@ export const sharesInboxStore = {
             }
           }
         } catch (e) {
-          console.warn('[note] inbox sender-key lookup failed:', e);
+          console.warn('[note] inbox sender-key lookup failed:', errorLine(e));
         }
       }
 
       // The pair rule: an item no share has been accepted for yet, named by
       // shares from two different owners in this one refresh, is bound to
-      // nobody this time and each of those shares is refused, since nothing says
-      // which came first.
+      // nobody this time and each of those shares is refused, since nothing
+      // says which came first.
       const ownersNaming = new Map<string, Set<string>>();
       for (const s of result.data) {
         const item = tryCanonicalAccountId(s.item_id);
@@ -849,9 +852,8 @@ export const sharesInboxStore = {
       // before any key material is touched; this only opens, in one batch,
       // the wraps the verdict lets through. A bridge that fails outright
       // leaves the inbox as it was for the next sync rather than marking
-      // every share unreadable.
-      // Pass 1: the trust verdict for every share, decided before any key
-      // material is touched.
+      // every share unreadable. Pass 1: the trust verdict for every share,
+      // decided before any key material is touched.
       interface Grade {
         /** The share's item and owner ids, canonical; null when one isn't a UUID. */
         item: string | null;
@@ -884,15 +886,13 @@ export const sharesInboxStore = {
           return { item, owner, wrapTrust: 'invalid', error: null, pinned: null, senderInfo: undefined };
         }
 
-        // A share naming one of this account's own notes is refused
-        // before anything is unwrapped, whoever sent it. Taken, its key would
-        // seal that note's next save and its live edits, a key the server
-        // chose. No pin is looked at or made, and no alarm is raised for it.
-        // The same for an own notebook.
+        // A share naming one of this account's own notes is refused before
+        // anything is unwrapped, whoever sent it. Taken, its key would seal
+        // that note's next save and its live edits, a key the server chose.
+        // No pin is looked at or made, and no alarm is raised for it. The
+        // same for an own notebook.
         if (isOwnNote(item) || isOwnNotebook(item)) {
-          console.warn('[note] REFUSING a share that names one of this account\'s own notes', {
-            itemId: item, shareId: s.share_id,
-          });
+          console.warn(`[note] REFUSING a share that names one of this account's own notes: item ${s.item_id}, share ${s.share_id}`);
           return { item, owner, wrapTrust: 'invalid', error: null, pinned: null, senderInfo: undefined };
         }
 
@@ -902,9 +902,7 @@ export const sharesInboxStore = {
         // taken and no alarm is raised for it.
         const bound = owners[item];
         if (bound !== undefined ? bound !== owner : (ownersNaming.get(item)?.size ?? 0) > 1) {
-          console.warn('[note] REFUSING a share from someone other than the owner this item is bound to', {
-            itemId: item, shareId: s.share_id,
-          });
+          console.warn(`[note] REFUSING a share from someone other than the owner this item is bound to: item ${s.item_id}, share ${s.share_id}`);
           return { item, owner, wrapTrust: 'invalid', error: null, pinned: null, senderInfo: undefined };
         }
 
@@ -919,9 +917,7 @@ export const sharesInboxStore = {
         const senderInfo = directory && tryCanonicalAccountId(directory.userId) === owner ? directory : undefined;
         const pinned = getPinnedUserKeys(owner);
         if (directory && !senderInfo && !pinned) {
-          console.warn('[note] REFUSING a first share whose directory entry names another account', {
-            itemId: item, shareId: s.share_id,
-          });
+          console.warn(`[note] REFUSING a first share whose directory entry names another account: item ${s.item_id}, share ${s.share_id}`);
           return { item, owner, wrapTrust: 'invalid', error: null, pinned: null, senderInfo: undefined };
         }
 
@@ -950,9 +946,7 @@ export const sharesInboxStore = {
           // on first successful unwrap, as Note Android and Note iOS do.
           wrapTrust = 'unsigned-stripped';
           error = t('inbox.notConfirmedAskAgain');
-          console.warn('[note] REJECTING unsigned share from a PINNED sender (fail-closed)', {
-            itemId: s.item_id, shareId: s.share_id, sender: s.owner_email ?? s.owner_id,
-          });
+          console.warn(`[note] REJECTING unsigned share from a PINNED sender (fail-closed): item ${s.item_id}, share ${s.share_id}, owner ${s.owner_id}`);
         } else {
           // Verify the wrap signature against the sender's PINNED signing
           // key before unwrapping; NEVER against a signing key the server
@@ -978,14 +972,12 @@ export const sharesInboxStore = {
             // Pin exists → verify against the pinned signing key. If the
             // server-returned key differs from the pin, that's a key-change
             // alarm: we deliberately keep verifying against the pin (so a
-            // substituted server key can't make the wrap verify) and warn.
-            // A wrap re-signed under a new/rotated key then fails against the
+            // substituted server key can't make the wrap verify) and warn. A
+            // wrap re-signed under a new/rotated key then fails against the
             // old pin → 'invalid' → dropped, until the change is confirmed
             // out-of-band (safety number) and the pin re-approved.
             if (senderInfo && senderInfo.signingPub.toLowerCase() !== pinned.signingPubkeyHex.toLowerCase()) {
-              console.warn('[note] KEY-CHANGE ALARM: server signing key for sender differs from pinned key — verifying against the PIN, not the server key', {
-                itemId: s.item_id, ownerId: s.owner_id, sender: s.owner_email ?? s.owner_id,
-              });
+              console.warn(`[note] KEY-CHANGE ALARM: server signing key for sender differs from pinned key — verifying against the PIN, not the server key: item ${s.item_id}, owner ${s.owner_id}`);
             }
             try {
               // Verify-both AND capture the generation the sig actually
@@ -1025,10 +1017,7 @@ export const sharesInboxStore = {
                 // floor; bumpGenFloor ignores <=0).
                 const floor = floors[item] ?? 0;
                 if (vr.effectiveGeneration > 0 && vr.effectiveGeneration < floor) {
-                  console.warn('[note] ROLLBACK DROP: wrap verified but generation is below the per-item floor — replayed old content key', {
-                    itemId: item, ownerId: owner,
-                    generation: vr.effectiveGeneration, floor,
-                  });
+                  console.warn(`[note] ROLLBACK DROP: wrap verified but generation is below the per-item floor — replayed old content key: item ${s.item_id}, owner ${owner}, generation ${vr.effectiveGeneration}, floor ${floor}`);
                   wrapTrust = 'invalid';
                 } else {
                   wrapTrust = 'verified';
@@ -1041,7 +1030,7 @@ export const sharesInboxStore = {
                 }
               }
             } catch (e) {
-              console.warn('[note] verifyNoteShareWrapGen parse error:', e);
+              console.warn('[note] verifyNoteShareWrapGen parse error:', errorLine(e));
               wrapTrust = 'invalid';
             }
           } else {
@@ -1066,17 +1055,17 @@ export const sharesInboxStore = {
         opened = await openSealedKeys(toOpen, onAnswer);
         onAnswer();
       } catch (e) {
-        console.warn('[note] could not open incoming share keys this time; keeping the inbox as it was', e);
+        console.warn('[note] could not open incoming share keys this time; keeping the inbox as it was', errorLine(e));
         return false;
       }
       const openedByIndex = new Map<number, Uint8Array | null>();
       let cursor = 0;
       grades.forEach((g, i) => { if (opens(g) && !g.sealAlone) openedByIndex.set(i, opened[cursor++]); });
 
-      // Seals alone: a share whose key is only the seal, opened under the sender's pinned key,
-      // or at a first contact under the directory's key for this owner. One from a pinned sender
-      // that does not open is refused like a bad signature, and one below this item's generation
-      // floor like a replayed box; at a first contact it reads as one this device cannot open yet.
+      // Seals alone: a share whose key is only the seal, opened under the sender's pinned key, or
+      // at a first contact under the directory's key for this owner. One from a pinned sender that
+      // does not open is refused like a bad signature, and one below this item's generation floor
+      // like a replayed box; at a first contact it reads as one this device cannot open yet.
       const sealFloorBumps = new Map<string, number>();
       for (const [i, g] of grades.entries()) {
         if (!g.sealAlone || g.item === null || g.owner === null) continue;
@@ -1108,7 +1097,7 @@ export const sharesInboxStore = {
             }
           }
         } else if (g.pinned) {
-          console.warn('[note] REFUSED: a share sealed alone did not open under the sender\'s pinned key', { itemId: g.item, ownerId: g.owner });
+          console.warn(`[note] REFUSED: a share sealed alone did not open under the sender's pinned key: item ${g.item}, owner ${g.owner}`);
           g.wrapTrust = 'invalid';
         } else {
           g.wrapTrust = 'no-key';
@@ -1117,13 +1106,12 @@ export const sharesInboxStore = {
       }
       saveFloors(sealFloorBumps);
 
-      // Post-quantum: a seal of the same content key to this account's X-Wing key, beside
-      // the classical box. Checked only where the classical wrap verified against a pin,
-      // and under that pinned key. Another key inside is a tampered row, refused like a bad
-      // signature; a seal that does not verify or open, or a tab without the root, is set
-      // aside and the classical box stands.
-      // In the iOS shell the check goes over the key bridge (keyOps.checkShareSeal), one answer per
-      // seal, each counted like the opens above.
+      // Post-quantum: a seal of the same content key to this account's X-Wing key, beside the
+      // classical box. Checked only where the classical wrap verified against a pin, and under that
+      // pinned key. Another key inside is a tampered row, refused like a bad signature; a seal that
+      // does not verify or open, or a tab without the root, is set aside and the classical box
+      // stands. In the iOS shell the check goes over the key bridge (keyOps.checkShareSeal), one
+      // answer per seal, each counted like the opens above.
       for (const [i, g] of grades.entries()) {
         const s = result.data[i];
         const key = openedByIndex.get(i);
@@ -1141,12 +1129,12 @@ export const sharesInboxStore = {
         }, key);
         onAnswer();
         if (verdict === 'another') {
-          console.warn('[note] REFUSED: the X-Wing seal beside this share holds another content key', { itemId: g.item, ownerId: g.owner });
+          console.warn(`[note] REFUSED: the X-Wing seal beside this share holds another content key: item ${g.item}, owner ${g.owner}`);
           key.fill(0);
           openedByIndex.set(i, null);
           g.wrapTrust = 'invalid';
         } else if (verdict === 'aside') {
-          console.warn('[note] X-Wing seal set aside (no root, or it does not verify or open)', { itemId: g.item });
+          console.warn(`[note] X-Wing seal set aside (no root, or it does not verify or open): item ${g.item}`);
         }
       }
 
@@ -1242,9 +1230,7 @@ export const sharesInboxStore = {
         }
 
         if (wrapTrust === 'invalid') {
-          console.error('[note] DROPPING share with invalid signature', {
-            shareId: s.share_id, itemId: s.item_id, ownerId: s.owner_id,
-          });
+          console.error(`[note] DROPPING share with invalid signature: share ${s.share_id}, item ${s.item_id}, owner ${s.owner_id}`);
         }
 
         return {
@@ -1268,17 +1254,17 @@ export const sharesInboxStore = {
       // Drop wraps we can't establish trust for: cryptographically invalid
       // signatures (demonstrable server forgery), a signature stripped from a
       // pinned sender, and rows carrying no wrapped key at all. Keep
-      // 'verified' and 'unverified', the latter including an unsigned
-      // wrap from an unpinned sender (TOFU first use). This filter is
+      // 'verified' and 'unverified', the latter including an unsigned wrap
+      // from an unpinned sender (TOFU first use). This filter is
       // defense-in-depth for the 'invalid' case: a pinned-invalid share is
       // already never unwrapped/decrypted above (its note + contentKey are
       // null), so this only prevents it surfacing as an empty stub.
       //
-      // Everything the filter removes goes to `blockedShares`: dropping it
-      // is a security verdict; hiding it from the recipient is not.
-      // A refresh that started after this one has already applied its answer:
-      // this one applies nothing (see `lastApplied`), and what it read is not
-      // "the list".
+      // Everything the filter removes goes to `blockedShares`: dropping it is
+      // a security verdict; hiding it from the recipient is not. A refresh
+      // that started after this one has already applied its answer: this one
+      // applies nothing (see `lastApplied`), and what it read is not "the
+      // list".
       if (thisLoad < lastApplied) {
         discarded = true;
         return false;
@@ -1287,9 +1273,9 @@ export const sharesInboxStore = {
       answeredHere = true;
       saveBindings(binds);
       setKeyChangeAlarms(Array.from(alarmsByUser.values()));
-      // Post-quantum signatures: the senders' ML-DSA keys beside the keys pinned
-      // for them, in the background; nothing here waits for it (lib/mldsaPinPass).
-      // Only the senders of shares this load accepted: they are the ones pinned.
+      // Post-quantum signatures: the senders' ML-DSA keys beside the keys pinned for them, in
+      // the background; nothing here waits for it (lib/mldsaPinPass). Only the senders of
+      // shares this load accepted: they are the ones pinned.
       void pinContactsMldsaKeys(
         result.data.flatMap((s, i) => {
           const owner = grades[i]?.owner;
@@ -1299,7 +1285,7 @@ export const sharesInboxStore = {
             : [];
         }),
         contactMldsaDeps,
-      ).catch((e) => console.warn('[note] ML-DSA pin pass failed:', e));
+      ).catch((e) => console.warn('[note] ML-DSA pin pass failed:', errorLine(e)));
       // Once more, now that the answer is about to go on screen: a share
       // dismissed while this answer was being opened (a decline that went
       // through meanwhile) is in it, and was not in `dismissedHere` when the
@@ -1492,8 +1478,8 @@ export const sharesInboxStore = {
   },
 
   /**
-   * Decline a notebook whole, in one request
-   * (POST /shares/notebooks/{id}/decline): the server dismisses the notebook's
+   * Decline a notebook whole, in one request (POST
+   * /shares/notebooks/{id}/decline): the server dismisses the notebook's
    * share, every note in it and the shares named here, all of them or none.
    *
    * `shareIds` are the shares this page knows to belong to the notebook from

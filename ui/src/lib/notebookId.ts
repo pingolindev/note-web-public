@@ -23,9 +23,9 @@
  * Notebook membership travels inside the encrypted note payload, but notebooks
  * themselves live in each user's own metadata item under a locally generated
  * `crypto.randomUUID()`. So a shared note arrives carrying the sender's
- * notebook id, an id that can never match one of ours, and which we should
- * not hold as though it were ours: it is a stable correlator that groups
- * several shared notes as coming from one collection of theirs.
+ * notebook id, an id that can never match one of ours, and which we should not
+ * hold as though it were ours: it is a stable correlator that groups several
+ * shared notes as coming from one collection of theirs.
  *
  * It cannot simply be dropped, though. A recipient's edit re-encrypts the
  * whole content blob and PUTs it, so a null here would delete the owner's
@@ -34,10 +34,10 @@
  *
  * That field is write-path bookkeeping, and also what makes an accepted shared
  * notebook show its contents: see [noteIsInNotebook]. The two ids stay
- * separate because they mean different things: `notebookId` is "this is in
- * a notebook of MINE", `ownerNotebookId` is "the sender had it in one of
- * theirs", and only the second may be matched against a notebook from
- * someone else's account.
+ * separate because they mean different things: `notebookId` is "this is in a
+ * notebook of mine", `ownerNotebookId` is "the sender had it in one of
+ * theirs", and only the second may be matched against a notebook from someone
+ * else's account.
  */
 export function receiveNotebookId(
   parsedNotebookId: unknown,

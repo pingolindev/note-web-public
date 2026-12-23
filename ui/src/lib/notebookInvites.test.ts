@@ -45,9 +45,9 @@ describe('turning inbox rows into invitations', () => {
   });
 
   /**
-   * Re-sharing a notebook (to change a permission, say) writes a second
-   * share row. Two rows for one notebook would read as two invitations to the
-   * same place.
+   * Re-sharing a notebook (to change a permission, say) writes a second share
+   * row. Two rows for one notebook would read as two invitations to the same
+   * place.
    */
   /**
    * The rows come in the server's order, newest first, and are handed over

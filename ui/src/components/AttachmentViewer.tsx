@@ -33,8 +33,7 @@ interface Props {
 }
 
 /**
- * A note's images and videos,
- * full screen, one at a time.
+ * A note's images and videos, full screen, one at a time.
  *
  * Swipe or the arrow keys step through them. Pinch, or double-tap, zooms an
  * image, and a zoomed image pans under one finger. Escape, the close button

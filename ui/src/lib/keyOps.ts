@@ -132,11 +132,11 @@ export type ShareSealParams = Parameters<typeof sealShareContentKey>[0];
 
 /**
  * Post-quantum writer: a share's content key sealed to the recipient's X-Wing key and signed,
- * to send beside the classical box, or null. In a browser and the Android shell the page
- * seals it itself (crypto.sealShareContentKey). In the iOS shell, which keeps the signing
- * key, the bridge seals and signs, only to a key the recipient's account statement vouches for
- * under the keys this page pinned for them. Never throws: a shell without the op, or one that
- * fails, means no seal, and the box goes alone.
+ * to send beside the classical box, or null. In a browser and the Android shell the page seals
+ * it itself (crypto.sealShareContentKey). In the iOS shell, which keeps the signing key, the
+ * bridge seals and signs, only to a key the recipient's account statement vouches for under
+ * the keys this page pinned for them. Never throws: a shell without the op, or one that fails,
+ * means no seal, and the box goes alone.
  */
 export async function sealShareKey(
   params: ShareSealParams,
@@ -182,8 +182,8 @@ export async function sealShareKey(
 export type ShareSealCheckParams = Parameters<typeof checkNoteShareXWingSeal>[0];
 
 /**
- * What a bridge check or open needs for the seal signature's ML-DSA half: the half, and
- * the sender's ML-DSA key as this page pinned it (as it passes the signer it pinned). Nothing
+ * What a bridge check or open needs for the seal signature's ML-DSA half: the half, and the
+ * sender's ML-DSA key as this page pinned it (as it passes the signer it pinned). Nothing
  * without a half or a pinned key: the shell's Ed25519 check then decides, as before.
  */
 function mldsaBridgeFields(params: ShareSealCheckParams): { mldsaSignature?: string; signerMldsa?: string } {
@@ -193,12 +193,12 @@ function mldsaBridgeFields(params: ShareSealCheckParams): { mldsaSignature?: str
 }
 
 /**
- * Post-quantum reader: what a share's X-Wing seal says about the key its classical box opened
- * to: 'same', 'another' (the caller refuses the share like a bad signature) or 'aside' (the
- * box stands). In a browser and the Android shell the page checks with the root it holds
- * (crypto.checkNoteShareXWingSeal). In the iOS shell, which keeps the root, the bridge
- * checks a seal addressed to the signed-in account. A shell without the op, or any failure,
- * is 'aside', as for a tab without the root.
+ * Post-quantum reader: what a share's X-Wing seal says about the key its classical box opened to:
+ * 'same', 'another' (the caller refuses the share like a bad signature) or 'aside' (the box
+ * stands). In a browser and the Android shell the page checks with the root it holds
+ * (crypto.checkNoteShareXWingSeal). In the iOS shell, which keeps the root, the bridge checks a
+ * seal addressed to the signed-in account. A shell without the op, or any failure, is 'aside', as
+ * for a tab without the root.
  */
 export async function checkShareSeal(
   params: ShareSealCheckParams,
@@ -236,7 +236,8 @@ async function checkShareSealHere(
       senderUserId: params.senderUserId,
       itemId: params.itemId,
       generation: params.generation >>> 0,
-      // The ML-DSA half, and the sender's ML-DSA key as this page pinned it, as with the signer.
+      // The ML-DSA half, and the sender's ML-DSA key as this page pinned it, as with the
+      // signer.
       ...mldsaBridgeFields(params),
     });
     const verdict = reply?.verdict;
@@ -247,9 +248,9 @@ async function checkShareSealHere(
 }
 
 /**
- * Seals alone: whether this page opens a share whose key is a seal with no box,
- * and so asks the inbox for such shares: it holds the root (a browser, the Android
- * shell), or the iOS shell says it opens them.
+ * Seals alone: whether this page opens a share whose key is a seal with no box, and so asks the
+ * inbox for such shares: it holds the root (a browser, the Android shell), or the iOS shell says
+ * it opens them.
  */
 export function canOpenShareSealsAlone(): boolean {
   const marker = bridgeMarker();
@@ -263,9 +264,9 @@ export function canOpenShareSealsAlone(): boolean {
 }
 
 /**
- * Seals alone: a share's content key from its seal when the share has no box. In a browser
- * and the Android shell the page opens it with the root it holds (crypto.openNoteShareXWingSeal);
- * in the iOS shell, which keeps the root, the bridge opens one addressed to the signed-in account
+ * Seals alone: a share's content key from its seal when the share has no box. In a browser and
+ * the Android shell the page opens it with the root it holds (crypto.openNoteShareXWingSeal); in
+ * the iOS shell, which keeps the root, the bridge opens one addressed to the signed-in account
  * (op `openShareSeal`). Null for anything else, a shell without the op, or a bridge failure: the
  * share reads as one this device cannot open yet.
  */

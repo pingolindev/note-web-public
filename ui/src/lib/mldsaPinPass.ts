@@ -17,8 +17,8 @@
  */
 
 /**
- * The pass that pins contacts' ML-DSA keys (post-quantum signatures) beside
- * the keys the inbox pinned for them.
+ * The pass that pins contacts' ML-DSA keys (post-quantum signatures) beside the keys
+ * the inbox pinned for them.
  *
  * It asks `/users/public-keys` (with `include_mldsa`) only about contacts pinned here with no
  * ML-DSA key yet, each at most once an hour on a page (a contact who never published one would
@@ -27,15 +27,16 @@
  * statement verifies with the pinned signing key. Nothing here fails the inbox: a refusal or a
  * failure waits for the next load.
  *
- * The same pass keeps contacts' post-quantum-only statements.
- * The inbox says, cheaply, which senders have made one; for one
- * of them whose statement this browser has not kept, the same lookup is asked, under the same
- * hourly limit, and the statement goes through `keepContactPqOnly`, which keeps it only when it
- * verifies under the keys pinned for the contact, the ML-DSA key just pinned included. The
- * inbox's word is only the reason to ask: a sender it does not name loses nothing that was kept,
- * and the writers' rule (lib/pqWriters) acts on a kept statement.
+ * The same pass keeps contacts' post-quantum-only statements. The inbox says, cheaply, which
+ * senders have made one; for one of them whose statement this browser has not kept, the same
+ * lookup is asked, under the same hourly limit, and the statement goes through
+ * `keepContactPqOnly`, which keeps it only when it verifies under the keys pinned for the
+ * contact, the ML-DSA key just pinned included. The inbox's word is only the reason to ask: a
+ * sender it does not name loses nothing that was kept, and the writers' rule (lib/pqWriters)
+ * acts on a kept statement.
  */
 import type { MlDsaPinState } from './crypto';
+import { errorLine } from './errorLine';
 
 /** A contact to ask about: their account id and the address the lookup takes. */
 export interface ContactToAsk {
@@ -130,7 +131,7 @@ export async function pinContactsMldsaKeys(contacts: ContactToAsk[], deps: Conta
     try {
       users = await deps.lookup(batch);
     } catch (e) {
-      console.warn("[note] contacts' ML-DSA keys not read:", e);
+      console.warn("[note] contacts' ML-DSA keys not read:", errorLine(e));
       continue;
     }
     for (const u of users) {
@@ -153,7 +154,7 @@ export async function pinContactsMldsaKeys(contacts: ContactToAsk[], deps: Conta
         }
       } catch (e) {
         result.notKept.push({ userId: id, outcome: 'error' });
-        console.warn(`[note] ${id}'s post-quantum-only statement not kept:`, e);
+        console.warn(`[note] ${id}'s post-quantum-only statement not kept:`, errorLine(e));
       }
     }
   }
@@ -178,6 +179,6 @@ async function pinOne(id: string, u: ListedMlDsaUser, deps: ContactMlDsaPassDeps
     }
   } catch (e) {
     result.refused.push(id);
-    console.warn(`[note] ${id}'s ML-DSA key not pinned:`, e);
+    console.warn(`[note] ${id}'s ML-DSA key not pinned:`, errorLine(e));
   }
 }

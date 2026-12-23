@@ -25,8 +25,8 @@
  * The server refuses a note added by someone who may not add: a composer
  * offered anyway would save the note outside the notebook, reaching nobody,
  * while still showing it inside, with the composer reporting success; written
- * offline, it would sit waiting for a create that would never be taken
- * there. Not offering what cannot be done avoids all of it.
+ * offline, it would sit waiting for a create that would never be taken there.
+ * Not offering what cannot be done avoids all of it.
  *
  * Who may add is the server's rule, read here and not re-made: a note may
  * name a notebook its writer owns, or holds `contribute` on (lib/notebookItem

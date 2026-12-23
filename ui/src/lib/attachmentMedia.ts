@@ -20,10 +20,9 @@
  * What the note window's image strip and full-screen viewer decide, kept free
  * of Solid and the network so it can be tested on its own.
  *
- * The strip shows a note's images and
- * videos above its text, not only inside
- * the Attachments dialog; tapping one opens
- * the viewer, where it is shown full size.
+ * The strip shows a note's images and videos above its text, not only inside
+ * the Attachments dialog; tapping one opens the viewer, where it is shown full
+ * size.
  */
 
 import type { UploadProgress } from './attachmentUpload';

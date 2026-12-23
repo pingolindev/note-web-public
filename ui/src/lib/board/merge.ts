@@ -27,6 +27,7 @@
 
 import { boardMarkdown, loadBoard, mergeStates, readBoard } from './model';
 import { stateFromBase64, stateToBase64 } from './session';
+import { errorLine } from '../errorLine';
 
 /** Every given state of one board as one, with the text it is written as; null when none reads. */
 export function mergeBoardFields(states: (string | null | undefined)[]): { boardState: string; body: string } | null {
@@ -36,7 +37,7 @@ export function mergeBoardFields(states: (string | null | undefined)[]): { board
   try {
     merged = mergeStates(bytes);
   } catch (e) {
-    console.warn('[note/board] states did not merge', e);
+    console.warn('[note/board] states did not merge', errorLine(e));
     return null;
   }
   const doc = loadBoard(merged);

@@ -1,0 +1,21 @@
+[
+  {
+    "id": "trello_file",
+    "display_name": "Trello",
+    "section": "file",
+    "auth_method": {
+      "kind": "file_upload",
+      "mime_types": [
+        "application/json"
+      ]
+    },
+    "icon_name": "ic_provider_trello",
+    "brand_color": "#0079BF",
+    "instructions_markdown": "On Trello's website, open the board's menu and choose **Print, export, and share**, then **Export as JSON**. Save the file, then choose **Pick a file**.",
+    "caveats": [
+      "Archived lists and cards stay in Trello.",
+      "Files uploaded to Trello stay there, with a link on their card.",
+      "Trello's file holds only its latest 1,000 actions, so older comments may be missing."
+    ]
+  }
+]

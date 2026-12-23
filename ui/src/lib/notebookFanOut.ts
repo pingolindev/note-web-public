@@ -19,8 +19,6 @@
 /**
  * Who a new note in a shared notebook has to be sealed to.
  *
- * ## Why this is not just "the roster"
- *
  * When the owner adds a note, the answer is their standing recipient list;
  * that is what `notebookShares` in their metadata has always been for.
  *

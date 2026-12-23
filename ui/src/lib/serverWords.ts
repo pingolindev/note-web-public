@@ -25,9 +25,8 @@ import { t } from './i18n';
  * languages; the `error_code` beside it is not words, so the page says it in
  * the language shown. apiClient puts these words in `error` for every answer
  * that names a code here; a code this page has no words for keeps the server's
- * text, as before. Callers that decide on a refusal read `error_code`, which
- * is left as it came. serverWords.test.ts holds every code here to the lists
- * the servers send from.
+ * text. Callers that decide on a refusal read `error_code`, which is left as
+ * it came.
  */
 export function wordsForCode(code: unknown): string | null {
   switch (code) {

@@ -20,11 +20,9 @@
  * A table put into the text: a pasted range of spreadsheet cells, or the
  * format toolbar's empty table.
  *
- * Google Sheets, Excel, Numbers and LibreOffice
- * put a copied range on the clipboard as
- * tab-separated text, with an HTML table beside
- * it. Pasted into a note it arrived as lines with
- * tabs in them.
+ * Google Sheets, Excel, Numbers and LibreOffice put a copied range on the
+ * clipboard as tab-separated text, with an HTML table beside it. Pasted
+ * into a note it arrived as lines with tabs in them.
  */
 import type { EditorState, TransactionSpec } from '@codemirror/state';
 

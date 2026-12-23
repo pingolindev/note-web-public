@@ -26,10 +26,10 @@ import { LINK_ATTRIBUTE } from './noteLinks';
  * Links as the renderer draws them: the cards, and the tables the note window
  * draws (tableField).
  *
- * A link in a note is a hyperlink in Preview and Hybrid.
- * The renderer refuses the same targets the editor does (lib/noteLinks) and
- * finds the same autolinks and bare addresses, so a card, a table in the note
- * window and the text around it all draw the same links.
+ * A link in a note is a hyperlink in Preview and Hybrid. The renderer refuses
+ * the same targets the editor does (lib/noteLinks) and finds the same
+ * autolinks and bare addresses, so a card, a table in the note window and the
+ * text around it all draw the same links.
  */
 
 /** The addresses of the anchors in `html`, in order, as the browser reads them. */

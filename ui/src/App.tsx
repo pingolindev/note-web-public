@@ -33,6 +33,7 @@ import { signOutInShell } from './lib/shellSignOut';
 import { languageReady, t } from './lib/i18n';
 import { readAccountLanguage } from './lib/i18n/accountLanguage';
 import { apiRequest } from './lib/apiClient';
+import { errorLine } from './lib/errorLine';
 
 // There are no unauthenticated paths: every route requires a session.
 
@@ -122,7 +123,7 @@ const App: Component<ParentProps> = (props) => {
     try {
       await authStore.checkAuth();
     } catch (e) {
-      console.error('Auth check failed:', e);
+      console.error('Auth check failed:', errorLine(e));
     } finally {
       // The first screen in the language it will stay in, not English first.
       await languageReady();

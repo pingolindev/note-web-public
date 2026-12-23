@@ -25,10 +25,10 @@
  * somebody who has just pressed "Only lists" looking for missing notes
  * instead of at the chip they pressed.
  *
- * The rule: name the narrowest thing that is hiding the notes.
- * A search query beats a filter, a filter beats a notebook,
- * and only an unfiltered, unsearched, all-notes view of an
- * account with nothing locked gets the onboarding sentence.
+ * The rule: name the narrowest thing that is hiding the notes. A search query
+ * beats a filter, a filter beats a notebook, and only an unfiltered,
+ * unsearched, all-notes view of an account with nothing locked gets the
+ * onboarding sentence.
  *
  * Two refinements:
  * - A chip is blamed only where it hides something. Where the place itself is
@@ -127,8 +127,8 @@ type NamedFilter =
   | { kind: 'labels'; labels: readonly string[] };
 
 /**
- * Order matches the chip row, and the first active one wins: with two chips
- * on, naming one of them is enough, and listing both reads like an error dump.
+ * Order matches the chip row, and the first active one wins: with two chips on,
+ * naming one of them is enough, and listing both reads like an error dump.
  */
 function namedFilter(f: Filters): NamedFilter | null {
   if (f.type === 'checklist') return { kind: 'lists' };

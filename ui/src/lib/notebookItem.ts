@@ -19,14 +19,12 @@
 /**
  * A notebook as a real server item (`item_type = 2`).
  *
- * ## Why this exists
- *
  * Notebooks can be stored two different ways depending on which client made
- * them. Android writes `item_type = 2` rows and mirrors them into the
- * metadata blob (the Note Android app's `NotebookRepository` carries the other
- * half of this bridge). A notebook kept only inside the `item_type = 10`
- * metadata blob, with no type-2 row, is an entry in a JSON document rather
- * than an object with an identity.
+ * them. Android writes `item_type = 2` rows and mirrors them into the metadata
+ * blob (the Note Android app's `NotebookRepository` carries the other half of
+ * this bridge). A notebook kept only inside the `item_type = 10` metadata
+ * blob, with no type-2 row, is an entry in a JSON document rather than an
+ * object with an identity.
  *
  * Such a notebook is invisible to a plain `observeNotebooks()` query on
  * Android, which is why that repository unions two lists. It also cannot be
@@ -34,7 +32,7 @@
  * requires a note's `notebook_id` to name an existing item, which a
  * metadata-only notebook can never satisfy.
  *
- * ## Two rules that keep this migration safe
+ * Two rules keep this migration safe:
  *
  * 1. **The id is preserved, never regenerated.** Notes carry their notebook's
  *    id inside their own encrypted content. Minting a fresh id when promoting a
@@ -85,10 +83,10 @@ export interface NotebookItemContent {
   labels: string[];
   sort_order: number;
   /**
-   * The roster. Written only by the owner, since invites are owner-only, and that
-   * is enforced by how the notebook is shared, not by trust: the notebook item
-   * goes out with `view` permission whatever a member's note permission is,
-   * because the server grants writes to any `edit` recipient, and an
+   * The roster. Written only by the owner, since invites are owner-only, and
+   * that is enforced by how the notebook is shared, not by trust: the notebook
+   * item goes out with `view` permission whatever a member's note permission
+   * is, because the server grants writes to any `edit` recipient, and an
    * edit-shared notebook item would let a member rewrite this list and invite
    * whoever they liked.
    */
@@ -126,18 +124,18 @@ export function notebookItemContent(
  * Rewrite a notebook's content, keeping everything this client did not set out
  * to change.
  *
- * Rebuilding from [notebookItemContent] instead would silently drop
- * every field this version does not know about. A notebook created on
- * android carries `edit_mode`, which web has no notion of; one created
- * anywhere carries `color`, which [notebookItemContent] hard-codes to
- * null. Sharing or renaming such a notebook on web would reset its
- * colour and strip its edit mode: a cross-client data loss with no
- * error and no way to notice, since the fields simply stop being there.
+ * Rebuilding from [notebookItemContent] instead would silently drop every field
+ * this version does not know about. A notebook created on android carries
+ * `edit_mode`, which web has no notion of; one created anywhere carries
+ * `color`, which [notebookItemContent] hard-codes to null. Sharing or renaming
+ * such a notebook on web would reset its colour and strip its edit mode: a
+ * cross-client data loss with no error and no way to notice, since the fields
+ * simply stop being there.
  *
- * `base` is the notebook's last-known decrypted content.
- * When there is none: this client has never opened it, so
- * the caller falls back to a fresh document, because writing
- * a merge over a base we never read would be inventing one.
+ * `base` is the notebook's last-known decrypted content. When there is none,
+ * this client has never opened it, and the caller falls back to a fresh
+ * document, because writing a merge over a base we never read would be
+ * inventing one.
  */
 export function mergeNotebookContent(
   base: Record<string, unknown>,
@@ -220,9 +218,8 @@ export function membersFrom(decrypted: string): NotebookMember[] {
   try {
     const parsed = JSON.parse(decrypted) as { members?: unknown };
     if (!Array.isArray(parsed.members)) return [];
-    // Filter rather than trust: a member with no id or
-    // no sharing key cannot be sealed to, and keeping
-    // them would make "shared with N people" untrue.
+    // Filter rather than trust: a member with no id or no sharing key cannot be
+    // sealed to, and keeping them would make "shared with N people" untrue.
     return parsed.members.filter((m): m is NotebookMember =>
       !!m && typeof m === 'object'
       && typeof (m as NotebookMember).userId === 'string' && !!(m as NotebookMember).userId

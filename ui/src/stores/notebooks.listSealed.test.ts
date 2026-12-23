@@ -19,13 +19,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /**
- * The notebook list for the post-quantum vault move (lib/vaultRekey).
- * The list is sealed straight under the vault key, so moving it
- * to vault key v2 is one write of the list as held, through the
- * store's own write (merge, conflicts, holds). The store reports
- * the sealed form it last read or wrote, which the pass asks the
- * vault version of, and leaves alone a list from before a password
- * reset: the reset path writes those.
+ * The notebook list for the post-quantum vault move (lib/vaultRekey). The list
+ * is sealed straight under the vault key, so moving it to vault key v2 is one
+ * write of the list as held, through the store's own write (merge, conflicts,
+ * holds). The store reports the sealed form it last read or wrote, which the
+ * pass asks the vault version of, and leaves alone a list from before a
+ * password reset: the reset path writes those.
  *
  * Harness: the after-reset test's (notebooks.afterReset.test.ts).
  */

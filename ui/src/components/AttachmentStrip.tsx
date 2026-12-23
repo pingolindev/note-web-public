@@ -30,10 +30,9 @@ export const stripMedia = (items: ShownAttachment[]) => items.filter(att => inSt
 }));
 
 /**
- * A note's images and videos, above its text; tap one to
- * open it full size. Uploads show their progress and errors
- * here too, so a file added by pasting is seen arriving, or
- * failing. Other files stay in the Attachments dialog.
+ * A note's images and videos, above its text; tap one to open it full size.
+ * Uploads show their progress and errors here too, so a file added by pasting
+ * is seen arriving, or failing. Other files stay in the Attachments dialog.
  */
 const AttachmentStrip: Component<{
   store: AttachmentStore;

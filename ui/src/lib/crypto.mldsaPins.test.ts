@@ -16,10 +16,10 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-// A contact's ML-DSA key is pinned only beside their matching pin, and only when their
-// account statement verifies with the pinned signing key; another key never replaces it; an
-// approved key change drops it; it survives a reload (the load folds every record, pinMerge).
-// The SDK and Track web follow the same rule.
+// A contact's ML-DSA key is pinned only beside their matching pin, and only when their account
+// statement verifies with the pinned signing key; another key never replaces it; an approved key
+// change drops it; it survives a reload (the load folds every record, pinMerge). The SDK and
+// Track web follow the same rule.
 
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import sodiumInit from 'libsodium-wrappers';

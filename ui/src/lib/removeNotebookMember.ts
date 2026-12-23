@@ -29,6 +29,7 @@ import { notesStore } from '../stores/notes';
 import { getTabAccount } from './account';
 import { beginRemoval, drainJob, forgetRemoval, type RekeyDeps } from './rekeyDrain';
 import { drainAgainAfterFullPull, jobsInMemory, rekeyDeps } from './rekeyDepsLive';
+import { errorLine } from './errorLine';
 
 export async function removeNotebookMember(notebookId: string, email: string): Promise<void> {
   const account = getTabAccount();
@@ -40,12 +41,12 @@ export async function removeNotebookMember(notebookId: string, email: string): P
   void notebooksStore.removeNotebookShare(notebookId, email);
 
   // Then write the intent down, before any of the re-keying. Re-keying is a
-  // loop over every note and it can stop halfway: tab closed, network
-  // dropped, rate limit. If the job is not on disk before any of it starts,
-  // nothing finishes it, and "removed" means "removed from most of it". Its
-  // notes start as the notebook's in memory, the trash included; the drain
-  // completes them from the whole account (rekeyDrain), since memory after
-  // a reload holds no trash and never a note that doesn't open here.
+  // loop over every note and it can stop halfway: tab closed, network dropped,
+  // rate limit. If the job is not on disk before any of it starts, nothing
+  // finishes it, and "removed" means "removed from most of it". Its notes start
+  // as the notebook's in memory, the trash included; the drain completes them
+  // from the whole account (rekeyDrain), since memory after a reload holds no
+  // trash and never a note that doesn't open here.
   const opts = {
     notebookId,
     removedRecipient: email,
@@ -53,7 +54,7 @@ export async function removeNotebookMember(notebookId: string, email: string): P
   };
   let deps: RekeyDeps = rekeyDeps;
   let job = await beginRemoval(deps, opts).catch(e => {
-    console.warn('[note] could not persist the re-key job', e);
+    console.warn('[note] could not persist the re-key job', errorLine(e));
     return null;
   });
   if (!job) {
@@ -80,10 +81,10 @@ export async function removeNotebookMember(notebookId: string, email: string): P
   void drainAgainAfterFullPull(kept, account)
     .then(async () => {
       if (kept !== rekeyDeps && (await kept.listJobs()).length > 0) {
-        console.warn(`[note] removing ${email} from notebook ${notebookId} is not finished, and with no job store nothing will finish it`);
+        console.warn(`[note] removing a member from notebook ${notebookId} is not finished, and with no job store nothing will finish it`);
       }
     })
-    .catch(e => console.warn('[note] could not finish the removal', e));
+    .catch(e => console.warn('[note] could not finish the removal', errorLine(e)));
 }
 
 /**
@@ -102,7 +103,7 @@ export async function removeNotebookMember(notebookId: string, email: string): P
 export async function cancelNotebookRemoval(notebookId: string, email: string): Promise<boolean> {
   return forgetRemoval(rekeyDeps, notebookId, email)
     .catch(e => {
-      console.warn('[note] could not take them out of the removal job', e);
+      console.warn('[note] could not take them out of the removal job', errorLine(e));
       return false;
     });
 }

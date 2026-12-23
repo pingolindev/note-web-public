@@ -23,8 +23,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * the look must not create it: when there is none, the upgrade that opening it
  * would run is aborted. idb gives every transaction a `done` promise, which the
  * abort rejects with "AbortError". Nothing awaited it, so each start of the app
- * (browser, iOS, Android) left an unhandled rejection, seen as a
- * page error in Chromium, Firefox and WebKit on every load.
+ * (browser, iOS, Android) left an unhandled rejection, seen as a page error in
+ * Chromium, Firefox and WebKit on every load.
  */
 
 let opened = 0;

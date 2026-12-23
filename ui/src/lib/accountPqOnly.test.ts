@@ -19,9 +19,9 @@
 import { describe, it, expect } from 'vitest';
 import { accountPqOnlyServed, noteAccountPqOnly } from './accountPqOnly';
 
-// What /auth/me said about this account's own post-quantum-only
-// statement for Note: only a statement with both signatures is handed
-// on to the check that verifies and keeps it, and only Note's.
+// What /auth/me said about this account's own post-quantum-only statement for Note: only a
+// statement with both signatures is handed on to the check that verifies and keeps it, and only
+// Note's.
 describe("the account's own statement as /auth/me served it", () => {
   it('hands on Note\'s statement with both signatures, and nothing otherwise', () => {
     expect(accountPqOnlyServed()).toBeNull();

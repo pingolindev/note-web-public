@@ -26,8 +26,8 @@ import { PLURAL_SUFFIX, type Tree, leaves, scanApp } from './sources.testlib';
  *
  * `t` returns the key for a key it cannot find (translate.ts), so a missing
  * key is not a blank: it ships "notes.somethingMissing" to the screen.
- * Track's web app has the same test
- * (track ui lib/i18n/translationKeys.test.ts).
+ * Track's web app has the same test (track ui
+ * lib/i18n/translationKeys.test.ts).
  *
  * Keys are literals, always. A key built at run time (`t(`labels.${x}`)`)
  * cannot be checked here, so it fails: choose among literal calls instead

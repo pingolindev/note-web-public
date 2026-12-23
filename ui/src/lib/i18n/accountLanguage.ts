@@ -29,9 +29,9 @@ type Request = <T>(url: string) => Promise<ApiResponse<T>>;
  * Inside the apps the app's language decides what the page shows, so the
  * answer is not followed there; the read still goes out, because it carries
  * Pingolin-Language (lib/account.ts), and it is one of the two places auth
- * records the language a person's apps show, for the mail it sends.
- * Auth writes only when that language changes. An answer
- * that does not come leaves the page as it is.
+ * records the language a person's apps show, for the mail it sends. Auth
+ * writes only when that language changes. An answer that does not come
+ * leaves the page as it is.
  */
 export async function readAccountLanguage(request: Request): Promise<void> {
   const r = await request<{ language?: unknown; language_chosen?: unknown }>('/api/v1/auth/preferences');

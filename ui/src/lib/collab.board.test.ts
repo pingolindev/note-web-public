@@ -156,11 +156,11 @@ describe('a board in a collab session', () => {
   });
 
   /**
-   * A page that does not know boards opens a board as its text. If
-   * its text session joined the board's room under the same key, the
-   * board would take that text into its own state for good, shown
-   * nowhere and counted against its size. So the board's session has
-   * a key of its own: the two read nothing of each other.
+   * A page that does not know boards opens a board as its text. If its text
+   * session joined the board's room under the same key, the board would take
+   * that text into its own state for good, shown nowhere and counted against
+   * its size. So the board's session has a key of its own: the two read
+   * nothing of each other.
    */
   it('a page from before boards, editing the board as text in the same room, shares nothing with it', async () => {
     account.setTabAccount(ME);

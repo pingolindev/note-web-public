@@ -36,9 +36,9 @@ import { translate } from './i18n/translate';
  * the phone `@media`, makes the button a one-line grid, cuts what still doesn't
  * fit with an ellipsis, and clips the icon buttons' words out of sight. Drop
  * one piece and the row wraps or overflows again, the words show (or vanish
- * from screen readers), or the desktop changes, and only some of that shows
- * on a desktop, where nobody runs the phone layout. This source scan fails on
- * the edit, the way chromeCollapse.test.ts does.
+ * from screen readers), or the desktop changes, and only some of that shows on
+ * a desktop, where nobody runs the phone layout. This source scan fails on the
+ * edit, the way chromeCollapse.test.ts does.
  */
 const SRC = join(__dirname, '..');
 const PHONE = '@media (max-width: 600px)';

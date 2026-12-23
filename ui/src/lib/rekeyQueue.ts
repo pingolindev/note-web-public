@@ -19,8 +19,6 @@
 /**
  * Resumable re-keying after someone is removed from a shared notebook.
  *
- * ## Why this cannot be best-effort
- *
  * Removing a member is two operations with very different shapes:
  *
  *  1. **Revoking their shares** is one server call, atomic, and instant. After
@@ -30,20 +28,17 @@
  *     can do it, because only a client holds keys. It is slow and it can fail
  *     halfway.
  *
- * If step 2 stops partway (tab closed, network dropped, rate limit) some
- * notes still hold the key the removed member had. They cannot fetch those
- * notes any more, but every future edit to an un-rotated note is written under
- * a key they already hold. "Removed" would then mean "removed from most of
- * it": *leaving revoked nothing*.
+ * If step 2 stops partway (tab closed, network dropped, rate limit) some notes
+ * still hold the key the removed member had. They cannot fetch those notes any
+ * more, but every future edit to an un-rotated note is written under a key
+ * they already hold. "Removed" would then mean "removed from most of it".
  *
  * So the intent is persisted the moment it is formed, and drained until every
  * note is done. A job survives a reload, a crash and being offline.
  *
- * ## What this module is
- *
- * The job arithmetic, kept pure so resumption can be tested without a database,
- * a network or a clock. Persistence lives in rekeyStore; the draining lives in
- * rekeyDrain.
+ * This module is the job arithmetic, kept pure so resumption can be tested
+ * without a database, a network or a clock. Persistence lives in rekeyStore;
+ * the draining lives in rekeyDrain.
  */
 
 export interface RekeyJob {

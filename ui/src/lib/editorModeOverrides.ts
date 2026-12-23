@@ -29,10 +29,10 @@
  *
  * Why not in the note body. The body is what syncs to collaborators and to
  * share recipients, so a view preference stored there would impose one
- * reader's choice on everyone else, and writing it would bump
- * `updated_at`, reordering the notes list (`b.updatedAt.localeCompare(...)`)
- * just because somebody looked at a note in a different mode. A pin must never
- * touch the note.
+ * reader's choice on everyone else, and writing it would bump `updated_at`,
+ * reordering the notes list (`b.updatedAt.localeCompare(...)`) just because
+ * somebody looked at a note in a different mode. A pin must never touch the
+ * note.
  */
 import { t } from './i18n';
 

@@ -17,8 +17,8 @@
  */
 
 /**
- * Evernote's tables imported as pipe tables. The tag strip
- * alone would run each row's cells together into one word.
+ * Evernote's tables imported as pipe tables. The tag strip alone would run
+ * each row's cells together into one word.
  */
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown, tableBlocks } from '../../markdown';

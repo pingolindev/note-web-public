@@ -26,9 +26,9 @@ const { ME } = vi.hoisted(() => ({ ME: '0e0e0e0e-0000-4000-8000-00000000000e' })
 /**
  * A shared checklist open in two windows: the second save is refused (409)
  * and the two edits are put together and saved on the newer version, with no
- * conflict copy. A window of a shared note that saved against the
- * store's newest version (no `basedOn`) would have the server take it, and
- * the other person's change would be gone.
+ * conflict copy. A window of a shared note that saved against the store's
+ * newest version (no `basedOn`) would have the server take it, and the other
+ * person's change would be gone.
  *
  * And a conflict copy keeps the fields another client wrote (`extras`), as
  * the phone apps' copies do.

@@ -19,7 +19,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
-  addCard, addColumn, addItem, BOARD_MAX_BYTES, boardMarkdown, cardMap, deleteCard, deleteColumn,
+  addCard, addColumn, addItem, BOARD_MAX_BYTES, boardFromSpec, boardMarkdown, cardMap, deleteCard, deleteColumn,
   duplicateState, encodeState, loadBoard, mergeStates, moveCard, moveColumn, newBoardState,
   parseMarkdown, placeOf, readBoard, rebuildFromMarkdown, setAssignee, setDue, setItemDone,
   setLabel, setText, stateSize, yText,
@@ -328,6 +328,34 @@ describe('duplicate', () => {
     });
     const ids = (v: typeof was) => [...v.columns.map(c => c.id), ...v.columns.flatMap(c => c.cards.map(k => k.id))];
     expect(ids(now).filter(x => ids(was).includes(x))).toEqual([]);
+  });
+});
+
+describe('a board made from a spec', () => {
+  it('holds the spec\'s columns, cards, checklists, labels and dates, in order, under new ids', () => {
+    const spec = {
+      columns: [
+        { title: 'To do', cards: [{ title: 'Paint', text: 'Two litres.', items: [{ text: 'Tape', done: true }, { text: 'Brush', done: false }], labels: ['home'], due: '2031-01-02' }, { title: 'Sand' }] },
+        { title: 'Done', cards: [] },
+      ],
+    };
+    const a = readBoard(loadBoard(boardFromSpec(spec)));
+    expect(a.columns.map(c => [c.title, c.cards.map(k => k.title)])).toEqual([['To do', ['Paint', 'Sand']], ['Done', []]]);
+    expect(a.columns[0].cards[0]).toMatchObject({
+      text: 'Two litres.', labels: ['home'], due: '2031-01-02', assignees: [], reminder: null,
+      items: [expect.objectContaining({ text: 'Tape', done: true }), expect.objectContaining({ text: 'Brush', done: false })],
+    });
+    const b = readBoard(loadBoard(boardFromSpec(spec)));
+    expect(b.columns[0].id).not.toBe(a.columns[0].id);
+  });
+
+  it('merges and edits as any board: two devices that take it in, then each add a card, hold both', () => {
+    const [a, b] = pair(boardFromSpec({ columns: [{ title: 'To do', cards: [{ title: 'One' }] }] }));
+    addCard(a, colId(a, 'To do'), 'From a');
+    addCard(b, colId(b, 'To do'), 'From b');
+    sync(a, b);
+    expect(readBoard(a).columns[0].cards.map(c => c.title).sort()).toEqual(['From a', 'From b', 'One']);
+    expect(titles(a)).toEqual(titles(b));
   });
 });
 

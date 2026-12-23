@@ -24,9 +24,9 @@ import {
 import { translate } from './i18n/translate';
 
 /**
- * The free plan's lines in the Share panel and the reminder bell (3
- * shared notes, 2 people each, 10 reminders; notebooks and no limits
- * are Premium). GET /api/v1/quota serves the numbers and the counts.
+ * The free plan's lines in the Share panel and the reminder bell (3 shared
+ * notes, 2 people each, 10 reminders; notebooks and no limits are Premium).
+ * GET /api/v1/quota serves the numbers and the counts.
  */
 const FREE: PlanNumbers = {
   max_shared_items: 3, shared_items: 2, max_share_recipients: 2, max_active_reminders: 10, active_reminders: 4,

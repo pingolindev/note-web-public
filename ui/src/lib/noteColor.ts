@@ -27,9 +27,9 @@
  *
  *     style="--note-color: null; --card-span: 101;"
  *
- * has the string "null", which is truthy, so a guard in the markup
- * (`note.color ? … : undefined`) lets it through. `color-mix(in srgb, null 14%,
- * …)` is invalid at computed-value time, which drops the whole `background`
+ * has the string "null", which is truthy, so a guard in the markup (`note.color
+ * ? … : undefined`) lets it through. `color-mix(in srgb, null 14%, …)` is
+ * invalid at computed-value time, which drops the whole `background`
  * declaration, and the card paints `rgba(0, 0, 0, 0)`: fully transparent, the
  * page showing through it, next to its opaque neighbours.
  *

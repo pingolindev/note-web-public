@@ -392,9 +392,9 @@ export function configurePreviousIdentitiesRecheck(next: RecheckHooks | null, au
 }
 
 /**
- * The tab came back into view: if notes are still locked since a reset,
- * check whether the account has restored them since. The web editor gets no
- * push for this (the server's nudge goes to phones only), so this is its way.
+ * The tab came back into view: if notes are still locked since a reset, check
+ * whether the account has restored them since. The web editor gets no push for
+ * this (the server's nudge goes to phones only), so this is its way.
  */
 export function requestPreviousIdentitiesRecheck(): void {
   if (!hooks?.stillLocked()) return;

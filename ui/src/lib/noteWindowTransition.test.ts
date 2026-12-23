@@ -1,3 +1,21 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -341,8 +359,9 @@ describe('the window\'s work that can wait', () => {
 
   it('the note window joins its live session once: opened in one place, once the window has grown', () => {
     const modal = readFileSync(join(__dirname, '..', 'components/NoteModal.tsx'), 'utf8');
-    // Opened a second time after the window had grown, it would stay in the note's room twice, the first
-    // session never closed: everyone would see someone else editing, even once the note was closed.
+    // Opened a second time after the window had grown, it would stay in the note's room twice, the
+    // first session never closed: everyone would see someone else editing, even once the note was
+    // closed.
     expect(modal).toContain('if (!shown() || isChecklist() || collabSession || !canHaveCollaborators()) return;\n    openCollabSession();');
     // The only other call opens it again on a new key, once the old session is closed.
     expect(modal).toMatch(/collabSession\?\.destroy\(\);\s*collabSession = null;\s*openCollabSession\(\);/);

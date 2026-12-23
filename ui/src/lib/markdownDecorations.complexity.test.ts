@@ -23,15 +23,11 @@ import { buildDecorations, blockScanCache } from './markdownDecorations';
 /**
  * Does the editor's work grow with the size of the document?
  *
- * ## Why this test exists
- *
  * Rebuilding everything in response to an event that changed almost nothing
  * is an easy mistake to make and an easy one to miss: a suite that asserts
  * that decorations are correct never notices whether producing them is
  * cheap. Those are orthogonal: a plugin that re-scans the whole note
  * produces perfectly correct decorations, and a p99 measured in seconds.
- *
- * ## Why it counts operations instead of timing them
  *
  * Timing the work at N and 10N and asserting the ratio flakes on a
  * busy machine. Idle, the ratio's coefficient of variation is ~3%;

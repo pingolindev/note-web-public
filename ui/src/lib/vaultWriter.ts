@@ -18,11 +18,11 @@
 
 /**
  * Note vault key v2, the writer: new content-key wraps, and items sealed with the vault key itself
- * (the notebook list), go under v2 when writers are on for this page (lib/pqWriters) and every
- * Note session of the account reads v2: `/auth/me` `pq_reads.note` has bit 2. A reading older
- * than ten minutes counts as no until a fresh one arrives, and so does none at all; crypto.ts
- * also keeps v1 while the page holds no v2. Every reader tries v2 right after v1, so this
- * changes what is written, never what can be read.
+ * (the notebook list), go under v2 when writers are on for this page (lib/pqWriters) and every Note
+ * session of the account reads v2: `/auth/me` `pq_reads.note` has bit 2. A reading older than ten
+ * minutes counts as no until a fresh one arrives, and so does none at all; crypto.ts also keeps v1
+ * while the page holds no v2. Every reader tries v2 right after v1, so this changes what is
+ * written, never what can be read.
  */
 import { pqSealWritersEnabled } from './pqWriters';
 import { setVaultV2WriteGate } from './crypto';

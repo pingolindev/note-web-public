@@ -20,13 +20,11 @@
  * Notebooks other people have shared with this user, and whether they have
  * said yes to them yet.
  *
- * ## Why an invitation at all
- *
  * Sharing a notebook is not like sharing a note. A note arrives, you read it,
  * that is the whole transaction. A notebook is a place you are being added
- * to: its owner can keep putting notes in it, and (with a `contribute`
- * share) you can put notes in it too. Being enrolled in that silently, by
- * someone typing your address, is not something to do without asking.
+ * to: its owner can keep putting notes in it, and (with a `contribute` share)
+ * you can put notes in it too. Being enrolled in that silently, by someone
+ * typing your address, is not something to do without asking.
  *
  * So a shared notebook starts as an invitation: it shows under "Shared
  * Notebooks" with its name and who sent it, and does nothing else until the
@@ -36,12 +34,10 @@
  * and its notes', and the server writes any note the owner adds later
  * already dismissed (see `awaitsInvitation`).
  *
- * ## What this module is
- *
- * The decision logic, kept free of the store, the network and the inbox so it
- * can be tested directly. Reading a name out of a document another client
- * wrote is deliberately tolerant: a malformed one costs its own row, never the
- * whole section.
+ * This module is the decision logic, kept free of the store, the network and
+ * the inbox so it can be tested directly. Reading a name out of a document
+ * another client wrote is deliberately tolerant: a malformed one costs its own
+ * row, never the whole section.
  */
 
 import { t } from './i18n';

@@ -31,6 +31,7 @@ import { apiRequest } from './apiClient';
 import { SW_URL, isIosShell } from './offlineShell';
 import { scopedGetItem, scopedRemoveItem, scopedSetItem } from './account';
 import { refreshVermont, vermontReport } from './vermont';
+import { errorLine } from './errorLine';
 
 /** How long a push subscription will wait for the worker to become active. */
 const READY_TIMEOUT_MS = 15_000;
@@ -109,8 +110,9 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
       });
     }
 
-    // Register with backend (idempotent: the server upserts by endpoint). A minor's page
-    // sends whether this browser is in Vermont, and sends it again when that changes.
+    // Register with backend (idempotent: the server upserts by endpoint). A minor's
+    // page sends whether this browser is in Vermont, and sends it again when that
+    // changes.
     await refreshVermont();
     const vermont = vermontReport();
     const previous = scopedGetItem(STORED_ENDPOINT_KEY);
@@ -135,7 +137,7 @@ export async function ensurePushSubscription(): Promise<PushSubscription | null>
     }
     return sub;
   } catch (e) {
-    console.warn('Push subscription failed:', e);
+    console.warn('Push subscription failed:', errorLine(e));
     return null;
   }
 }

@@ -16,9 +16,8 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Sealing to an X-Wing key (ML-KEM-768 + X25519), post-quantum: the same
-// bytes as pingolin-crypto's `pq` module, which the phones get through the
-// SDK. Nothing calls it yet: Note opens seals first and makes them later. The
+// Sealing to an X-Wing key (ML-KEM-768 + X25519), post-quantum: the same bytes
+// as pingolin-crypto's `pq` module, which the phones get through the SDK. The
 // caller passes its loaded libsodium (1.0.22 or later: `crypto_kem_xwing_*`),
 // so this module adds no import cost.
 //

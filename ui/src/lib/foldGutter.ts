@@ -23,11 +23,9 @@
  * opening fence of a code block, where it folds the block. No other line gets
  * one. foldable() alone would put far more in the gutter: lang-markdown folds
  * every block that runs over more than one line, from the end of its first
- * line, so a paragraph whose lines follow one another, a quote and a table each
- * got a caret on their first line. One report was of a heading with a caret
- * on the plain line under it: "the collapse caret is reproduced on elements
- * below that shouldn't have the caret". A list item would get one on every
- * bullet, and the language of a ```js block folds the braces inside it.
+ * line, so a paragraph whose lines follow one another, a quote and a table
+ * would each get a caret on their first line. A list item would get one on
+ * every bullet, and the language of a ```js block folds the braces inside it.
  *
  * A fold, however it was made, shows a closed caret on the line it starts on,
  * and a click there opens it again. The stock fold gutter looks for folds

@@ -72,10 +72,10 @@ export const HALF_SHAPE = /^[A-Za-z0-9_-]{4412}$/;
 export type HalfVerdict = { ok: true } | { ok: false; refused: string };
 
 /**
- * The receipt signature's ML-DSA-65 half, over the same message as its Ed25519
- * signature, under `mldsaKeys` (this host's [current, previous], tried in turn). With
- * no keys the half is not asked for; with any, it must be there and verify under one
- * of them. `mlDsaVerify` is lib/pqSign's.
+ * The receipt signature's ML-DSA-65 half, over the same message as its Ed25519 signature, under
+ * `mldsaKeys` (this host's [current, previous], tried in turn). With no keys the half is not
+ * asked for; with any, it must be there and verify under one of them. `mlDsaVerify` is
+ * lib/pqSign's.
  */
 export function verifyErasureReceiptHalf(
   sodium: Sodium,

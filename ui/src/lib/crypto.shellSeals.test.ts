@@ -22,9 +22,9 @@ vi.mock('./apiClient', () => ({ apiRequest: vi.fn() }));
 
 /**
  * The keys an app sealed finished invitations to while the page was not
- * running are folded into the page's pins as a pin it made
- * itself would be: a new contact is pinned; different keys for a pinned one
- * become a conflict, never the app's key.
+ * running are folded into the page's pins as a pin it made itself would be: a
+ * new contact is pinned; different keys for a pinned one become a conflict,
+ * never the app's key.
  */
 const ME = '11111111-1111-4111-8111-111111111111';
 const BOB = 'b1b2c3d4-0000-4000-8000-000000000010';

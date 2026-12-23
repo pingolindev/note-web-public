@@ -24,9 +24,9 @@
  * its notes, then the entry). Until then they read as gone from the list. An
  * invitation's finish that looked then would take back what the owner was
  * giving them: the roster entry and the notebook's own row would go, while
- * the notes and the keyed entry stayed: notes with no invitation. So a
- * finish waits for such a share to end before it takes anything back, and
- * reads this page's list again (lib/finishInvitations).
+ * the notes and the keyed entry stayed: notes with no invitation. So a finish
+ * waits for such a share to end before it takes anything back, and reads this
+ * page's list again (lib/finishInvitations).
  *
  * One page's memory. A share made in another tab or on another device is the
  * server's list to tell, and the finish reads that again before it shares the

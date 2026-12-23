@@ -36,6 +36,7 @@ import { v2EncryptedSize } from './attachmentFormat';
 import { keepOffered, type OpenedMeta } from './attachmentTrust';
 import { accountFetch } from './account';
 import { t } from './i18n';
+import { errorLine } from './errorLine';
 
 export const ALLOWED_TYPES = [
   'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
@@ -208,13 +209,13 @@ export async function uploadFile(
 //
 // What it may bring forward: only the files that were there before the
 // removal, and only from the immediately previous key. A removed member keeps
-// every key the note had while they were in it, and with the server's help
-// can put a file under one of them into the note; re-sealing that under the
-// new key would present it to everyone as the owner's. So the rows are
-// captured before the removal (listAttachmentsForRekey, called by
-// rotateContentKey or by a caller that removes first) and the pass never lists
-// again, and a file that doesn't open under the previous key is left alone:
-// the owner's page shows it flagged (attachmentTrust.ts).
+// every key the note had while they were in it, and with the server's help can
+// put a file under one of them into the note; re-sealing that under the new
+// key would present it to everyone as the owner's. So the rows are captured
+// before the removal (listAttachmentsForRekey, called by rotateContentKey or
+// by a caller that removes first) and the pass never lists again, and a file
+// that doesn't open under the previous key is left alone: the owner's page
+// shows it flagged (attachmentTrust.ts).
 
 export interface AttachmentRow {
   id: string;
@@ -339,8 +340,8 @@ export async function fetchAttachmentCiphertext(attId: string): Promise<Response
  * Low-level re-key swap. PUT /api/v1/attachments/{id} atomically repoints the
  * attachment row to `r2_key` (a fresh object from presign-upload holding
  * ciphertext re-encrypted under the note's new content key) and swaps its
- * sealed metadata. Owner-only (enforced by the server).
- * Returns whether the swap landed.
+ * sealed metadata. Owner-only (enforced by the server). Returns whether the
+ * swap landed.
  */
 export async function rekeyAttachment(
   attachmentId: string,
@@ -353,8 +354,8 @@ export async function rekeyAttachment(
 /**
  * Re-encrypt the attachments of `noteId` captured before the removal
  * (`listedBefore`, from listAttachmentsForRekey) from `oldKey` (the note's key
- * immediately before this rotation) to `newKey`, swapping each via
- * PUT /attachments/{id}.
+ * immediately before this rotation) to `newKey`, swapping each via PUT
+ * /attachments/{id}.
  *
  * Never lists: a row the server adds after the removal is not in
  * `listedBefore`, so it is never brought forward. Each row's metadata is the
@@ -400,7 +401,7 @@ export async function rekeyNoteAttachments(
         res.failed++;
       }
     } catch (e) {
-      console.warn('[note] attachment re-key failed', att.id, e);
+      console.warn('[note] attachment re-key failed', att.id, errorLine(e));
       res.failed++;
     }
   }

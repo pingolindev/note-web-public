@@ -261,17 +261,17 @@ async function sendKeep(): Promise<boolean> {
   if (!ch || !account || keepsFor !== account) return false;
   const blobs = blobsOf(account);
   if (!blobs) return false;
-  for (const [name, blob] of Object.entries(blobs)) {
+  for (const [kind, blob] of Object.entries(blobs)) {
     if (blob !== null && new TextEncoder().encode(blob).length > MAX_BLOB_BYTES) {
-      console.warn(`[note] this account's kept ${name} are over 1 MB: the app doesn't keep them`);
+      console.warn(`[note] this account's kept ${kind} are over 1 MB: the app doesn't keep them`);
       return false;
     }
   }
   // No pins yet is a fact here (storage was read, after a real adopt): it goes
   // as an empty record, never as none. An app that finishes invitations in the
-  // background finishes nothing for an account whose pins
-  // it holds no record of, as it must when it can't know them; "none" made that
-  // every account that had never shared with anyone, the commonest inviter.
+  // background finishes nothing for an account whose pins it holds no record
+  // of, as it must when it can't know them; "none" made that every account that
+  // had never shared with anyone, the commonest inviter.
   const reply = await ask(ch, { op: 'keepTrust', v: 1, account, ...blobs, pins: blobs.pins ?? '{}' });
   const kept = reply?.v === 1 && reply.state === 'kept';
   if (!kept) console.warn('[note] the app did not keep this account\'s trust this time');
@@ -322,9 +322,9 @@ export async function takeShellSeals(): Promise<void> {
   }
   if (folded === null) return;
   // Let them go only once the app holds the folded pins: cleared first, a seal
-  // that became a conflict here would be in neither store for a moment, and
-  // the phone could take that person for a first contact again.
-  // A keep that does not land leaves the seals for next time.
+  // that became a conflict here would be in neither store for a moment, and the
+  // phone could take that person for a first contact again. A keep that does
+  // not land leaves the seals for next time.
   if (!(await sendKeep().catch(() => false))) return;
   if (getTabAccount() !== account) return;
   const upTo = Math.max(...seals.map((s) => Number(s?.sealed_at) || 0));

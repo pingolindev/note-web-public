@@ -21,15 +21,13 @@ import { Component, For } from 'solid-js';
 /**
  * The same skeleton index.html paints before the bundle runs, as a component.
  *
- * Why this exists rather than a spinner
- *
  * index.html draws a grid skeleton at document paint (~150-250ms measured on a
  * slow phone) so the first frame carries structure instead of being one flat
  * colour. The instant Solid renders anything into #root, the inline copy hides
  * itself (`#root:not(:empty) ~ #boot-skeleton`). If App.tsx then fell back to
- * `.loading-spinner` the user would watch skeleton -> spinner -> content:
- * three appearances for one wait, which reads worse than either alone. So the
- * loading and Suspense fallbacks render this, and the handoff is invisible.
+ * `.loading-spinner` the user would watch skeleton -> spinner -> content: three
+ * appearances for one wait, which reads worse than either alone. So the loading
+ * and Suspense fallbacks render this, and the handoff is invisible.
  *
  * Styles live in index.html, on purpose. They are inline there because the app
  * stylesheet is a separate request and anything waiting on it paints no earlier

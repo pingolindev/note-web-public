@@ -107,9 +107,8 @@ describe('notebook backfill convergence', () => {
     notebooksStore.loadFromSyncedItems([meta(), notebookItem(NB_A), notebookItem(NB_B)]);
     notebooksStore.markNotebookItemsComplete();
 
-    // A later incremental page mentions only one of them.
-    // Replacing the map with it would make NB_B look itemless
-    // and be re-created.
+    // A later incremental page mentions only one of them. Replacing the
+    // map with it would make NB_B look itemless and be re-created.
     notebooksStore.loadFromSyncedItems([notebookItem(NB_A)]);
 
     expect(await notebooksStore.backfillNotebookItems()).toBe(0);

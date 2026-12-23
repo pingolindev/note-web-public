@@ -33,18 +33,19 @@
  *   session.onRemoteChange(cb)      // a peer's change, once joined
  *   session.destroy();              // closes socket, frees doc
  *
- * A text note joins before anything is bound to it, or reopening a
- * shared note after live edits would double its text. Its document starts empty.
- * It asks the room for everyone's state (sync step 1) and the server for its
- * snapshot. Someone in the room with words: their state is the note's, and
- * the snapshot is left aside. No one within JOIN_WAIT_MS: the snapshot,
- * brought to the stored text by the smallest edit (an edit saved without a
- * live session came after it), or, when the server says it has none (204,
- * never an error), the stored text seeded. Seeding first and merging after
- * would put a second copy of the same words beside the first whenever
- * they had been reached by live edits (other ids for the same text). A doc
- * that has not joined answers no one; once joined it tells the room all it
- * holds, and again after every reconnect.
+ * A text note joins its session before anything is bound to it, so that
+ * reopening a shared note after live edits does not put its text in twice.
+ * Its document starts empty. It asks the room for everyone's state (sync
+ * step 1) and the server for its snapshot. Someone in the room with words:
+ * their state is the note's, not the snapshot. No one within JOIN_WAIT_MS:
+ * the snapshot, brought to the stored text by the smallest edit (an edit
+ * saved without a live session came after it), or, when there is none (a
+ * 204, or one this key does not open; never an error), the stored text
+ * seeded. Seeding first and merging after would put a second copy of the
+ * same words beside the first whenever they had been reached by live edits
+ * (other ids for the same text). A doc that has not joined answers no one.
+ * Joining without a peer's words, it tells the room all it holds; once
+ * joined, it does so after every reconnect.
  *
  * A board (lib/board) brings its own document instead (`{ doc }`): loaded
  * from the board's saved state, not seeded from text, and observed whole by
@@ -164,11 +165,11 @@ export function reconcileUpdate(snapshot: Uint8Array, target: string): Uint8Arra
  * fixed constant. Two clients that seed byte-identical text mint the same items
  * at the same (clientID, clock), so Yjs de-dups them on merge and the note
  * converges to a single copy. Two clients that seed divergent text get different
- * client ids, so their items do not collide at a shared coordinate: they
- * merge as ordinary concurrent inserts and converge to a (harmless) duplicate (
- * the safe failure) instead of both landing at (clientID=1, clock=0..) with
- * different content, which violates Yjs's (clientID, clock) dedup and
- * permanently splits the doc.
+ * client ids, so their items do not collide at a shared coordinate: they merge
+ * as ordinary concurrent inserts and converge to a harmless duplicate, the safe
+ * failure, instead of both landing at (clientID=1, clock=0..) with different
+ * content, which violates Yjs's (clientID, clock) dedup and permanently splits
+ * the doc.
  *
  * The derivation is the low 53 bits of the little-endian u64 taken from the
  * first 8 bytes of BLAKE3(text), 53 bits so it stays a JS safe integer.
@@ -181,9 +182,9 @@ export function deterministicSeedUpdate(text: string): Uint8Array {
   const seedDoc = new Y.Doc();
   // Content-derived seed client id: low 53 bits of the little-endian u64 from
   // the first 8 bytes of BLAKE3(text). MUST match note-collab-sdk's Rust
-  // derivation byte-for-byte (n & ((1<<53)-1)). `lo` is the low 32 bits,
-  // `hi & 0x1FFFFF` the next 21 bits (32 + 21 = 53); the result is
-  // ≤ Number.MAX_SAFE_INTEGER, so it is represented exactly.
+  // derivation byte-for-byte (n & ((1<<53)-1)). `lo` is the low 32 bits, `hi &
+  // 0x1FFFFF` the next 21 bits (32 + 21 = 53); the result is ≤
+  // Number.MAX_SAFE_INTEGER, so it is represented exactly.
   seedDoc.clientID = clientIdOf(blake3(new TextEncoder().encode(text)));
   seedDoc.getText('body').insert(0, text);
   const update = Y.encodeStateAsUpdate(seedDoc);
@@ -381,8 +382,8 @@ export class CollabSession {
       this.connectionListeners.forEach(fn => fn(false));
       return;
     }
-    // The server's snapshot: a board takes it in at every connect;
-    // a text note asks for it once, to join on (`join`).
+    // The server's snapshot: a board takes it in at every connect; a text note
+    // asks for it once, to join on (`join`).
     if (!this.ownsDoc || this.snapshot === 'unasked') void this.fetchServerSnapshot();
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${window.location.host}/api/v1/collab/${this.noteId}`;
@@ -399,8 +400,9 @@ export class CollabSession {
       this.retryAttempt = 0;
       this.connectionListeners.forEach(fn => fn(true));
       // Send our initial state vector so other participants relay any
-      // deltas we haven't seen. The backend is a dumb relay, so this goes
-      // to every other participant, who each reply with missing updates.
+      // deltas we haven't seen. The backend is a dumb relay, so this
+      // goes to every other participant, who each reply with missing
+      // updates.
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       syncProtocol.writeSyncStep1(encoder, this.doc);

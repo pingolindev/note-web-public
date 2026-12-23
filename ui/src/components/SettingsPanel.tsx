@@ -105,9 +105,9 @@ function layoutName(layout: NoteLayout): string {
 const ABUSE_ADDRESS = 'abuse@mail.pingolin.com';
 
 const SettingsPanel: Component<Props> = (props) => {
-  // Constant for the life of the bundle, so read once, not per render. Its label
-  // is read where it is shown, so a build with no identity says so in the
-  // language shown.
+  // Constant for the life of the bundle, so read once, not per render. Its
+  // label is read where it is shown, so a build with no identity says so in
+  // the language shown.
   const build = buildInfo();
   const [displayName, setDisplayName] = createSignal('');
   /** What auth said to "I'm 18 now", when it refused. */
@@ -149,11 +149,11 @@ const SettingsPanel: Component<Props> = (props) => {
 
   /**
    * One source for the plan this panel describes: what auth says the account
-   * holds, and this is the only place the tier is stated at all.
-   * Keying the plan row off the quota fetch's `tier` instead would, while
-   * that request is pending or failed, render the Free plan name with
-   * an Upgrade button for a paying customer. A missing answer is not a
-   * free tier; it is "not loaded yet".
+   * holds, and this is the only place the tier is stated at all. Keying the
+   * plan row off the quota fetch's `tier` instead would, while that request
+   * is pending or failed, render the Free plan name with an Upgrade button
+   * for a paying customer. A missing answer is not a free tier; it is "not
+   * loaded yet".
    */
   const isPaid = () => authStore.subscriptionTier() === 'Premium';
   /** The note server keeps a copy of the tier: seconds on a pod, five minutes
@@ -250,8 +250,8 @@ const SettingsPanel: Component<Props> = (props) => {
    * The shell tags every row with the native screen it opens, and one of those
    * screens is not about this device at all.
    *
-   * `account` rows (account deletion) are about the account, so rendering
-   * them under the Device heading would put "delete your account" beneath the
+   * `account` rows (account deletion) are about the account, so rendering them
+   * under the Device heading would put "delete your account" beneath the
    * sentence "These are set on this device. Changing one opens the app's own
    * settings", which describes app-lock and screenshot preferences. Same rows,
    * same handler, correct heading: `account` goes to the Account section
@@ -311,8 +311,8 @@ const SettingsPanel: Component<Props> = (props) => {
   };
 
   /**
-   * A minor whose device is in Vermont turns a kind on or off. Turning one on is the one
-   * time the browser is asked for permission: what they asked for needs it.
+   * A minor whose device is in Vermont turns a kind on or off. Turning one on is the one time the
+   * browser is asked for permission: what they asked for needs it.
    */
   const setKind = async (kind: MinorPushKind, on: boolean) => {
     const before = prefs();

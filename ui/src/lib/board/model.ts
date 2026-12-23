@@ -19,9 +19,7 @@
 /**
  * A board: the note kind with columns of cards (note_type "board").
  *
- * ## Where it is kept
- *
- * The board IS a Yjs document. Its state (`Y.encodeStateAsUpdate`, base64) is
+ * The board is a Yjs document. Its state (`Y.encodeStateAsUpdate`, base64) is
  * the note's `board_state`, inside the note's encrypted JSON like every other
  * field, and it is the one thing a board is read from. `body` is written from
  * it at every save (`boardMarkdown`), for search, the grid card, the widgets
@@ -34,7 +32,7 @@
  * sent again, and live editing sends the same updates through the collab relay
  * (lib/collab). Nothing here ever makes a conflict copy.
  *
- * ## The shape
+ * Its shape:
  *
  *   columns: Y.Map  id -> Y.Map { title: Y.Text, pos }
  *   cards:   Y.Map  id -> Y.Map { at: { column, pos }, title: Y.Text,
@@ -76,10 +74,9 @@ export const SCHEMA = 1;
 
 /**
  * The most a board's state may hold, encoded. The collab relay sends a whole
- * board as one frame when someone joins, and refuses frames over 2 MiB
- * (its limit), so a board stays well
- * under that, with room for the frame's own bytes and for edits made on two
- * devices at once.
+ * board as one frame when someone joins, and refuses frames over 2 MiB (its
+ * limit), so a board stays well under that, with room for the frame's own
+ * bytes and for edits made on two devices at once.
  */
 export const BOARD_MAX_BYTES = 1024 * 1024;
 /** A card's or a column's words, at most. */
@@ -127,10 +124,10 @@ export interface BoardView {
  * card given to them still names them).
  */
 /**
- * Someone in the note, as the board knows them (lib/board/people).
- * Never an address. `name` is what they call themselves, written
- * by their own device ('' until then); `n` their number in the
- * note, for a label while they have no name (the owner is 1).
+ * Someone in the note, as the board knows them (lib/board/people). Never an
+ * address. `name` is what they call themselves, written by their own device
+ * ('' until then); `n` their number in the note, for a label while they have
+ * no name (the owner is 1).
  */
 export interface Person { name: string; current: boolean; owner?: boolean; n?: number }
 
@@ -604,16 +601,16 @@ function personMap(people: Y.Map<unknown>, id: string): Y.Map<unknown> {
 
 /**
  * The owner's device's part of a board's people (lib/board/people): its own
- * entry, with its name; a number for each person, once, for a label while
- * they have no name; and "no longer current" for someone whose share the
- * owner took away. It never adds anyone: each person adds themselves when
- * they open the board (joinBoard). The owner's list of shares (`shares`:
- * every share it has, whatever its recipient did) cannot say who turned a
- * share away, and must not: the sharer gets the same answer whether someone
- * declined, blocked them, is waiting for a parent's approval, or has not acted yet. So
- * someone who leaves by themselves stays current, as if they stayed.
- * Nothing of an older board's people stays, addresses and all (renamePeople
- * takes what can be kept first). Only what changed is written.
+ * entry, with its name; a number for each person, once, for a label while they
+ * have no name; and "no longer current" for someone whose share the owner took
+ * away. It never adds anyone: each person adds themselves when they open the
+ * board (joinBoard). The owner's list of shares (`shares`: every share it has,
+ * whatever its recipient did) cannot say who turned a share away, and must
+ * not: the sharer gets the same answer whether someone declined, blocked them,
+ * is waiting for a parent's approval, or has not acted yet. So someone who
+ * leaves by themselves stays current, as if they stayed. Nothing of an older
+ * board's people stays, addresses and all (renamePeople takes what can be kept
+ * first). Only what changed is written.
  */
 export function setPeople(doc: Y.Doc, roster: { ownerName: string; shares: readonly string[] }): void {
   const people = asMap(metaOf(doc).get('people'));
@@ -658,11 +655,10 @@ export function setPeople(doc: Y.Doc, roster: { ownerName: string; shares: reado
 }
 
 /**
- * Someone in the note opens the board: their device adds them
- * to its people (`id`: their share, lib/board/people
- * sharePerson), current, with their own name when they have
- * one. The people in a note see each other's names, never their
- * addresses. Nothing is written when nothing would change.
+ * Someone in the note opens the board: their device adds them to its people
+ * (`id`: their share, lib/board/people sharePerson), current, with their own
+ * name when they have one. The people in a note see each other's names, never
+ * their addresses. Nothing is written when nothing would change.
  */
 export function joinBoard(doc: Y.Doc, id: string, name: string): void {
   if (!isId(id) || LEGACY_PERSON.test(id) || id === OWNER_PERSON) return;
@@ -679,9 +675,9 @@ export function joinBoard(doc: Y.Doc, id: string, name: string): void {
 }
 
 /**
- * Cards given to someone under an older id given to them under the new
- * one (`renames`: old id to new), and the old entries gone: older boards
- * keyed people by their address (lib/board/people legacyPersonId).
+ * Cards given to someone under an older id given to them under the new one
+ * (`renames`: old id to new), and the old entries gone: older boards keyed
+ * people by their address (lib/board/people legacyPersonId).
  */
 export function renamePeople(doc: Y.Doc, renames: ReadonlyMap<string, string>): void {
   const moves: { assignees: Y.Map<unknown>; from: string; to: string }[] = [];
@@ -735,6 +731,16 @@ function buildUpdate(spec: BoardSpec, ids: () => string, clientId?: number): Uin
 /** A new board with these columns and no cards (the default columns are words in the language shown). */
 export function newBoardState(columnTitles: string[]): Uint8Array {
   return buildUpdate({ columns: columnTitles.map(title => ({ title, cards: [] })) }, newId);
+}
+
+/**
+ * A board made whole from a spec, with new ids throughout: an import's, which
+ * then edits, merges and is written as text as any other board. The spec's
+ * words are expected to fit the limits above already: longer ones are cut
+ * (`clip`), so an importer splits them before.
+ */
+export function boardFromSpec(spec: BoardSpec): Uint8Array {
+  return buildUpdate(spec, newId);
 }
 
 /**

@@ -55,6 +55,7 @@ import {
   deriveXWingSeed, xwingPublicKey, XWING_PUBLIC_KEY_BYTES, openFromXWing, noteContentKeyAad,
   noteShareXWingSignatureDigest, NOTE_CONTENT_KEY_XWING_CONTEXT, sealToXWing, accountKemKeyStatement,
 } from './pqSeal';
+import { errorLine } from './errorLine';
 
 export interface EncryptedData {
   nonce: string;      // base64
@@ -638,7 +639,7 @@ export async function restoreFromClientKey(
     try {
       privateKeyBytes = sodium.crypto_secretbox_open_easy(ciphertext, nonce, clientKey);
     } catch (e) {
-      console.error('Failed to decrypt private key with wrapping key:', e);
+      console.error('Failed to decrypt private key with wrapping key:', errorLine(e));
       return { ok: false, reason: 'bad-key' };
     }
     if (!privateKeyBytes || privateKeyBytes.length !== 32) {
@@ -705,7 +706,7 @@ export async function restoreFromClientKey(
           try { sodium.memzero(plain); } catch { plain.fill(0); }
         }
       } catch (e) {
-        console.warn('[note/crypto] real signing seed decrypt failed; using shortcut', e);
+        console.warn('[note/crypto] real signing seed decrypt failed; using shortcut', errorLine(e));
       }
     }
     if (!realSigningLoaded) {
@@ -721,10 +722,10 @@ export async function restoreFromClientKey(
     // Persist to sessionStorage for page refreshes
     persistToSessionStorage();
 
-    console.log('Vault key restored from client-key ciphertext (wrapping key from fragment/localStorage)');
+    console.log('Vault key restored from client-key ciphertext (wrapping key from fragment/sessionStorage)');
     return { ok: true };
   } catch (e) {
-    console.error('Failed to restore vault key from client-key:', e);
+    console.error('Failed to restore vault key from client-key:', errorLine(e));
     return { ok: false, reason: 'error' };
   }
 }
@@ -1622,7 +1623,7 @@ export function installSigningKeyFromSharingKey(): void {
     const seedB64 = sodium.to_base64(sharingPrivateKey, sodium.base64_variants.ORIGINAL);
     importSigningPrivateKey(seedB64);
   } catch (e) {
-    console.warn('[note/crypto] installSigningKeyFromSharingKey failed:', e);
+    console.warn('[note/crypto] installSigningKeyFromSharingKey failed:', errorLine(e));
   }
 }
 
@@ -1865,7 +1866,7 @@ export function sealShareContentKey(params: {
       try {
         half = sodium.to_hex(pqSignModule.mlDsaSign(mldsaSeed, digest));
       } catch (e) {
-        console.warn('[note] no ML-DSA half for this seal:', e);
+        console.warn('[note] no ML-DSA half for this seal:', errorLine(e));
       } finally {
         sodium.memzero(mldsaSeed);
       }
@@ -1876,7 +1877,7 @@ export function sealShareContentKey(params: {
       ...(half ? { pqWrapSignatureMldsaHex: half } : {}),
     };
   } catch (e) {
-    console.warn('[note] no X-Wing seal for this share:', e);
+    console.warn('[note] no X-Wing seal for this share:', errorLine(e));
     return null;
   }
 }
@@ -2078,7 +2079,7 @@ function persistPinnedKeys(): boolean {
     scheduleKeep();
     return true;
   } catch (e) {
-    console.warn('[note/crypto] failed to persist pinned keys:', e);
+    console.warn('[note/crypto] failed to persist pinned keys:', errorLine(e));
     return false;
   }
 }
@@ -2194,7 +2195,7 @@ export function migratePinnedKeys(account: string, ownerKnown: boolean): void {
     for (const k of others) localStorage.removeItem(k);
     console.info(`[note/crypto] pins folded: ${sources.length} source(s), ${fold.conflicts} conflict(s), ${fold.dropped} dropped`);
   } catch (e) {
-    console.warn('[note/crypto] pin fold failed; every source kept', e);
+    console.warn('[note/crypto] pin fold failed; every source kept', errorLine(e));
   }
 }
 
@@ -2257,7 +2258,7 @@ export function loadPinnedKeysFromStorage(userId?: string): void {
     pinnedKeys.clear();
     for (const [k, r] of Object.entries(pins)) pinnedKeys.set(k, r);
   } catch (e) {
-    console.warn('[note/crypto] failed to load pinned keys:', e);
+    console.warn('[note/crypto] failed to load pinned keys:', errorLine(e));
   }
 }
 

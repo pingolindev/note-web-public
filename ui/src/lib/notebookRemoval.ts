@@ -145,7 +145,7 @@ export async function revokeNotebookAccess(
   if (next !== null) {
     rosterUpdated = await notebooksStore.setNotebookMembers(notebookId, next);
     if (!rosterUpdated) {
-      console.warn(`[note] roster for ${notebookId} still lists ${email}; other members may re-share to them`);
+      console.warn(`[note] roster for ${notebookId} still lists a removed member; other members may re-share to them`);
     }
   }
 
@@ -159,7 +159,7 @@ export async function revokeNotebookAccess(
     objectRevoked = false;
   }
   if (!objectRevoked) {
-    console.warn(`[note] notebook ${notebookId} is still shared with ${email}`);
+    console.warn(`[note] notebook ${notebookId} is still shared with a removed member`);
   }
 
   return { rosterUpdated, objectRevoked, objectRotated, removedUserId };

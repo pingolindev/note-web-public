@@ -18,10 +18,10 @@
 
 /**
  * A note's title is one line of text, shown wrapped over as many lines as it
- * needs. The field is a
- * textarea, so a line break could reach it by a paste, a drop or a title made
- * elsewhere: each one reads as a space, a Windows "\r\n" as one space. Typing
- * Enter moves on instead (NoteModal titleKeyDown / titleBeforeInput).
+ * needs. The field is a textarea, so a line break could reach it by a paste,
+ * a drop or a title made elsewhere: each one reads as a space, a Windows
+ * "\r\n" as one space. Typing Enter moves on instead (NoteModal titleKeyDown
+ * / titleBeforeInput).
  */
 const LINE_BREAK = /\r\n|[\r\n\u2028\u2029\v\f]/g;
 

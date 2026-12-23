@@ -1,3 +1,21 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 /**
  * Whether this device is in Vermont, for an account under 18.
  *
@@ -110,10 +128,11 @@ export function isVermontMinor(storage: Storage = localStorage): boolean {
 type Nudge = { postMessage(m: string): void };
 
 /**
- * Inside an app shell, after a kind was turned on: the app asks for the system notification permission now, which is
- * the one moment it may be asked for. Both shells take `'notifications'` on their `pingolinNudge` channel: the
- * object Android injects (`window.pingolinNudge`, as `'sync'` uses) or iOS's message handler. Returns whether a shell
- * took it; in a browser the page asks the browser itself.
+ * Inside an app shell, after a kind was turned on: the app asks for the system notification
+ * permission now, which is the one moment it may be asked for. Both shells take `'notifications'`
+ * on their `pingolinNudge` channel: the object Android injects (`window.pingolinNudge`, as `'sync'`
+ * uses) or iOS's message handler. Returns whether a shell took it; in a browser the page asks the
+ * browser itself.
  */
 export function askShellForNotifications(): boolean {
   const w = globalThis as { pingolinNudge?: Nudge; webkit?: { messageHandlers?: { pingolinNudge?: Nudge } } };
@@ -151,8 +170,8 @@ export function vermontNight(now: Date = new Date()): boolean {
 }
 
 /**
- * Whether this page may show a notification of `kind` itself: always for anyone else; for a
- * Vermont minor, only a kind they turned on, and never from 00:00 until 06:01.
+ * Whether this page may show a notification of `kind` itself: always for anyone else; for a Vermont
+ * minor, only a kind they turned on, and never from 00:00 until 06:01.
  */
 export function localNotificationAllowed(kind: MinorPushKind, now: Date = new Date(), storage: Storage = localStorage): boolean {
   if (!isVermontMinor(storage)) return true;

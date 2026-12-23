@@ -22,12 +22,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * A metadata write built before this session's first sync merges against the
  * base this account last saw on the server, never against nothing.
  *
- * A write built before the first sync (a resume taking someone
- * off a list, a pruned acceptance) POSTs, meets the existing
- * row's 409 and merges. With no base to compare, every entry of
- * the stale cache reads as a local addition: someone another
- * device had removed is written back onto the list that seals new
- * notes.
+ * A write built before the first sync (a resume taking someone off a list, a
+ * pruned acceptance) POSTs, meets the existing row's 409 and merges. With no
+ * base to compare, every entry of the stale cache reads as a local addition:
+ * someone another device had removed is written back onto the list that seals
+ * new notes.
  */
 
 const apiRequest = vi.fn();
@@ -204,13 +203,12 @@ describe('the first run with no saved base', () => {
 /**
  * A change made before the first pull, when that pull brings the row.
  *
- * With no base, the write a change asks for waits for this session's
- * first pull. If adopting the row that pull brings replaced the
- * signals, a note's editor mode pinned in a fresh browser before its
- * first sync would be gone (the modal back to the default), and the
- * held write would send the server's own blob back. So the change is
- * merged over the row, against the cache the session started from,
- * so what another device removed stays removed.
+ * With no base, the write a change asks for waits for this session's first
+ * pull. If adopting the row that pull brings replaced the signals, a note's
+ * editor mode pinned in a fresh browser before its first sync would be gone
+ * (the modal back to the default), and the held write would send the server's
+ * own blob back. So the change is merged over the row, against the cache the
+ * session started from, so what another device removed stays removed.
  */
 describe('a change made before the first pull that brings the row', () => {
   const NOTE = '33333333-3333-4333-8333-333333333333';

@@ -17,8 +17,7 @@
  */
 
 /**
- * Voice recordings, added to a note
- * as audio attachments.
+ * Voice recordings, added to a note as audio attachments.
  *
  * The microphone is asked for only when Record is pressed, and let go the
  * moment the recording stops. The recording lives in memory until it is saved

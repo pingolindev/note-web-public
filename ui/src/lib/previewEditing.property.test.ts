@@ -299,10 +299,10 @@ describe('empty pair against a hidden closer dies with a VISIBLE char', () => {
 });
 
 describe('inserts snapped past hidden syntax come home to the caret', () => {
-  // B inserts `****`, CM's caret sits at the center (4), but Chrome
-  // snaps the DOM caret past the contenteditable=false cluster and the
-  // first keystroke lands at 6, after the closer. Bold would never apply
-  // and the empty pair would lurk in front of the word.
+  // B inserts `****`, CM's caret sits at the center (4), but Chrome snaps
+  // the DOM caret past the contenteditable=false cluster and the first
+  // keystroke lands at 6, after the closer. Bold would never apply and
+  // the empty pair would lurk in front of the word.
   it('insert displaced across only-hidden territory remaps to the caret', () => {
     const st = at('hi****', 4);
     const { atomic } = analyze(st);

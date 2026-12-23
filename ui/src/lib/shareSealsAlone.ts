@@ -38,6 +38,7 @@ import { pqSealAloneWritersEnabled, READS_SHARE_SEAL_ALONE } from './pqWriters';
 import { rotateContentKey, rotateNotebookContentKey } from './shareUtils';
 import { notesStore } from '../stores/notes';
 import { notebooksStore } from '../stores/notebooks';
+import { errorLine } from './errorLine';
 
 /** An item the pass looks at. */
 export interface SealsAloneTarget {
@@ -162,7 +163,7 @@ export async function runShareSealsAlone(
         try {
           done = (next.kind === 'note' ? await rotateContentKey(next.id) : await rotateNotebookContentKey(next.id)).rotated;
         } catch (e) {
-          console.warn(`[note] shares as seals alone: a ${next.kind} was not re-keyed this time`, e);
+          console.warn(`[note] shares as seals alone: a ${next.kind} was not re-keyed this time`, errorLine(e));
         }
         if (done) rotated++;
       }

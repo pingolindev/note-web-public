@@ -101,9 +101,9 @@ describe('the card', () => {
   });
 
   it('its links open in a new tab, cut off from the note: the sanitizer sets target, which DOMPurify drops', () => {
-    // The renderer writes target="_blank", and the html
-    // profile removes it. Unless the sanitizer sets it again,
-    // a click would take the note's own tab to the other site.
+    // The renderer writes target="_blank", and the html profile removes it.
+    // Unless the sanitizer sets it again, a click would take the note's own
+    // tab to the other site.
     expect(read('lib/sanitizeHtml.ts')).toContain(
       "  if (node.tagName === 'A' && node.hasAttribute('href')) {\n"
       + "    node.setAttribute('target', '_blank');\n"

@@ -1,8 +1,25 @@
-// Post-quantum: a share's X-Wing seal beside its classical sealed box. With the
-// account root in the tab, a seal signed by the pinned sender that holds the same
-// content key is `same`; one that holds another key is `another` (the share is
-// refused); anything that does not verify or open, or a tab without the root,
-// is `aside` (the classical box stands).
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// Post-quantum: a share's X-Wing seal beside its classical sealed box. With the account root
+// in the tab, a seal signed by the pinned sender that holds the same content key is `same`;
+// one that holds another key is `another` (the share is refused); anything that does not
+// verify or open, or a tab without the root, is `aside` (the classical box stands).
 
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import sodiumInit from 'libsodium-wrappers';

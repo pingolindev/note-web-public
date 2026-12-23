@@ -20,13 +20,12 @@
  * The Pingolin encrypted-backup container.
  *
  * An export is a plaintext file. For a one-off portability request that is
- * fine: the user asks for it, reads it, and does something with it. As a
- * backup it is materially worse, because a backup is by definition a file
- * people keep: it goes to a cloud drive, a USB stick, an email to
- * themselves, and it sits there. For Track that file is a complete history
- * of where someone has been; for Note it is everything they have written.
- * Neither should rest unprotected just because the product that made it is
- * E2EE.
+ * fine: the user asks for it, reads it, and does something with it. As a backup
+ * it is materially worse, because a backup is by definition a file people keep:
+ * it goes to a cloud drive, a USB stick, an email to themselves, and it sits
+ * there. For Track that file is a complete history of where someone has been;
+ * for Note it is everything they have written. Neither should rest unprotected
+ * just because the product that made it is E2EE.
  *
  *   So: a passphrase seals the file. Sealing is opt-in, because the plaintext
  *   form is what makes the export useful for portability, the point of Article
@@ -121,12 +120,12 @@ const unb64 = (sodium: Sodium, s: string) => sodium.from_base64(s, sodium.base64
  *
  * Bound into the AEAD as associated data.
  *
- * The KDF fields in here are a second check: they already influence
- * the key, so tampering with them breaks decryption on its own.
- * What this protects are the fields the derivation never sees:
- * `product`, `format`, `formatVersion` and `cipher`. Those would
- * otherwise be freely editable on a file that still opens, which is
- * how a backup ends up being read by the wrong product's parser.
+ * The KDF fields in here are a second check: they already influence the key,
+ * so tampering with them breaks decryption on its own. What this protects are
+ * the fields the derivation never sees: `product`, `format`, `formatVersion`
+ * and `cipher`. Those would otherwise be freely editable on a file that still
+ * opens, which is how a backup ends up being read by the wrong product's
+ * parser.
  */
 function headerAad(sodium: Sodium, c: Omit<EncryptedContainer, 'ciphertext'>): Uint8Array {
   return sodium.from_string(JSON.stringify({

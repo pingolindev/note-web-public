@@ -23,8 +23,8 @@ import { join } from 'path';
 /**
  * How long a displaced card keeps moving.
  *
- * The number comes from a side-by-side screen recording of
- * Google Keep and Note (30fps), measured frame by frame:
+ * The number comes from a side-by-side screen recording of Google Keep
+ * and Note (30fps), measured frame by frame:
  *
  *   Keep          a displaced card travels ~82px in about 6 frames   ≈ 200ms
  *   600ms slide   the same kind of move takes 18 frames               = 600ms
@@ -54,10 +54,10 @@ const landMs = () => {
 
 describe('the reposition slide', () => {
   it('is in the range a hand reads as immediate', () => {
-    // Keep sits at ~200. Below ~120 the motion stops explaining
-    // where the card went, which is the reason for animating rather
-    // than jumping; above ~350 several cards are still travelling
-    // when the next swap fires, and the grid seems to swirl.
+    // Keep sits at ~200. Below ~120 the motion stops explaining where the card
+    // went, which is the reason for animating rather than jumping; above ~350
+    // several cards are still travelling when the next swap fires, and the grid
+    // seems to swirl.
     expect(slideMs()).toBeGreaterThanOrEqual(120);
     expect(slideMs()).toBeLessThanOrEqual(350);
   });

@@ -91,6 +91,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
   const onFileChosen = async (e: Event) => {
     const target = e.currentTarget as HTMLInputElement;
     const file = target.files?.[0];
+    target.value = ''; // the same file can be picked again, after a refusal above all
     if (!file) return;
     const v = view();
     if (v.kind !== 'walkthrough') return;
@@ -132,12 +133,12 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
     //
     // Asked through the app's own dialog, not `window.prompt()`. In a WebView
     // the native prompt is not merely ugly: on iOS the shell implements no
-    // WKUIDelegate text-input panel, so it returns null immediately, the
-    // `=== null` branch below reads that as a cancel, and restoring a sealed
-    // backup is impossible and silent. On Android it draws a system box
-    // headed `The page at "https://…" says:` with the field unmasked (it is not
-    // a password field), the key to an encrypted backup, typed in the clear.
-    // See components/PromptDialog.tsx.
+    // WKUIDelegate text-input panel, so it returns null immediately, the `===
+    // null` branch below reads that as a cancel, and restoring a sealed backup
+    // is impossible and silent. On Android it draws a system box headed `The
+    // page at "https://…" says:` with the field unmasked (it is not a password
+    // field), the key to an encrypted backup, typed in the clear. See
+    // components/PromptDialog.tsx.
     let read = await readBackupFile(file);
     while (!read.ok && read.needsPassphrase) {
       const retry = read.wrongPassphrase === true;
@@ -293,6 +294,7 @@ const ImportView: Component<ImportViewProps> = (props = {}) => {
                 <>
                   <p>{t('importer.imported', { count: s.count })}</p>
                   <For each={importFileLines(s.files)}>{(line) => <p>{line}</p>}</For>
+                  <For each={s.notices ?? []}>{(line) => <p>{line}</p>}</For>
                   <button class="btn btn-primary" onClick={cancel}>{t('common.done')}</button>
                 </>
               )}

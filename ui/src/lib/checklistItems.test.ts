@@ -28,10 +28,10 @@ const item = (text: string, checked = false) => ({ text, checked });
  * written out verbatim, the note would come back with a blank checkbox on its
  * card.
  *
- * Both directions are pinned here on purpose. Dropping trailing blanks
- * is the rule; not dropping a blank the user left in the middle of a
- * list is the part that has to keep being true, because deleting rows
- * out of somebody's list is worse than a stray blank row.
+ * Both directions are pinned here on purpose. Dropping trailing blanks is the
+ * rule; not dropping a blank the user left in the middle of a list is the part
+ * that has to keep being true, because deleting rows out of somebody's list is
+ * worse than a stray blank row.
  */
 describe('dropTrailingEmptyItems', () => {
   it('drops the empty row the add button appends', () => {

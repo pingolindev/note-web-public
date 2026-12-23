@@ -19,12 +19,12 @@
 /**
  * Telling someone in the note that a card was given to them: the server's
  * `POST /api/v1/items/{id}/card-notices` queues a push with no words of the
- * board in it. The person is named as the note's
- * owner, or by the share they are in the note by: never by an address.
- * Best effort: a card is given whether or not anyone is told.
+ * board in it. The person is named as the note's owner, or by the share they
+ * are in the note by: never by an address. Best effort: a card is given
+ * whether or not anyone is told.
  *
- * Where the server has it off (BOARD_CARD_NOTICES), it answers
- * 404, and this page asks no more until it loads again.
+ * Where the server has it off (BOARD_CARD_NOTICES), it answers 404, and this
+ * page asks no more until it loads again.
  */
 
 import { apiRequest } from '../apiClient';

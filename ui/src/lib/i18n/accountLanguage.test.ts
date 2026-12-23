@@ -21,9 +21,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * The read of the account's preferences goes out inside the Note apps too,
  * through the page's one door for API calls, with Pingolin-Language naming
- * the language the page shows: auth records from it the language the
- * person's apps show, for the mail it sends. Inside the
- * apps the answer is not followed; the app's language decides.
+ * the language the page shows: auth records from it the language the person's
+ * apps show, for the mail it sends. Inside the apps the answer is not
+ * followed; the app's language decides.
  */
 
 const ACCOUNT = 'aaaaaaaa-0000-4000-8000-0000000000aa';

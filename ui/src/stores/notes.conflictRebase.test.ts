@@ -25,14 +25,13 @@ const { ME } = vi.hoisted(() => ({ ME: '0e0e0e0e-0000-4000-8000-00000000000e' })
 /**
  * A version conflict forks once, and a lost row is re-created, not dropped.
  *
- * After a 409 the store forks a "(conflict copy)". Left at the stale
- * version it just lost with, the original's next edit would carry that
- * same version, 409, and fork again: one conflict copy per keystroke,
- * until a sync pull happened to bring the row back. After a database
- * restore that pull never comes (every device's cursor is ahead of the
- * server), so the loop would run until the user gave up. So the
- * original is re-based on the server's row (GET by id) before
- * returning.
+ * After a 409 the store forks a "(conflict copy)". Left at the stale version
+ * it just lost with, the original's next edit would carry that same version,
+ * 409, and fork again: one conflict copy per keystroke, until a sync pull
+ * happened to bring the row back. After a database restore that pull never
+ * comes (every device's cursor is ahead of the server), so the loop would run
+ * until the user gave up. So the original is re-based on the server's row (GET
+ * by id) before returning.
  *
  *   A 404 on the PUT means the server lost the row. Returning false would make
  *   the caller remove the queued edit as handled, and the text would be gone.

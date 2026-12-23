@@ -16,11 +16,11 @@
  * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
  */
 
-// A contact's post-quantum-only statement is kept only after it verifies under the
-// keys this browser pinned for them, all four; what is kept is that identity, apart
-// from the pins, and it stays through everything that rewrites the pins. The
-// account's own statement is verified under the keys the page holds itself. The writers'
-// rule (lib/pqWriters) acts on it. Track web and the SDK keep statements the same way.
+// A contact's post-quantum-only statement is kept only after it verifies under the keys this
+// browser pinned for them, all four; what is kept is that identity, apart from the pins, and it
+// stays through everything that rewrites the pins. The account's own statement is verified under
+// the keys the page holds itself. The writers' rule (lib/pqWriters) acts on it. Track web and the
+// SDK keep statements the same way.
 
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import sodiumInit from 'libsodium-wrappers';

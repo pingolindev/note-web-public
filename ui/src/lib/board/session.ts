@@ -30,6 +30,7 @@
 import * as Y from 'yjs';
 import { AUTO, BOARD_MAX_BYTES, boardMarkdown, encodeState, loadBoard, LOCAL, readBoard, rebuildFromMarkdown, type BoardView } from './model';
 import { fromB64Fast, toB64Fast } from '../fastBase64';
+import { errorLine } from '../errorLine';
 
 /** The origin of a state taken in from a save (the store's row). */
 export const FROM_STORE = 'board-store';
@@ -65,7 +66,7 @@ export function openBoardDoc(state: string | null | undefined, body: string): Y.
     try {
       return loadBoard(bytes);
     } catch (e) {
-      console.warn('[note/board] saved board did not read; using its text', e);
+      console.warn('[note/board] saved board did not read; using its text', errorLine(e));
     }
   }
   return loadBoard(rebuildFromMarkdown(body));
@@ -126,7 +127,7 @@ export class BoardSession {
     try {
       Y.applyUpdate(this.doc, bytes, FROM_STORE);
     } catch (e) {
-      console.warn('[note/board] a saved board did not read', e);
+      console.warn('[note/board] a saved board did not read', errorLine(e));
     }
   }
 

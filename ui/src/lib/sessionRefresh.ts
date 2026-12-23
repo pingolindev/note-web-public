@@ -25,12 +25,12 @@
  * another of our pages (Track web, the account portal) moves the session to a
  * new access token and revokes the old one: when its reply never reaches this
  * browser (that page closed or left meanwhile), the browser keeps the revoked
- * one. Either way /auth/me answers a JSON 401 until something refreshes.
- * So a 401 here is not yet a sign-out. Taken for one, it would wipe the
- * browser's copy of the account (the settings, the decrypted cache, edits not
- * yet synced) and reload, only for the portal to refresh the session and hand
- * the key back without asking anything. This page refreshes first, as Track
- * web and the portal do on a 401.
+ * one. Either way /auth/me answers a JSON 401 until something refreshes. So a
+ * 401 here is not yet a sign-out. Taken for one, it would wipe the browser's
+ * copy of the account (the settings, the decrypted cache, edits not yet
+ * synced) and reload, only for the portal to refresh the session and hand the
+ * key back without asking anything. This page refreshes first, as Track web
+ * and the portal do on a 401.
  *
  * In a browser only. Inside the Note apps the app holds the refresh token and
  * re-seeds the page's cookie; a refresh from the page would rotate the app's

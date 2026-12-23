@@ -61,9 +61,9 @@ import { sameNotebook, serverNotebook } from './notebookMove';
  * A card that is positively the account's own: stamped so at sync
  * (`foreignOwner === false`), or made in this browser under its own vault
  * (`openedVia: 'vault'` and no stamp yet: ownership follows the key that opened
- * the note). A card with neither is of unknown provenance, from a cache
- * older than both: it could be somebody else's note, whose wrap is theirs and
- * never opened here.
+ * the note). A card with neither is of unknown provenance, from a cache older
+ * than both: it could be somebody else's note, whose wrap is theirs and never
+ * opened here.
  */
 export function positivelyOwn(n: NoteItem): boolean {
   return n.foreignOwner === false || (n.foreignOwner === undefined && n.openedVia === 'vault');

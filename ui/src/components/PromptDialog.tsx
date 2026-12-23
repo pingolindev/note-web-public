@@ -23,11 +23,9 @@ import { t } from '../lib/i18n';
 /**
  * The app's own text-entry dialog, used instead of `window.prompt()`.
  *
- * Why
- *   The one question that needs typed input is the passphrase
- *   for a sealed backup (`pages/ImportView.tsx`), asked in a
- *   retry loop with `entered === null` read as "cancelled".
- *   In a WebView the native prompt is a dead end:
+ * The one question that needs typed input is the passphrase for a sealed
+ * backup (`pages/ImportView.tsx`), asked in a retry loop with `entered ===
+ * null` read as "cancelled". In a WebView the native prompt is a dead end:
  *
  *   - On iOS the shell implements no `WKUIDelegate` text-input panel, and
  *     WKWebView's documented behaviour with no delegate method is to return
@@ -41,9 +39,9 @@ import { t } from '../lib/i18n';
  *     anyone near the screen, which for the key to an encrypted backup is the
  *     one property it must not have.
  *
- *   So this asks the same question in the app's own chrome, with a masked
- *   field and a reveal toggle, the pattern the export dialog next door
- *   uses for the same secret.
+ * So this asks the same question in the app's own chrome, with a masked
+ * field and a reveal toggle, the pattern the export dialog next door uses
+ * for the same secret.
  *
  * The shape is `ConfirmDialog`'s, deliberately: a promise, one module-level
  * host mounted in App, and a call site that reads almost exactly like

@@ -22,17 +22,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * Writes on their way, writes whose answer never came, and syncs in between.
  *
  * Changes the server has not confirmed are merged over every row this page
- * sees, against the state they sit on ([unsent]). Without that, a sync during
- * a write would replace them, a conflict would merge the blob that conflicted
- * (dropping a change asked for meanwhile) against whatever base a sync had
- * just set (so what that row removed would come back), and a write that
- * landed with its answer lost would read as never written (so what another
- * device removed after it would come back at the next merge). Such a write is
- * asked again at once, so the server's version check settles it; where
- * nothing says whether it landed, an update is taken as landed and the merge
- * shares no more than both readings do. These pin each, with a server whose
- * row other devices write, and whose writes can land without an answer, never
- * answer, or fail.
+ * sees, against the state they sit on ([unsent]). Without that, a sync during a
+ * write would replace them, a conflict would merge the blob that conflicted
+ * (dropping a change asked for meanwhile) against whatever base a sync had just
+ * set (so what that row removed would come back), and a write that landed with
+ * its answer lost would read as never written (so what another device removed
+ * after it would come back at the next merge). Such a write is asked again at
+ * once, so the server's version check settles it; where nothing says whether it
+ * landed, an update is taken as landed and the merge shares no more than both
+ * readings do. These pin each, with a server whose row other devices write, and
+ * whose writes can land without an answer, never answer, or fail.
  */
 
 const apiRequest = vi.fn();

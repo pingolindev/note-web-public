@@ -19,12 +19,11 @@
 /**
  * An open note and the version of it the server has.
  *
- * The note window copies the note once, when it opens. A sync
- * while it is open (the app coming back to the foreground,
- * another device's edit arriving) moves the store's row on. If
- * the window went on showing the old text and its next save
- * were checked against the store's version, the save would pass
- * and replace the other device's edit with no conflict copy.
+ * The note window copies the note once, when it opens. A sync while it is open
+ * (the app coming back to the foreground, another device's edit arriving) moves
+ * the store's row on. If the window went on showing the old text and its next
+ * save were checked against the store's version, the save would pass and
+ * replace the other device's edit with no conflict copy.
  *
  * The window keeps the version its text came from (its base) and saves
  * against that, and decides here what to do when the store's row moves.
@@ -52,9 +51,9 @@ export interface NoteSnap {
  * Always, except for a text note whose live session is connected: then
  * everyone's words merge in the session (lib/collab), and the window saves
  * them on top of the newest version. A checklist has no live session, and a
- * session that is not connected merges nothing, so both are checked: a save
- * on an old version is refused (409) and put together with the newer one, or
- * kept as a conflict copy. If this asked "could anyone else be in this note?"
+ * session that is not connected merges nothing, so both are checked: a save on
+ * an old version is refused (409) and put together with the newer one, or kept
+ * as a conflict copy. If this asked "could anyone else be in this note?"
  * instead, a shared checklist would save over the other person's change with
  * no conflict at all.
  */

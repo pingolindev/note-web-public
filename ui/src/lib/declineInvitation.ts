@@ -1,3 +1,4 @@
+import { errorLine } from './errorLine';
 /*
  * Copyright (c) 2026 Pingolin LLC
  * This file is part of Pingolin Note.
@@ -130,7 +131,7 @@ export async function declineNotebook(
     try {
       await step();
     } catch (e) {
-      console.warn(`[note] around a decline, ${what} failed`, e);
+      console.warn(`[note] around a decline, ${what} failed`, errorLine(e));
     }
   };
 
@@ -226,8 +227,6 @@ export interface BlockSteps extends DeclineSteps {
  * that declines. One request and not two: a decline that went through beside
  * a block that did not would leave no invitation on screen to say so.
  *
- * ## When the answer is lost
- *
  * A decline whose two requests got no yes is still done when the inbox, read
  * again, no longer offers the notebook: that is all a decline does. For a
  * block it proves the decline half only. The notebook can leave the list for
@@ -258,6 +257,6 @@ export async function blockFromInvitation(
   try {
     steps.forgetNotes(theirs);
   } catch (e) {
-    console.warn('[note] after a block, taking their notes off this device failed', e);
+    console.warn('[note] after a block, taking their notes off this device failed', errorLine(e));
   }
 }

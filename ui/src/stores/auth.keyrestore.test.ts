@@ -23,13 +23,12 @@ import sodiumInit from 'libsodium-wrappers';
  * checkAuth, all the way down to the last rung: a signed-in tab that cannot get
  * its key stays locked and says why. It never makes one.
  *
- * A last rung that asks the server whether the account has a
- * ciphertext and, on "no" (which is also what it hears for every 5xx,
- * 429 or dropped connection) mints a random vault key and marks
- * crypto ready would seal everything written in that tab under a key
- * that dies with it. There is no minting code; these drive the real
- * store through each probe answer and check what the user is left
- * with.
+ * A last rung that asks the server whether the account has a ciphertext and,
+ * on "no" (which is also what it hears for every 5xx, 429 or dropped
+ * connection) mints a random vault key and marks crypto ready would seal
+ * everything written in that tab under a key that dies with it. There is no
+ * minting code; these drive the real store through each probe answer and
+ * check what the user is left with.
  */
 
 let sodium: typeof sodiumInit;

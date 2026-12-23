@@ -24,12 +24,10 @@ import { join } from 'node:path';
  * A notebook removal takes the person off the owner's standing share list
  * before anything else, so a stop at any later step leaves them off it.
  *
- * The list seals every new note in the notebook to its
- * people. Written last, after the re-keying loop (which can
- * stop halfway: tab closed, network dropped, rate limit), any
- * stop in that loop would leave the removed person on the
- * list for good, and every later note in the notebook would
- * go to them.
+ * The list seals every new note in the notebook to its people. Written last,
+ * after the re-keying loop (which can stop halfway: tab closed, network
+ * dropped, rate limit), any stop in that loop would leave the removed person
+ * on the list for good, and every later note in the notebook would go to them.
  */
 
 const removeNotebookShare = vi.fn();

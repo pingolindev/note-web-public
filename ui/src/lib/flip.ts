@@ -22,25 +22,23 @@
  * Reordering re-flows the whole grid, so cards jump to new positions
  * instantly and CSS `transition: transform` cannot follow those jumps.
  * Flip compensates by snapshotting each card before the reorder, letting
- * the reorder happen, then applying a transform that pins the card
- * to its pre-reorder spot and animating that transform away via the
- * Web Animations API.
+ * the reorder happen, then applying a transform that pins the card to
+ * its pre-reorder spot and animating that transform away via the Web
+ * Animations API.
  *
- * The layout underneath is CSS grid: `repeat(auto-fill, 280px)` on
- * desktop, two fixed columns on a phone (`.notes-grid` in index.css), and
- * one column anywhere when the person picks the list layout
- * (`html.notes-list`). Nothing here depends on the flow model, because the measurements
- * below are `offsetLeft`/`offsetTop` and `getBoundingClientRect`, which
- * mean the same thing under any layout. Do not read the flow model out of
- * this comment; read it out of the stylesheet.
+ * The layout underneath is CSS grid: `repeat(auto-fill, 280px)` on desktop, two fixed
+ * columns on a phone (`.notes-grid` in index.css), and one column anywhere when the
+ * person picks the list layout (`html.notes-list`). Nothing here depends on the flow
+ * model, because the measurements below are `offsetLeft`/`offsetTop` and
+ * `getBoundingClientRect`, which mean the same thing under any layout. Do not read the
+ * flow model out of this comment; read it out of the stylesheet.
  *
- * Why we track layout positions separately from visual rects. A
- * single reorder cascades: move one card and
- * several others shift to fill the gap. If we restart every card's
- * animation on every reorder (as naive flip does), rapid drags end
- * up continuously re-canceling an unrelated card's in-flight
- * animation the moment it starts, so cards crawl toward targets
- * they never quite reach.
+ * Why we track layout positions separately from visual rects. A single
+ * reorder cascades: move one card and several others shift to fill the
+ * gap. If we restart every card's animation on every reorder (as naive
+ * flip does), rapid drags end up continuously re-canceling an unrelated
+ * card's in-flight animation the moment it starts, so cards crawl
+ * toward targets they never quite reach.
  *
  * Instead we capture both:
  *   - the card's layout position (offsetLeft / offsetTop; these
@@ -70,9 +68,9 @@ const FLIP_ANIM_KEY = '__flipSlide';
  * `captureCardRects` would store the clone's rect under the dragged note's id
  * (same key, and the clone is last in the document).
  *
- * That poisoned entry is harmless on its own: the real card carries
- * `.dragging` and is skipped, so nothing reads it. What is NOT harmless is the
- * clone's own turn through `playSlide`. Its `left`/`top` are rewritten on every
+ * That poisoned entry is harmless on its own: the real card carries `.dragging`
+ * and is skipped, so nothing reads it. What is not harmless is the clone's own
+ * turn through `playSlide`. Its `left`/`top` are rewritten on every
  * pointermove, before the capture, so one move per frame is self-consistent and
  * nothing happens. Two moves in one task (which is what any 125Hz+ mouse
  * delivers) leave the first capture's rAF looking at a clone that has since
@@ -88,9 +86,9 @@ const CARDS = '.note-card[data-note-id]:not(.note-card-drag-clone)';
  * On a card for exactly as long as its flip is in flight.
  *
  * A card sliding out of the way crosses the cursor on its way to its new slot,
- * and as a drop target mid-drag it would take the movement over for a note
- * the user was not aiming at, just by passing under the pointer. The layout
- * moved, the pointer did not, and only the pointer expresses intent.
+ * and as a drop target mid-drag it would take the movement over for a note the
+ * user was not aiming at, just by passing under the pointer. The layout moved,
+ * the pointer did not, and only the pointer expresses intent.
  *
  * index.css turns this into `pointer-events: none` while a drag is in
  * progress, and NotesView's nearest-card fallback skips it as well: CSS
@@ -151,11 +149,11 @@ function scrollOffsetOf(el: HTMLElement, cache: Map<Element, ScrollOffset>): Scr
 /**
  * The translation that shows a card where it was, from its new slot.
  *
- * In content coordinates: the board can scroll between the capture and the
- * play (edge auto-scroll moves it every frame of a drag, a mouse wheel can move
- * it mid-drag), and every card scrolls with it. From viewport positions alone
- * each card that moved would start its slide off by exactly the distance
- * scrolled, a visible jump on the first frame.
+ * In content coordinates: the board can scroll between the capture and the play
+ * (edge auto-scroll moves it every frame of a drag, a mouse wheel can move it
+ * mid-drag), and every card scrolls with it. From viewport positions alone each
+ * card that moved would start its slide off by exactly the distance scrolled, a
+ * visible jump on the first frame.
  */
 export function flipDelta(
   oldRect: { left: number; top: number }, oldScroll: ScrollOffset,
@@ -175,11 +173,11 @@ const OFFSCREEN_MARGIN = 100;
  * (within OFFSCREEN_MARGIN).
  *
  * A swap in the staggered grid re-packs every card after it, so one reorder
- * moves around ninety cards, nearly all of them off screen. Each slide is
- * an animation the browser re-styles every frame: measured on a slow phone
- * while auto-scroll ran through the grid, 96 animations alive, 688 style
- * recalcs and frames of 150 to 184ms in a two-second hold. A slide nobody
- * can see is not worth any of that; the card takes its new slot at once.
+ * moves around ninety cards, nearly all of them off screen. Each slide is an
+ * animation the browser re-styles every frame: measured on a slow phone while
+ * auto-scroll ran through the grid, 96 animations alive, 688 style recalcs and
+ * frames of 150 to 184ms in a two-second hold. A slide nobody can see is not
+ * worth any of that; the card takes its new slot at once.
  */
 export function slideCrossesView(
   newTop: number, height: number, dy: number, viewHeight: number, margin = OFFSCREEN_MARGIN,
@@ -197,8 +195,8 @@ export function captureCardRects(): Map<string, CardSnapshot> {
     const id = c.dataset.noteId;
     if (!id) return;
     // Skip the dragged card at capture time: the .dragging class
-    // disappears on drop, so checking only at playback would miss
-    // it and we'd ghost-animate the dropped card.
+    // disappears on drop, so checking only at playback would miss it
+    // and we'd ghost-animate the dropped card.
     if (c.classList.contains('dragging')) return;
     out.set(id, {
       layoutLeft: c.offsetLeft,
@@ -225,19 +223,19 @@ export function captureCardRects(): Map<string, CardSnapshot> {
  * step here is ~148px against Keep's ~82px, and because the drop landing is
  * 180ms, so this stays the slower, secondary motion it should be.
  *
- * This is also a responsiveness number, not only an aesthetic one: a
- * card in flight is not a drop target (`note-card-settling`), so the animation
- * length caps how fast the grid can accept the next reorder.
+ * This is also a responsiveness number, not only an aesthetic one: a card in
+ * flight is not a drop target (`note-card-settling`), so the animation length
+ * caps how fast the grid can accept the next reorder.
  */
 const SLIDE_MS = 250;
 
 export function playSlide(oldSnapshots: Map<string, CardSnapshot>, duration = SLIDE_MS): void {
-  // Self-heal. The marker is normally dropped by the animation's
-  // own finish or cancel event, but an animation that is paused (a
-  // backgrounded tab, say) fires neither, and a card left marked
-  // is one the drag can never target again. Reconciling here costs
-  // one small query per reorder and cannot clear a card that is
-  // still moving (clearWhenSettled tests for a running animation).
+  // Self-heal. The marker is normally dropped by the animation's own finish or
+  // cancel event, but an animation that is paused (a backgrounded tab, say)
+  // fires neither, and a card left marked is one the drag can never target
+  // again. Reconciling here costs one small query per reorder and cannot clear
+  // a card that is still moving (clearWhenSettled tests for a running
+  // animation).
   document.querySelectorAll<HTMLElement>(`.${SETTLING}`).forEach(clearWhenSettled);
   // Motion off (lib/motion): the cards simply take their new slots.
   if (!motionAllowed()) return;
@@ -251,12 +249,12 @@ export function playSlide(oldSnapshots: Map<string, CardSnapshot>, duration = SL
     const old = oldSnapshots.get(id);
     if (!old) return;
 
-    // Check layout (not visual) to decide whether this card needs a
-    // new animation. If its layout position is the same, any
-    // running flip is already heading to the right place: let it
-    // keep going. Restarting it here would just cancel and re-launch
-    // with a freshly-curved ease, which gives a "crawl / stuck
-    // halfway" feel during rapid drags.
+    // Check layout (not visual) to decide whether this card needs a new
+    // animation. If its layout position is the same, any running flip
+    // is already heading to the right place: let it keep going.
+    // Restarting it here would just cancel and re-launch with a
+    // freshly-curved ease, which gives a "crawl / stuck halfway" feel
+    // during rapid drags.
     const newLayoutLeft = c.offsetLeft;
     const newLayoutTop = c.offsetTop;
     if (old.layoutLeft === newLayoutLeft && old.layoutTop === newLayoutTop) {
@@ -265,9 +263,9 @@ export function playSlide(oldSnapshots: Map<string, CardSnapshot>, duration = SL
 
     // Layout moved. Cancel any prior flip so the measurement below
     // reflects the true post-reorder visual position (cancel drops
-    // fill:'none' transforms immediately). Because cancel, measure,
-    // and new transform all happen inside the same rAF callback the
-    // browser paints only the final state, no intermediate flash.
+    // fill:'none' transforms immediately). Because cancel, measure, and
+    // new transform all happen inside the same rAF callback the browser
+    // paints only the final state, no intermediate flash.
     if (typeof c.getAnimations === 'function') {
       for (const anim of c.getAnimations()) {
         if ((anim as unknown as Record<string, unknown>)[FLIP_ANIM_KEY]) {
@@ -290,8 +288,8 @@ export function playSlide(oldSnapshots: Map<string, CardSnapshot>, duration = SL
       ],
       {
         duration,
-        // Material's "emphasized decelerate", soft landing, matches
-        // the Keep reposition feel. Strict ease-in-out reads as too
+        // Material's "emphasized decelerate", soft landing, matches the
+        // Keep reposition feel. Strict ease-in-out reads as too
         // mechanical for a cascade where multiple cards move in
         // different directions at once.
         easing: 'cubic-bezier(0.2, 0, 0, 1)',

@@ -51,9 +51,9 @@ import { closeInto, keyboardResizesPage, mayAnimate, openFrom, usable } from '..
 import { motionAllowed } from '../lib/motion';
 import { handSharedTo } from '../lib/shellShared';
 import { mayWriteNotesHere } from '../lib/notebookRights';
-// NoteModal pulls in CodeMirror + Yjs + y-protocols (~600 kB). Keep
-// it out of the initial grid render: users typically browse a few
-// cards before opening one, so the extra chunk is imperceptible.
+// NoteModal pulls in CodeMirror + Yjs + y-protocols (~600 kB). Keep it
+// out of the initial grid render: users typically browse a few cards
+// before opening one, so the extra chunk is imperceptible.
 const NoteModal = lazy(() => import('../components/NoteModal'));
 import SettingsPanel from '../components/SettingsPanel';
 import Sidebar from '../components/Sidebar';
@@ -79,6 +79,7 @@ import {
   configurePreviousIdentitiesRecheck, onShellIdentitiesEvent, requestPreviousIdentitiesRecheck,
 } from '../lib/previousIdentities';
 import { t } from '../lib/i18n';
+import { errorLine } from '../lib/errorLine';
 
 const NotesView: Component = () => {
   const [view, setView] = createSignal<'active' | 'archived' | 'trash' | 'reminders' | 'inbox'>('active');
@@ -104,8 +105,8 @@ const NotesView: Component = () => {
   // control would all begin each session behind a hamburger, while the filter
   // row two lines below remembers its own state across sessions (see
   // `filtersCollapsed`). At 1440 the 240px column costs nothing: it is an
-  // in-flow sibling of the grid, not an overlay, until the phone breakpoint,
-  // so a first visit on a wide screen opens it and anything narrower does not.
+  // in-flow sibling of the grid, not an overlay, until the phone breakpoint, so
+  // a first visit on a wide screen opens it and anything narrower does not.
   // Once the person has an opinion, theirs wins at every width.
   //
   // 1440 rather than the 1024 where it stops being a drawer: between those two
@@ -228,9 +229,9 @@ const NotesView: Component = () => {
   });
   // Keys arrived while the page is open (the app handed them over late, or the
   // reader unlocked): sync now. A tab with no keys runs no sync, and nothing
-  // else starts one until the next focus or push; meanwhile the notes held
-  // for an unanswered invitation, which a keys-less tab does not hold, would
-  // stay on screen with the inbox still unasked.
+  // else starts one until the next focus or push; meanwhile the notes held for
+  // an unanswered invitation, which a keys-less tab does not hold, would stay
+  // on screen with the inbox still unasked.
   createEffect(on(() => authStore.keysUnavailable(), (now, before) => {
     if (before != null && now === null) void notesStore.sync();
   }, { defer: true }));
@@ -242,9 +243,9 @@ const NotesView: Component = () => {
 
   // A lit label can outlive its label. `allLabels()` is derived from the
   // live notes, so deleting the last note carrying a label removes its chip
-  // while `filters().labels` still names it, leaving an empty grid
-  // filtered by something that is no longer on screen, and no obvious way to
-  // tell why. That label goes out; the others stay lit.
+  // while `filters().labels` still names it, leaving an empty grid filtered
+  // by something that is no longer on screen, and no obvious way to tell
+  // why. That label goes out; the others stay lit.
   createEffect(() => {
     const all = notesStore.allLabels();
     if (filters().labels.some(l => !all.includes(l))) {
@@ -349,13 +350,13 @@ const NotesView: Component = () => {
    * The exact `/new` link last acted on, `pathname + hash`.
    *
    * A boolean "already taken" flag is wrong in both directions. The router
-   * cannot see the `replaceState` the strip performs, so its location
-   * stays at `/new#…`: a flag that stays set drops the next share, and a
-   * flag that clears re-takes the same one on any re-run. The second
-   * failure is not cosmetic. It runs away: every take calls `openWith`,
-   * which commits what is in the composer before seeding, so the effect
-   * would loop creating a note per iteration until the page was killed.
-   * The link itself is the only reliable key for "have I done this one".
+   * cannot see the `replaceState` the strip performs, so its location stays
+   * at `/new#…`: a flag that stays set drops the next share, and a flag that
+   * clears re-takes the same one on any re-run. The second failure is not
+   * cosmetic. It runs away: every take calls `openWith`, which commits what
+   * is in the composer before seeding, so the effect would loop creating a
+   * note per iteration until the page was killed. The link itself is the
+   * only reliable key for "have I done this one".
    */
   let lastNewLink: string | null = coldNewLink;
 
@@ -374,12 +375,12 @@ const NotesView: Component = () => {
    * What this buys is that the page is correct on its own: it does not depend on
    * that branch of the shell, and any other caller of the hook is safe.
    *
-   * The router's location leads `window.location`. The component is
-   * re-created on a route change (the body re-runs on every one), but
-   * solid-router updates its location signal and renders the new route before
-   * it commits the history entry, so the re-run body's `consumeNewNoteLink()`
-   * reads a `window.location` still holding the previous URL and finds no
-   * `/new`: while routing to `/new` the body sees `win=/`, and an effect sees
+   * The router's location leads `window.location`. The component is re-created
+   * on a route change (the body re-runs on every one), but solid-router updates
+   * its location signal and renders the new route before it commits the history
+   * entry, so the re-run body's `consumeNewNoteLink()` reads a
+   * `window.location` still holding the previous URL and finds no `/new`: while
+   * routing to `/new` the body sees `win=/`, and an effect sees
    * `router=/new#body=…` while `win=/new`; the hash has not landed either. So
    * the fragment must come off the router here. `consumeNewNoteLink()` stays
    * the cold path, where the document boots at `/new`, `window.location` is the
@@ -471,6 +472,20 @@ const NotesView: Component = () => {
     }
   });
 
+  /**
+   * A note the server no longer holds, deleted for good on another device, leaves the page
+   * (stores/notes `goneNotes`). Its reminders' timers go, and its open window closes and says so,
+   * with the line a deep link to a missing note shows.
+   */
+  const [noteWentAway, setNoteWentAway] = createSignal(false);
+  createEffect(on(notesStore.goneNotes, (gone) => {
+    for (const id of gone) remindersStore.forgetNote(id);
+    const open = untrack(editingNote);
+    if (!open || !gone.has(open.id)) return;
+    handleCloseModal();
+    setNoteWentAway(true);
+  }, { defer: true }));
+
   const onReminderFire = (r: Reminder) => {
     const note = notesStore.notes().find(n => n.id === r.itemId);
     fireLocal(r, note, () => {
@@ -491,8 +506,8 @@ const NotesView: Component = () => {
    * case (open the app, look at the list, tap a note), which is the path
    * essentially every open takes. On a low-end phone, NoteModal -> NoteEditor ->
    * yjs loading in series at tap time is a large part of the tap-to-editor
-   * delay. They are HTTP-cache hits even then, so this is not a download: it
-   * is parse and execute of ~600 kB, and it can happen earlier just as well as
+   * delay. They are HTTP-cache hits even then, so this is not a download: it is
+   * parse and execute of ~600 kB, and it can happen earlier just as well as
    * later.
    *
    * On idle, never on the critical path: the grid must paint first, and on a
@@ -535,8 +550,8 @@ const NotesView: Component = () => {
     // because nothing between here and the await reads remindersStore.
     const remindersReady = remindersStore.sync(onReminderFire).catch(() => {});
 
-    // Kick off a live sync; it refreshes the shares inbox internally
-    // so any freshly-arrived shared notes decrypt on the first pass.
+    // Kick off a live sync; it refreshes the shares inbox internally so
+    // any freshly-arrived shared notes decrypt on the first pass.
     await notesStore.sync();
     if (notesStore.notes().length === 0) {
       // Crypto may not have been ready on first sync: retry after a short delay
@@ -548,8 +563,8 @@ const NotesView: Component = () => {
     // a shared notebook says why it stays out (lib/takedownMove). The Share
     // panel reads it again when it opens.
     void takedownsStore.load();
-    // Everything the server had is now local, so a deep link that
-    // still finds nothing is pointing at a note this user cannot see.
+    // Everything the server had is now local, so a deep link that still finds
+    // nothing is pointing at a note this user cannot see.
     setNotesLoaded(true);
 
     // Give any metadata-only notebook its own item. Runs after the sync so the
@@ -560,13 +575,13 @@ const NotesView: Component = () => {
     // Every notebook the person meets works after a password reset, with
     // nothing asked of them (lib/notebookRepair). For almost every account
     // there is nothing to do; background, like the line above.
-    void repairNotebooksAfterReset().catch(e => console.warn('[note] notebook repair after a reset failed', e));
+    void repairNotebooksAfterReset().catch(e => console.warn('[note] notebook repair after a reset failed', errorLine(e)));
     // Notes and notebooks still under vault key v1 move to v2 once the account reads it
     // (post-quantum, lib/vaultRekey). Background; waits a minute and works slowly.
-    void runVaultRekey().catch(e => console.warn('[note] vault v2 re-key failed', e));
+    void runVaultRekey().catch(e => console.warn('[note] vault v2 re-key failed', errorLine(e)));
     // Notes whose key still reaches someone in a box get a fresh key once every holder reads seals
     // alone (post-quantum, lib/shareSealsAlone). Background; waits two minutes, works slowly.
-    void runShareSealsAlone().catch(e => console.warn('[note] shares as seals alone failed', e));
+    void runShareSealsAlone().catch(e => console.warn('[note] shares as seals alone failed', errorLine(e)));
 
     // Replay any edits that were queued while offline.
     await notesStore.flushPending();
@@ -587,8 +602,8 @@ const NotesView: Component = () => {
   // __pingolinBack below, which is NOT a keyboard handler despite its shape:
   // it is the Android shell's back delegate and nothing in a browser calls it.
   // Without the drawer branch there would be no keyboard dismiss for it at
-  // all; below 1440 it overlays the grid, so the only way out would be to
-  // find the hamburger again.
+  // all; below 1440 it overlays the grid, so the only way out would be to find
+  // the hamburger again.
   const globalKeyHandler = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     if (selectionStore.isSelectionMode()) {
@@ -611,8 +626,8 @@ const NotesView: Component = () => {
     // callback): close whatever is open, innermost first, and return true;
     // return false only when there is nothing left to close; that is the
     // shell's cue to leave the app. A URL check on the shell side cannot do
-    // this because card taps open the note modal state-locally and
-    // location stays "/". Harmless in a browser: nothing calls it.
+    // this because card taps open the note modal state-locally and location
+    // stays "/". Harmless in a browser: nothing calls it.
     //
     // Innermost overlays first: components (such as the composer) register
     // their own consumers so this list doesn't have to know about them.
@@ -632,8 +647,9 @@ const NotesView: Component = () => {
   // Faster cross-device sync. The service worker relays a silent "note-sync"
   // message when a push tickle says our notes changed on another device; we
   // also re-sync whenever the tab regains focus (covers the case where the
-  // tab was hidden/closed and couldn't receive a silent push). Both are cheap:
-  // the server's sync-watermark fast-path makes an unchanged pull a no-op.
+  // tab was hidden/closed and couldn't receive a silent push). Both are
+  // cheap: the server's sync-watermark fast-path makes an unchanged pull a
+  // no-op.
   //
   // Drain the offline queue first. A note written offline is replayed by
   // flushPending; triggered only from onMount, a phone that regained signal
@@ -832,10 +848,10 @@ const NotesView: Component = () => {
       setNewNoteId(null);
       setWindowTop(null);
     };
-    // Back into its card: a new note's, once it was made, or else what it grew
-    // out of. Opened by a link, it closes plainly (below, the shell may take over).
-    // The sync below waits until the window has gone: its answers arriving
-    // while the window shrinks would make a slow phone's animation stutter.
+    // Back into its card: a new note's, once it was made, or else what it grew out
+    // of. Opened by a link, it closes plainly (below, the shell may take over). The
+    // sync below waits until the window has gone: its answers arriving while the
+    // window shrinks would make a slow phone's animation stutter.
     let shrunk: Promise<void> = Promise.resolve();
     if (params.id || !closing) hide();
     else {
@@ -847,10 +863,10 @@ const NotesView: Component = () => {
     }
     newNoteSource = null;
     if (params.id) {
-      // Route away from the note first, in the shell and the browser alike.
-      // The deep-link effect above reopens the note whenever params.id names it
-      // and no modal is open, and setEditingNote(null) just made that true.
-      // The shell retains the document across closes, so skipping this navigate
+      // Route away from the note first, in the shell and the browser alike. The
+      // deep-link effect above reopens the note whenever params.id names it and
+      // no modal is open, and setEditingNote(null) just made that true. The
+      // shell retains the document across closes, so skipping this navigate
       // would leave the closed note's modal remounted for the rest of the
       // process: lock heartbeat POSTing every 30s, lock poll GETting every 5s,
       // collab socket open, decrypted body in the DOM, with no Activity on
@@ -1032,9 +1048,9 @@ const NotesView: Component = () => {
   // snapping to have the cursor at its corner.
   let grabOffsetX = 0;
   let grabOffsetY = 0;
-  // Tracks which card the cursor was over on the previous mousemove
-  // so we can clear the swap latch whenever the cursor transitions
-  // off a card, the pointer-events equivalent of dragleave.
+  // Tracks which card the cursor was over on the previous mousemove so
+  // we can clear the swap latch whenever the cursor transitions off a
+  // card, the pointer-events equivalent of dragleave.
   let lastHoveredCardId: string | null = null;
   // Edge auto-scroll for the drag in progress (lib/dragAutoScroll.ts): started
   // at pick-up, fed every pointer move, stopped by every way a drag ends.
@@ -1204,11 +1220,11 @@ const NotesView: Component = () => {
       // Two copies of one card would be worse than the jump, so the card gives
       // up its paint until the clone arrives.
       //
-      // `opacity`, not `visibility`. A `visibility: hidden` element cannot
-      // be `:hover`, so the card's select circle and action row (hover
-      // reveals, which the clone has been painting for the whole drag) would
-      // only begin their 150ms fade at the moment the card came back: gone at
-      // the hand-off frame, faint one frame later, back two frames after that,
+      // `opacity`, not `visibility`. A `visibility: hidden` element cannot be
+      // `:hover`, so the card's select circle and action row (hover reveals,
+      // which the clone has been painting for the whole drag) would only begin
+      // their 150ms fade at the moment the card came back: gone at the
+      // hand-off frame, faint one frame later, back two frames after that,
       // blinking out and in at the exact instant the user releases. At opacity
       // 0 the card stays hoverable, so the reveal runs while it is invisible
       // and the controls are already there when it is painted.
@@ -1229,12 +1245,12 @@ const NotesView: Component = () => {
         setTimeout(() => card.classList.remove('note-card-handoff'), HANDOFF_MS);
         clone.remove();
       };
-      // This fallback is needed: finish/cancel is the normal path,
-      // but an animation in a backgrounded tab fires neither, and a
-      // card left at opacity 0 is indistinguishable from a note that
-      // has vanished. Every path that hides a card needs a way back
-      // that does not depend on one event arriving. `clearLandings`
-      // at the start of the next drag is the other half.
+      // This fallback is needed: finish/cancel is the normal path, but an
+      // animation in a backgrounded tab fires neither, and a card left at
+      // opacity 0 is indistinguishable from a note that has vanished. Every
+      // path that hides a card needs a way back that does not depend on one
+      // event arriving. `clearLandings` at the start of the next drag is the
+      // other half.
       setTimeout(settle, LAND_MS + 400);
       const anim = clone.animate(
         [{ transform: 'translate(0, 0)' }, { transform: `translate(${dx}px, ${dy}px)` }],
@@ -1277,11 +1293,11 @@ const NotesView: Component = () => {
     //
     // On touch two long presses race on the same finger: this file picks the
     // card up at 350ms, and NoteCard selects it at 500ms. Hold still and you
-    // get both, which is the feedback the user wants: the card lifts, its
-    // tick and the selection bar appear. But start dragging and those two
-    // states are contradictory: `isDraggable` is false in selection mode
-    // precisely because a selected card and a dragged one are different
-    // gestures, and the bar offers bulk actions for a card that is in the air.
+    // get both, which is the feedback the user wants: the card lifts, its tick
+    // and the selection bar appear. But start dragging and those two states
+    // are contradictory: `isDraggable` is false in selection mode precisely
+    // because a selected card and a dragged one are different gestures, and
+    // the bar offers bulk actions for a card that is in the air.
     //
     // So the tick and the bar survive the hold and go the moment the card
     // travels. The threshold is the same slop NoteCard uses to abandon its own
@@ -1315,12 +1331,12 @@ const NotesView: Component = () => {
    *   scrolling down never means "move my card up".
    */
   const retargetAt = (x: number, y: number, scrolled?: 1 | -1) => {
-    // Resolve what the cursor is over for the reorder. The clone
-    // has pointer-events:none so it doesn't interfere with
-    // elementFromPoint. If the cursor isn't directly over a card
-    // (it's in a gutter, past the last card, or hugging an edge),
-    // fall back to the nearest card; otherwise the reorder can't
-    // fire at all for drops into corners and trailing positions.
+    // Resolve what the cursor is over for the reorder. The clone has
+    // pointer-events:none so it doesn't interfere with
+    // elementFromPoint. If the cursor isn't directly over a card (it's
+    // in a gutter, past the last card, or hugging an edge), fall back
+    // to the nearest card; otherwise the reorder can't fire at all for
+    // drops into corners and trailing positions.
     let card = (document.elementFromPoint(x, y))?.closest(
       '.note-card[data-note-id]',
     ) as HTMLElement | null;
@@ -1371,11 +1387,11 @@ const NotesView: Component = () => {
 
     // The same card under the same still pointer gets the same answer. For a
     // scroll step nothing the answer depends on has changed since the step
-    // before: the swap gate (lib/dropOrder.ts) reads only the pointer, and
-    // the order changes only by a swap, which moves the card it swapped with
-    // out from under the pointer. Most frames of a scroll are this case, and
-    // each one would otherwise measure every card twice (capture, then the
-    // slide pass): on a slow phone, 0.6 to 0.9s of script in a 2s hold.
+    // before: the swap gate (lib/dropOrder.ts) reads only the pointer, and the
+    // order changes only by a swap, which moves the card it swapped with out
+    // from under the pointer. Most frames of a scroll are this case, and each
+    // one would otherwise measure every card twice (capture, then the slide
+    // pass): on a slow phone, 0.6 to 0.9s of script in a 2s hold.
     if (scrolled) {
       if (cardId === lastScrollHit) return;
       lastScrollHit = cardId;
@@ -1699,7 +1715,7 @@ const NotesView: Component = () => {
             the user on the grid with no explanation; the usual cause is a
             push tap for a note that has since been deleted, or one whose
             share was revoked before the tap. */}
-        <Show when={deepLinkMissing()}>
+        <Show when={deepLinkMissing() || noteWentAway()}>
           <div
             style={{
               margin: '8px 12px',
@@ -1721,7 +1737,7 @@ const NotesView: Component = () => {
             <button
               class="btn"
               style={{ 'flex-shrink': '0' }}
-              onClick={() => { setDeepLinkMissing(false); navigate('/', { replace: true }); }}
+              onClick={() => { setDeepLinkMissing(false); setNoteWentAway(false); navigate('/', { replace: true }); }}
             >
               {t('common.dismiss')}
             </button>

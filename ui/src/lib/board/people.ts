@@ -20,17 +20,17 @@
  * The people a board's cards can be given to: the note's owner, and each
  * person in the note who has opened the board.
  *
- * Each person adds themselves, by their share, when they open the board
- * (model joinBoard), and the owner's device adds itself and numbers them
- * (model setPeople). No one's device lists people from the owner's share
- * list: the sharer gets the same answer whether someone declined, blocked
- * them, is waiting for a parent's approval, or has not acted yet (Note's rule,
+ * Each person adds themselves, by their share, when they open the board (model
+ * joinBoard), and the owner's device adds itself and numbers them (model
+ * setPeople). No one's device lists people from the owner's share list: the
+ * sharer gets the same answer whether someone declined, blocked them, is
+ * waiting for a parent's approval, or has not acted yet (Note's rule,
  * share_by_email), so that list cannot say who is in the note, and nothing
- * here may tell. Someone who never opens the board (whyever) is never
- * listed; one who leaves by themselves looks to everyone else as if they
- * stayed; one the owner takes off is no longer current. End-to-end
- * encrypted with the rest of the board, by ids that say nothing of anyone:
- * the owner is OWNER_PERSON, everyone else their share. Never an address.
+ * here may tell. Someone who never opens the board (whyever) is never listed;
+ * one who leaves by themselves looks to everyone else as if they stayed; one
+ * the owner takes off is no longer current. End-to-end encrypted with the rest
+ * of the board, by ids that say nothing of anyone: the owner is OWNER_PERSON,
+ * everyone else their share. Never an address.
  */
 
 import { blake3 } from '@noble/hashes/blake3';

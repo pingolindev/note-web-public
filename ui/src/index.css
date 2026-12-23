@@ -1249,8 +1249,8 @@ button.chrome-toggle { display: none; }
   /* A colour, not `opacity: 0.8`.
    *
    * Opacity would composite --text-secondary (#555566) against the white card
-   * to an effective #777785 (4.41:1, where AA wants 4.5:1) on each
-   * blockquote and on its <strong> child, which inherits the dimming.
+   * to an effective #777785 (4.41:1, where AA wants 4.5:1) on each blockquote
+   * and on its <strong> child, which inherits the dimming.
    *
    * Opacity also hides the failure from any check of the palette: the failing
    * colour appears in no stylesheet and in no theme token, because nothing
@@ -1949,16 +1949,16 @@ body.notes-dragging .note-card-settling {
  * `.format-toolbar-row` is the flex line holding the scrolling toolbar. The
  * collapse caret lives on the title line, where it does not shift when the
  * toolbar it controls appears. (As a `position: sticky` child of the toolbar
- * it would be pinned over whatever flow content happened to be underneath,
- * a hit test at its drawn centre would return "Hide formatting toolbar"
- * while the eye was on "Numbered list".)
+ * it would be pinned over whatever flow content happened to be underneath, a
+ * hit test at its drawn centre would return "Hide formatting toolbar" while
+ * the eye was on "Numbered list".)
  *
- * The border lives on the row, not on the toolbar. The toolbar wraps,
- * so a border on it draws under each wrapped line; the row draws one
- * rule under the whole block. `:has()` carries the composer's variant:
- * that one is a border-top (`.composer-toolbar`), rather than asking
- * for a second class in the markup; `:has()` is already used in this
- * file for the `.note-card:has(.pin-badge)` title inset. */
+ * The border lives on the row, not on the toolbar. The toolbar wraps, so a
+ * border on it draws under each wrapped line; the row draws one rule under
+ * the whole block. `:has()` carries the composer's variant: that one is a
+ * border-top (`.composer-toolbar`), rather than asking for a second class in
+ * the markup; `:has()` is already used in this file for the
+ * `.note-card:has(.pin-badge)` title inset. */
 .format-toolbar-row {
   display: flex;
   align-items: center;
@@ -2496,10 +2496,10 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 /* Row 2: the tools caret and four actions left, the mode/exit cluster right.
  *
  * `margin-left: auto` on the status cluster rather than `space-between` on the
- * row: there are three children (the caret is one), and space-between
- * would centre the action icons between the caret and the status instead of
- * packing them to the left. On a desktop the caret is `display: none` and the
- * result is identical to what space-between would give. */
+ * row: there are three children (the caret is one), and space-between would
+ * centre the action icons between the caret and the status instead of packing
+ * them to the left. On a desktop the caret is `display: none` and the result
+ * is identical to what space-between would give. */
 .note-modal-footer {
   display: flex;
   align-items: center;
@@ -5096,8 +5096,8 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
  * gesture, no long-press menu), so removing it on touch would remove the
  * function. Hidden-and-inert kills the accidental tap; the `:focus-within`
  * reveal below gives it back on purpose, because tapping the row's text field
- * focuses the row. Accidental taps land on text; a deliberate delete is
- * two taps. */
+ * focuses the row. Accidental taps land on text; a deliberate delete is two
+ * taps. */
 .checklist-delete {
   background: none;
   border: none;
@@ -5240,17 +5240,17 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
 
 /* Touch: the card's hover-revealed controls do not exist.
  *
- * Top-level on purpose. Nested inside
- * `@media (max-width: 600px) { @media (hover: none) { … } }` these rules would
- * be a width test wrapped around a hover question, and would stop at 600px:
- * with touch emulation at 768x1024 the strip would stay
+ * Top-level on purpose. Nested inside `@media (max-width: 600px) { @media
+ * (hover: none) { … } }` these rules would be a width test wrapped around a
+ * hover question, and would stop at 600px: with touch emulation at 768x1024
+ * the strip would stay
  * `{"display":"flex","opacity":"0","h":40,"pointerEvents":"auto"}`, and
  * tapping the invisible Archive at the drawn centre of a real card would
  * archive the note instead of opening it. That is every iPad in portrait,
  * every Android tablet, every unfolded foldable and every phone in landscape.
  *
- * Hover is not a width. Anything that answers "can this user hover?"
- * belongs out here; only phone-sized chrome belongs in the 600px block.
+ * Hover is not a width. Anything that answers "can this user hover?" belongs
+ * out here; only phone-sized chrome belongs in the 600px block.
  *
  * Placed after every base declaration it overrides (`.note-card-actions`,
  * `.note-card-select`) so the single-class ties resolve this way. */
@@ -5627,12 +5627,12 @@ li.checked { text-decoration: line-through; color: var(--text-muted); }
    * Giving the modal a definite height is what makes `flex: 1` mean anything,
    * so the editor takes all the slack rather than sitting at its floor.
    *
-   * These live here, in the last mobile block, rather than in one of
-   * their own. A `max-width: 700px` block earlier in the file would match
-   * the same phones, but this block comes later with equal specificity,
-   * so its `padding: 16px` and `max-height: 90vh` would win and the rule
-   * would apply only half: the modal at exactly 90vh, keeping its side
-   * margins. One block per breakpoint, and it has to be the last one.
+   * These live here, in the last mobile block, rather than in one of their
+   * own. A `max-width: 700px` block earlier in the file would match the same
+   * phones, but this block comes later with equal specificity, so its
+   * `padding: 16px` and `max-height: 90vh` would win and the rule would apply
+   * only half: the modal at exactly 90vh, keeping its side margins. One block
+   * per breakpoint, and it has to be the last one.
    */
   .note-modal-overlay { padding: 0; }
   .note-modal {

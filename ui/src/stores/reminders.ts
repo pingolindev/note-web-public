@@ -290,6 +290,15 @@ export const remindersStore = {
     return remindersStore.delete(existing.id);
   },
 
+  /**
+   * The note is gone for good (stores/notes `goneNotes`): its reminders went with it on the server,
+   * and here neither their timers nor the list keep them.
+   */
+  forgetNote(itemId: string) {
+    for (const r of reminders()) if (r.itemId === itemId) clearTimer(r.id);
+    setReminders(prev => prev.some(r => r.itemId === itemId) ? prev.filter(r => r.itemId !== itemId) : prev);
+  },
+
   /** Mark locally as fired (server-side field; best-effort UI update). */
   markFiredLocal(reminderId: string) {
     setReminders(prev => prev.map(r => r.id === reminderId ? { ...r, fired: true } : r));

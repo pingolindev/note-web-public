@@ -24,14 +24,13 @@
  * (ui/public/sw.js explains why: claiming a running page would leave it
  * executing build N while the worker serves N+1, and a lazy chunk from N is
  * then in neither cache). So a new build waits for every tab on the origin to
- * close, which can mean hours of "the fix is deployed" against "it still
- * does it", with nothing on screen to reveal a bundle several deploys old.
+ * close, which can mean hours of "the fix is deployed" against "it still does
+ * it", with nothing on screen to reveal a bundle several deploys old.
  *
- * The editor's Dockerfile hands the image build's `BUILD_VERSION` and
- * `BUILD_COMMIT` to Vite as `VITE_*`, which bakes them into the bundle. So what Settings shows
- * is a property of the JavaScript that is running, not of the server that
- * answered, which is the distinction that matters when a worker is serving
- * from cache.
+ * The editor's Dockerfile hands the image build's `BUILD_VERSION` and `BUILD_COMMIT` to Vite
+ * as `VITE_*`, which bakes them into the bundle. So what Settings shows is a property of the
+ * JavaScript that is running, not of the server that answered, which is the distinction that
+ * matters when a worker is serving from cache.
  *
  * Two identifiers, because they answer different questions:
  *   - Version (`0.1.668`) is the image tag, so it compares directly against

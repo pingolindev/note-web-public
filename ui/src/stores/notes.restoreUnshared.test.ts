@@ -24,10 +24,10 @@ const { ME } = vi.hoisted(() => ({ ME: '0e0e0e0e-0000-4000-8000-00000000000e' })
 
 /**
  * On the free plan, a note restored from the trash when that would make one
- * shared note too many comes back without its people (the
- * server's `restore_within_limits`): trashing a shared note,
- * sharing another and restoring the first would otherwise make four. The page
- * says so once, and re-keys the note, as after any removal.
+ * shared note too many comes back without its people (the server's
+ * `restore_within_limits`): trashing a shared note, sharing another and
+ * restoring the first would otherwise make four. The page says so once, and
+ * re-keys the note, as after any removal.
  */
 const apiRequest = vi.fn();
 vi.mock('../lib/apiClient', () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));

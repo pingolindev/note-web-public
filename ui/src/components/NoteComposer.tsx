@@ -56,9 +56,9 @@ interface Props {
 /**
  * Where a new note starts: the "Take a note..." row and its quick list button.
  *
- * It is not the note's editor and has no Save or Discard: a new note is
- * written in the note window and saved as it is written, with the note's
- * tools there from its first word (lib/newNote), so this only opens one.
+ * It is not the note's editor and has no Save or Discard: a new note is written
+ * in the note window and saved as it is written, with the note's tools there
+ * from its first word (lib/newNote), so this only opens one.
  */
 const NoteComposer: Component<Props> = (props) => {
   /** The "Take a note…" row: the window grows out of it, at the top where the row is. */

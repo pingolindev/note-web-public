@@ -17,9 +17,9 @@
  */
 
 /**
- * Typing a table: Enter at a row's end, and where a tapped cell's caret
- * goes. A plain Enter after the header would add an empty row that the
- * delimiter row then lands in, which breaks a table typed line by line.
+ * Typing a table: Enter at a row's end, and where a tapped cell's caret goes.
+ * A plain Enter after the header would add an empty row that the delimiter
+ * row then lands in, which breaks a table typed line by line.
  */
 import { describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';

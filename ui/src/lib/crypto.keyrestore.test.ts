@@ -22,14 +22,13 @@ import sodiumInit from 'libsodium-wrappers';
 /**
  * A vault key is derived, restored or refused, never invented.
  *
- * A probe that answers "no stored key" for any failure (offline,
- * 5xx, 429, a WAF page) exactly as for a genuine "no ciphertext"
- * invites the app to mint a random vault key and mark crypto ready.
- * The real key is always BLAKE2b(sharing private key,
- * "pingolin-note-vault"), so everything written under a random one
- * is lost with the tab, and a reload does not undo it once the
- * random key is persisted to sessionStorage, the first thing the
- * next load restores.
+ * A probe that answers "no stored key" for any failure (offline, 5xx, 429, a
+ * WAF page) exactly as for a genuine "no ciphertext" invites the app to mint a
+ * random vault key and mark crypto ready. The real key is always
+ * BLAKE2b(sharing private key, "pingolin-note-vault"), so everything written
+ * under a random one is lost with the tab, and a reload does not undo it once
+ * the random key is persisted to sessionStorage, the first thing the next load
+ * restores.
  *
  *   These pin the three halves of the rule: the probe tells a failure from a
  *   genuine answer, there is no minting function to call, and a session vault

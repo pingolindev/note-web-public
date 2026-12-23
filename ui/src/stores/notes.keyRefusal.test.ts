@@ -27,13 +27,12 @@ const { ME } = vi.hoisted(() => ({ ME: '0e0e0e0e-0000-4000-8000-00000000000e' })
  * is saved without proposing a wrap change; and our own locked notes are
  * counted, somebody else's are not.
  *
- * Treating "the wrap did not open" like "there is no wrap" would
- * mint a fresh content key, re-encrypt the note under it and PUT the
- * new wrap, which the server stores over the owner's. Every other
- * device, every recipient holding the old key and every attachment
- * sealed under it would lose the note, and with a vault key that
- * exists only in this tab, so would this one, the moment the tab
- * closed.
+ * Treating "the wrap did not open" like "there is no wrap" would mint a
+ * fresh content key, re-encrypt the note under it and PUT the new wrap,
+ * which the server stores over the owner's. Every other device, every
+ * recipient holding the old key and every attachment sealed under it would
+ * lose the note, and with a vault key that exists only in this tab, so would
+ * this one, the moment the tab closed.
  *
  *   And a reset account would open on the new-account empty state if nothing
  *   counted the notes it cannot open.

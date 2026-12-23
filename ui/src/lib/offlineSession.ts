@@ -20,8 +20,8 @@
  * Deciding whether a boot with no reachable server may resume the last session.
  *
  * Gating startup on a live `/auth/me` and treating any failure as "logged out"
- * would make an aeroplane-mode launch redirect to the account portal, which
- * is equally unreachable. Everything downstream is built for offline (noteDb
+ * would make an aeroplane-mode launch redirect to the account portal, which is
+ * equally unreachable. Everything downstream is built for offline (noteDb
  * caches decrypted notes precisely so the grid renders without the vault key;
  * notes.ts queues and replays edits); this is the front door.
  *
@@ -131,8 +131,8 @@ export function decideOfflineBoot(opts: {
   const age = nowMs - cached.verifiedAt;
   // A verifiedAt in the future means the clock moved backwards (timezone fix,
   // NTP correction, a user changing the date). Treat it as untrustworthy rather
-  // than as infinitely fresh; otherwise setting the clock forward and back is
-  // a way to extend offline access indefinitely.
+  // than as infinitely fresh; otherwise setting the clock forward and back is a
+  // way to extend offline access indefinitely.
   if (age < 0) return { kind: 'sign-out', reason: 'clock' };
   if (age > windowMs) return { kind: 'sign-out', reason: 'stale' };
 

@@ -54,9 +54,9 @@ describe('BoardSession', () => {
 
   /**
    * What this device writes into the board by itself (auto: the note's
-   * people, a card's reminder) must not be told as someone else's
-   * change, which the note window saves only 5 s later and not at all
-   * once it closes. It is this window's change, saved as typing is.
+   * people, a card's reminder) must not be told as someone else's change,
+   * which the note window saves only 5 s later and not at all once it
+   * closes. It is this window's change, saved as typing is.
    */
   it('counts what this device writes by itself as this window\'s change, though it is never undone', () => {
     const s = fresh();

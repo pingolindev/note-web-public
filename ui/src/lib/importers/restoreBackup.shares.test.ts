@@ -24,10 +24,9 @@ import { BACKUP_FORMAT, BACKUP_FORMAT_VERSION, type NoteBackup } from '../backup
  *
  * Removing someone takes them off that list, so copying the backup's
  * `notebookShares` into every notebook that has no list would bring back
- * everyone removed after the file was made, and the next note in the
- * notebook would be sealed to them. The list comes from the rows the
- * server holds on the notebook now; the backup's recipients are never
- * read.
+ * everyone removed after the file was made, and the next note in the notebook
+ * would be sealed to them. The list comes from the rows the server holds on
+ * the notebook now; the backup's recipients are never read.
  */
 
 const apiRequest = vi.fn();

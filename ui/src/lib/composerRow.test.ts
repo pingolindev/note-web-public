@@ -1,13 +1,29 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
 /**
- * The "Take a note…" box opens a new note
- * wherever it is clicked, its edges and corners
- * included, not only in the middle. No click is
- * made here, since there is no browser: this
- * reads the wiring that makes the clicks land.
+ * The "Take a note…" box opens a new note wherever it is clicked, its edges
+ * and corners included, not only in the middle. No click is made here, since
+ * there is no browser: this reads the wiring that makes the clicks land.
  */
 const read = (...p: string[]) => readFileSync(join(__dirname, '..', ...p), 'utf8');
 const composer = read('components', 'NoteComposer.tsx');

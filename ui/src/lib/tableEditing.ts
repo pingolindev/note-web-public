@@ -125,10 +125,10 @@ export function cellCaret(text: string, col: number): number {
 
 /**
  * Enter in a table row: anywhere after its first pipe. A row cannot hold a
- * line break, so splitting one never makes sense, and the caret is rarely
- * at the row's end: after typing in the last cell it is before the closing
- * ` |` (a plain Enter there would split the row). Before the first pipe
- * Enter is an ordinary new line, so a table can still be pushed down.
+ * line break, so splitting one never makes sense, and the caret is rarely at
+ * the row's end: after typing in the last cell it is before the closing ` |`
+ * (a plain Enter there would split the row). Before the first pipe Enter is
+ * an ordinary new line, so a table can still be pushed down.
  *
  * - The first row of a new table (no row above it, none below): its
  *   delimiter row and an empty row follow, the caret in the empty
@@ -226,8 +226,8 @@ export function tableTabPrev(view: EditorView): boolean {
   if (!isTableRow(line.text)) return false;
   const pipes = separators(line.text);
   const offset = head - line.from;
-  // Find the pipe that immediately precedes the cursor's cell, since we want
-  // the one *before* that.
+  // Find the pipe that immediately precedes the cursor's cell, since we
+  // want the one *before* that.
   let curIdx = -1;
   for (let i = 0; i < pipes.length; i++) {
     if (pipes[i] >= offset) break;

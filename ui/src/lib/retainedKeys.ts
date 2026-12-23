@@ -22,8 +22,8 @@
  *
  * Why: attachments are sealed under the per-note content key (the same key the
  * note body/collab use) so share recipients (who hold the content key, not the
- * owner's vault key) can decrypt them. When `shareUtils.rotateContentKey` mints
- * a fresh content key (an unshare / notebook-move) it re-encrypts the note body
+ * owner's vault key) can decrypt them. When `shareUtils.rotateContentKey` mints a
+ * fresh content key (an unshare / notebook-move) it re-encrypts the note body
  * under the new key and overwrites the item row's `wrapped_content_key`, but the
  * attachment blobs in R2 are NOT re-encrypted server-side. `rekeyNoteAttachments`
  * re-encrypts them to the new key best-effort, but if that pass is interrupted
@@ -49,10 +49,10 @@
  * per-account blob across a same-account re-login), the web client wipes this on
  * logout (crypto.ts `clearKeys()` sweeps [STORAGE_KEY] by literal, and
  * `stores/auth.ts` logout also calls [clearAll]), matching how the web editor
- * sweeps every `pingolin_note_*` app-data key on logout. Cross-account
- * isolation is doubly guaranteed: the wipe on logout AND the vault-wrapping (a
- * second account cannot unwrap the first's retired keys even if a stray blob
- * survived), so a per-account namespace is unnecessary here.
+ * sweeps every `pingolin_note_*` app-data key on logout. Cross-account isolation
+ * is doubly guaranteed: the wipe on logout and the vault-wrapping (a second
+ * account cannot unwrap the first's retired keys even if a stray blob survived),
+ * so a per-account namespace is unnecessary here.
  */
 import { wrapContentKeyWithVault, unwrapContentKeyWithVault } from './crypto';
 import { scopedGetItem, scopedRemoveItem, scopedSetItem } from './account';

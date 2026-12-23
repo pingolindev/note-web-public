@@ -24,10 +24,10 @@ import { t } from '../lib/i18n';
  *
  * NotesView imports SettingsPanel and SettingsPanel imports this dialog, so a
  * static import of ImportView here would be a static edge from the note list
- * to the importer. That would drag ImportView's chunk (421KB raw, 94.6% of
- * it KaTeX, JSZip and DOMPurify) into the list's own chunk, so every cold
- * start would fetch, parse and execute a ZIP library to render note cards.
- * A `lazy()` at the route (index.tsx) cannot prevent that: a static import
+ * to the importer. That would drag ImportView's chunk (421KB raw, 94.6% of it
+ * KaTeX, JSZip and DOMPurify) into the list's own chunk, so every cold start
+ * would fetch, parse and execute a ZIP library to render note cards. A
+ * `lazy()` at the route (index.tsx) cannot prevent that: a static import
  * anywhere wins.
  */
 const ImportView = lazy(() => import('../pages/ImportView'));

@@ -195,10 +195,10 @@ describe('checkAuth', () => {
   });
 
   /**
-   * The display name /auth/me states is the account's own name,
-   * which an invitation e-mail to an address with no account gives
-   * for its sharer (auth hands Note's server nobody's name). The
-   * page's user must carry it, or every invitation goes out unnamed.
+   * The display name /auth/me states is the account's own name, which an
+   * invitation e-mail to an address with no account gives for its sharer (auth
+   * hands Note's server nobody's name). The page's user must carry it, or every
+   * invitation goes out unnamed.
    */
   it('keeps the display name /auth/me states, and caches it with the session', async () => {
     const me = identity();

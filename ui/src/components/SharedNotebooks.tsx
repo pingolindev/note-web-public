@@ -47,8 +47,8 @@ interface Props {
  * is not something to happen silently because somebody typed an address.
  *
  * So a pending notebook shows its name and who sent it, and clicking it asks.
- * Accepting files it under this section like any other notebook. Declining
- * is one request the server carries out whole: the notebook's share and every
+ * Accepting files it under this section like any other notebook. Declining is
+ * one request the server carries out whole: the notebook's share and every
  * note in it are dismissed together, and a note its owner adds later never
  * arrives: after a decline, nothing from that share shows up. The owner is
  * not told, and can invite again by removing the reader and adding them back.
@@ -161,8 +161,8 @@ const SharedNotebooks: Component<Props> = (props) => {
     // True when the store holds a list read to its end: from this
     // reading, or from a later one that overtook it (which answers
     // false itself, and whose list is the newer). A list from before
-    // the decline still offers the notebook, so it can only say
-    // "not done".
+    // the decline still offers the notebook, so it can only say "not
+    // done".
     reloadInbox: async () => (await sharesInboxStore.load()) || sharesInboxStore.listedNotebookIds() !== null,
     // No list is "still on offer": only a list can say the decline went through.
     isOffered: (id) => sharesInboxStore.listedNotebookIds()?.has(id) ?? true,

@@ -17,10 +17,10 @@
  */
 
 /**
- * This account's own post-quantum-only statement for Note as /auth/me last served
- * it: its two signatures, base64. Only the hand-over from /auth/me to the check
- * that verifies and keeps it (lib/crypto keepOwnPqOnly): what was kept lives in
- * lib/pqOnlyKept, and an answer without one takes nothing back from there.
+ * This account's own post-quantum-only statement for Note as /auth/me last served it: its two
+ * signatures, base64. Only the hand-over from /auth/me to the check that verifies and keeps it
+ * (lib/crypto keepOwnPqOnly): what was kept lives in lib/pqOnlyKept, and an answer without one
+ * takes nothing back from there.
  */
 let served: { signatureB64: string; mldsaSignatureB64: string } | null = null;
 

@@ -17,10 +17,10 @@
  */
 
 /**
- * Notebooks store: manages notebook CRUD.
- * Notebook definitions are stored as an encrypted "system note" (item_type=10)
- * so they sync across devices via the same E2EE pipeline.
- * localStorage is used as a fast cache; server is the source of truth.
+ * Notebooks store: manages notebook CRUD. Notebook definitions are stored as
+ * an encrypted "system note" (item_type=10) so they sync across devices via
+ * the same E2EE pipeline. localStorage is used as a fast cache; server is the
+ * source of truth.
  */
 
 import { createSignal } from 'solid-js';
@@ -52,6 +52,7 @@ import {
 } from '../lib/editorModeOverrides';
 import { getTabAccount, isAccountStop, onTabAccountChange, scopedGetItem, scopedRemoveItem, scopedSetItem, tryCanonicalAccountId } from '../lib/account';
 import { registerOwnNotebookCheck } from '../lib/ownNotes';
+import { errorLine } from '../lib/errorLine';
 
 export interface Notebook {
   id: string;
@@ -235,9 +236,9 @@ let setAsideDone = false;
  * Take the server's list row as one no key here opens: remember it, and write
  * over it from now on (carrying it). The merge base goes, whatever the version:
  * a reset changes keys, not the row's version, and a base from before it reads
- * every notebook missing from another device's list as deleted there, so when
- * a fresh device writes the list first, the browser that held the account
- * would drop every notebook from before the reset.
+ * every notebook missing from another device's list as deleted there, so when a
+ * fresh device writes the list first, the browser that held the account would
+ * drop every notebook from before the reset.
  */
 function holdLockedList(row: { id: string; version: number; encrypted_content: string; content_nonce: string }) {
   lockedListRow = { id: row.id, version: row.version, sealed: { ciphertext: row.encrypted_content, nonce: row.content_nonce } };
@@ -290,9 +291,9 @@ export type NotebookItemState =
  *
  * Only a full pull (no stored cursor) that ran to its last page can tell us
  * which notebooks have no item. An incremental page says nothing about the
- * notebooks it did not mention, so a backfill decided on one is not a
- * repair: it is a create per notebook against ids the server already has.
- * Set by [markNotebookItemsComplete], read only by [backfillNotebookItems].
+ * notebooks it did not mention, so a backfill decided on one is not a repair:
+ * it is a create per notebook against ids the server already has. Set by
+ * [markNotebookItemsComplete], read only by [backfillNotebookItems].
  */
 let knownNotebookItemsComplete = false;
 
@@ -381,9 +382,9 @@ const notebookContents = new Map<string, Record<string, unknown>>();
  * The document to write for a notebook, with `changes` applied over whatever
  * this client last read.
  *
- * With no known content (never opened here) this falls
- * back to a fresh document. That is deliberate: merging
- * over a base we never read would be inventing one.
+ * With no known content (never opened here) this falls back to a fresh
+ * document. That is deliberate: merging over a base we never read would be
+ * inventing one.
  */
 function contentToWrite(
   notebookId: string,
@@ -749,8 +750,8 @@ extras = extrasFrom(loadCache(), KNOWN_METADATA_KEYS);
  * and share recipients at random.
  *
  * A tail promise rather than a lock: each call waits for the one before it, so
- * the second write sees the id the first stored. The tail is kept resolved:
- * a failed write must not wedge every later one, and every call site here is
+ * the second write sees the id the first stored. The tail is kept resolved: a
+ * failed write must not wedge every later one, and every call site here is
  * fire-and-forget, so a rejected tail would surface as an unhandled rejection
  * rather than reaching anyone who could act on it. Logged in the same shape as
  * the decrypt failure below.
@@ -769,7 +770,7 @@ function persistToServer(): Promise<void> {
   writesPending++;
   persistTail = persistTail
     .then(persistToServerLocked, persistToServerLocked)
-    .catch(e => { console.warn('Failed to persist metadata:', e); })
+    .catch(e => { console.warn('Failed to persist metadata:', errorLine(e)); })
     .finally(() => { writesPending--; });
   return persistTail;
 }
@@ -830,8 +831,8 @@ function clearHolds() {
  * (notes.ts, before its first page), a write's merge (persistToServerLocked)
  * and the restore (restoreStandingShares).
  *
- * Only the read begun last opens it: one begun before it may have read
- * older jobs, so it neither holds nor opens. And while closed the gate is one
+ * Only the read begun last opens it: one begun before it may have read older
+ * jobs, so it neither holds nor opens. And while closed the gate is one
  * promise, however often it is closed again: replacing it would leave
  * everything already waiting (the sync, and the whole write queue behind
  * persistToServerLocked) waiting until a reload.
@@ -1054,11 +1055,11 @@ async function readServerMetaRow(): Promise<RawMetaRow | null> {
 }
 
 /**
- * Find the metadata row the server holds that this client does not know
- * about: a paged pull from the epoch, keeping the newest live `item_type = 10`
- * row, the same scan android's UserMetadataStore.adoptServerMetadataRow does.
- * `/sync/pull` has no type filter, so this walks every item; it runs only on
- * a 409 from a create, which is rare, and never inside the write tail.
+ * Find the metadata row the server holds that this client does not know about:
+ * a paged pull from the epoch, keeping the newest live `item_type = 10` row,
+ * the same scan android's UserMetadataStore.adoptServerMetadataRow does.
+ * `/sync/pull` has no type filter, so this walks every item; it runs only on a
+ * 409 from a create, which is rare, and never inside the write tail.
  */
 async function findServerMetadataRow(): Promise<RawMetaRow | null> {
   let since = '1970-01-01T00:00:00Z';
@@ -1200,11 +1201,11 @@ async function persistToServerLocked() {
 /**
  * Keep a notebook item's wrap and, when our vault opens it, its roster and
  * whole document. Without the wrap the client cannot open a notebook's content
- * key, which is what sealing it to a member requires, and a rename would
- * mint a fresh key instead of reusing the existing one. Read the roster while
- * the wrap is in hand. Failure is silent and means "no members known": a
- * notebook whose content this client cannot open must not have its member list
- * guessed at.
+ * key, which is what sealing it to a member requires, and a rename would mint
+ * a fresh key instead of reusing the existing one. Read the roster while the
+ * wrap is in hand. Failure is silent and means "no members known": a notebook
+ * whose content this client cannot open must not have its member list guessed
+ * at.
  */
 function adoptNotebookWrapAndRoster(i: {
   id: string; encrypted_content: string; content_nonce: string;
@@ -1249,8 +1250,8 @@ async function shareRowsNow(itemId: string): Promise<{ recipient_email: string; 
  * alone is not a member: a note shared on its own and later moved in would
  * otherwise start receiving everything added after it.
  *
- * What they may do is the grant the Share panel shows (notebookGrantFrom), as
- * a note right the way resealAt sets it. The object's rows carry only the
+ * What they may do is the grant the Share panel shows (notebookGrantFrom), as a
+ * note right the way resealAt sets it. The object's rows carry only the
  * collection right (`view`/`contribute`, never `edit`), so for a `view` row the
  * note right comes from the notes in the notebook now. Edit only when every row
  * those notes have for them says edit and there is at least one; any other
@@ -1419,14 +1420,15 @@ export const notebooksStore = {
     // item_type=10 row, but where there is more than one, `find` takes
     // whichever the sync stream lists first, and the stream is ordered
     // ascending by (updated_at, id), so that is the oldest. Writing then bumps
-    // that row to the end of the same order, so the next load picks a
-    // different one and notebooks, label colours, share recipients and pins all
-    // rotate. Newest-wins makes one row authoritative instead. It does not
-    // merge the strays: recovering their contents is a deliberate one-off
-    // repair, not something to do implicitly on every sync.
-    // Which notebooks already exist as their own item. Collected on the way
-    // past so the backfill below can be a set difference rather than a probe
-    // per notebook.
+    // that row to the end of the same order, so the next load picks a different
+    // one and notebooks, label colours, share recipients and pins all rotate.
+    // Newest-wins makes one row authoritative instead. It does not merge the
+    // strays: recovering their contents is a deliberate one-off repair, not
+    // something to do implicitly on every sync.
+    //
+    // The notebooks that already exist as their own item are collected on
+    // the way past, so the backfill below can be a set difference rather
+    // than a probe per notebook.
     const liveNotebookItems = new Map<string, number>();
     for (const i of items) {
       if (i.item_type !== ITEM_TYPE_NOTEBOOK) continue;
@@ -1445,12 +1447,12 @@ export const notebooksStore = {
     }
     // Merge, never replace. `items` is one page of a sync, and on an ordinary
     // launch the whole sync is an incremental delta, so assigning it wholesale
-    // would discard everything known about every notebook the page did not
-    // happen to mention, and during a multi-page full sync each page would erase
-    // the one before it. backfillNotebookItems would then read that emptied map
-    // as "these notebooks have no item" and re-POST ids the server already holds,
-    // every one a 409, on every launch. Version-0 markers set by the 409 handler
-    // have to survive this as well, and a replace would destroy those too.
+    // would discard everything known about every notebook the page did not happen
+    // to mention, and during a multi-page full sync each page would erase the one
+    // before it. backfillNotebookItems would then read that emptied map as "these
+    // notebooks have no item" and re-POST ids the server already holds, every one
+    // a 409, on every launch. Version-0 markers set by the 409 handler have to
+    // survive this as well, and a replace would destroy those too.
     for (const [id, version] of liveNotebookItems) knownNotebookItems.set(id, version);
 
     let metaItem: (typeof items)[number] | undefined;
@@ -1532,7 +1534,7 @@ export const notebooksStore = {
       // The server's list has been read: the account's default as it says it.
       accountModeFromExtras(true);
     } catch (e) {
-      console.warn('Failed to decrypt metadata note:', e);
+      console.warn('Failed to decrypt metadata note:', errorLine(e));
     }
   },
 
@@ -1640,8 +1642,8 @@ export const notebooksStore = {
         notebookMembers.set(id, []);
         return 'created';
       }
-      // 409 item_already_exists: the id is taken by a row we cannot see:
-      // a soft-deleted item still holds it. Record it as known so the backfill
+      // 409 item_already_exists: the id is taken by a row we cannot see: a
+      // soft-deleted item still holds it. Record it as known so the backfill
       // stops trying. Without this the retry runs on every load, forever, for
       // any notebook whose item was deleted while its metadata entry survived,
       // and it never converges.
@@ -1750,9 +1752,9 @@ export const notebooksStore = {
    * Adopt the wrap and version a rotation produced.
    *
    * Without this the next write to the notebook PUTs against a stale version
-   * and signs under a stale generation, and `notebookContentKey` keeps
-   * handing back the key the rotation just retired, which is precisely the key
-   * the removed member holds.
+   * and signs under a stale generation, and `notebookContentKey` keeps handing
+   * back the key the rotation just retired, which is precisely the key the
+   * removed member holds.
    */
   adoptRotatedNotebookKey(
     id: string,
@@ -1895,8 +1897,8 @@ export const notebooksStore = {
    * it. Answering "no item" from that silence would send a note written into
    * that notebook up without its notebook, and everything the server does by
    * a note's notebook would not happen for it: a reader who had declined the
-   * notebook would get the note all the same, a push would announce it
-   * as a note of its own, and the right to place a note in someone's notebook
+   * notebook would get the note all the same, a push would announce it as a
+   * note of its own, and the right to place a note in someone's notebook
    * would not be asked.
    *
    * One request per notebook per page, and only for a notebook the syncs have
@@ -2381,10 +2383,10 @@ export const notebooksStore = {
   async renameNotebookItem(id: string, name: string): Promise<void> {
     // "Not heard of" is not "no item": after a reload the syncs are a delta,
     // and an untouched notebook's item would never be renamed. Its title is
-    // the name every reader of a shared notebook sees, so they would keep
-    // the name it had. The server is asked first (`notebookItemState`).
-    // Asked once more when there was no answer: a blip is not "no item", and
-    // an item that is there keeps its old name for every reader if this gives
+    // the name every reader of a shared notebook sees, so they would keep the
+    // name it had. The server is asked first (`notebookItemState`). Asked
+    // once more when there was no answer: a blip is not "no item", and an
+    // item that is there keeps its old name for every reader if this gives
     // up.
     if (!knownNotebookItems.has(id) && (await this.notebookItemState(id)) === 'unknown') {
       await this.notebookItemState(id);
@@ -2403,10 +2405,10 @@ export const notebooksStore = {
     try {
       // Reuse the notebook's existing content key when we can open it.
       //
-      // Rotating on a rename would silently lock out every member: they
-      // hold the old key and a rename is not a revocation. Minting only
-      // happens when the wrap is unavailable (a notebook written before
-      // wraps were captured), where there is no member to lock out yet.
+      // Rotating on a rename would silently lock out every member: they hold
+      // the old key and a rename is not a revocation. Minting only happens when
+      // the wrap is unavailable (a notebook written before wraps were
+      // captured), where there is no member to lock out yet.
       const existingWrap = notebookWraps.get(id);
       const reused = existingWrap
         ? unwrapContentKeyWithVault(existingWrap.key, existingWrap.nonce)
@@ -2713,11 +2715,11 @@ export const notebooksStore = {
    * Read one notebook item from the server again: its version, its wrap and,
    * when our vault opens it, its roster. For a removal's retry, which has to
    * act on the roster as the server holds it now: after a reload this session's
-   * delta may not have brought the item, and an unknown roster reads as
-   * "nobody to take out". 'live' with the roster read; 'deleted' for a
-   * tombstone (its object rows can still be revoked, its roster is moot: a
-   * deleted notebook takes no notes); 'gone' when the server has no such item
-   * for us; 'failed' when it could not be read or opened.
+   * delta may not have brought the item, and an unknown roster reads as "nobody
+   * to take out". 'live' with the roster read; 'deleted' for a tombstone (its
+   * object rows can still be revoked, its roster is moot: a deleted notebook
+   * takes no notes); 'gone' when the server has no such item for us; 'failed'
+   * when it could not be read or opened.
    */
   async refreshNotebookItem(id: string): Promise<'live' | 'deleted' | 'gone' | 'failed'> {
     try {

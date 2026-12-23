@@ -171,13 +171,13 @@ class CheckboxWidget extends WidgetType {
       // A note this reader may only read (lib/noteAccess): the box stays as it is.
       if (this.view.state.readOnly) return;
       // Toggle [ ] <-> [x] in the document. Inline checkboxes in text
-      // notes are WYSIWYG: they don't reorder. Dedicated checklist
-      // notes use a separate editor for Keep-style behavior.
-      // Position is resolved at click time from the DOM node, not captured
-      // at build time: a captured lineFrom would force eq() to compare
-      // positions, and any edit above a checkbox shifts them, so every
-      // keystroke would destroy and recreate every checkbox <input> below
-      // the caret, and typing near a checklist would feel sluggish.
+      // notes are WYSIWYG: they don't reorder. Dedicated checklist notes
+      // use a separate editor for Keep-style behavior. Position is
+      // resolved at click time from the DOM node, not captured at build
+      // time: a captured lineFrom would force eq() to compare positions,
+      // and any edit above a checkbox shifts them, so every keystroke
+      // would destroy and recreate every checkbox <input> below the caret,
+      // and typing near a checklist would feel sluggish.
       const pos = this.view.posAtDOM(cb);
       const line = this.view.state.doc.lineAt(pos);
       const text = line.text;
@@ -238,10 +238,10 @@ export const editorFocusField = StateField.define<boolean>({
 /**
  * The line Hybrid shows as raw markdown, or null for none.
  *
- * Only a line someone is editing: a caret, in an editor that has focus. A
- * note that has just opened has its selection at the start of line 1 without
- * anyone having put it there, and showing that line's raw syntax would look
- * like a rendering bug: a checkbox on line 1 would read "- [ ] ".
+ * Only a line someone is editing: a caret, in an editor that has focus. A note
+ * that has just opened has its selection at the start of line 1 without anyone
+ * having put it there, and showing that line's raw syntax would look like a
+ * rendering bug: a checkbox on line 1 would read "- [ ] ".
  *
  * A range keeps the line that was showing instead of revealing its own. Turning
  * a line from rendered to raw replaces its DOM, and on a phone a highlight made
@@ -278,16 +278,14 @@ export function revealLineOf(state: EditorState): number | null {
  * Whether Hybrid shows the markdown of every line a selection covers, as
  * Obsidian does.
  *
- * In Obsidian, every highlighted line shows its
- * markdown. Without that, a selection that starts
- * on a drawn line would start after its hidden
- * `# ` or `- [ ] `, which nothing on screen lets
- * anyone select, and a copy would lose it.
+ * In Obsidian, every highlighted line shows its markdown. Without that, a
+ * selection that starts on a drawn line would start after its hidden `# ` or
+ * `- [ ] `, which nothing on screen lets anyone select, and a copy would lose
+ * it.
  *
- * On phones too, as in Obsidian: a line
- * shown as text keeps the text a phone's selection handles hold on to
- * (asShownText), so they stay. NoteEditor turns it on; off when nothing does,
- * as in the tests of nextRevealLine alone.
+ * On phones too, as in Obsidian: a line shown as text keeps the text a phone's
+ * selection handles hold on to (asShownText), so they stay. NoteEditor turns it
+ * on; off when nothing does, as in the tests of nextRevealLine alone.
  */
 export const revealSelectedLinesFacet = Facet.define<boolean, boolean>({
   combine: values => values.some(Boolean),
@@ -330,10 +328,10 @@ export const revealLineExtension = [
  * Walk the document once for its block structure.
  *
  * Two full-document passes, kept in their own function so they can be
- * cached: the decoration build re-runs on every `selectionSet` (hybrid
- * mode reveals raw syntax on the cursor's line, so it depends on the
- * selection), and re-scanning the whole document for every arrow key would
- * make the cursor lag on a long note: three full walks per keypress.
+ * cached: the decoration build re-runs on every `selectionSet` (hybrid mode
+ * reveals raw syntax on the cursor's line, so it depends on the selection),
+ * and re-scanning the whole document for every arrow key would make the
+ * cursor lag on a long note: three full walks per keypress.
  */
 export function scanBlocks(doc: EditorState['doc']): BlockScan {
   const codeBlockLines = new Set<number>();
@@ -397,9 +395,9 @@ export function scanBlocks(doc: EditorState['doc']): BlockScan {
     }
     // Resume after the block this iteration just claimed. Without it the outer
     // loop re-walks every line the inner loop consumed, so a note made of
-    // consecutive callouts costs O(n²): measured at 334ms for a single
-    // keystroke over 2,400 callout lines, on a machine far faster than a phone.
-    // Every line in [i+1, j) is already classified; there is nothing to revisit.
+    // consecutive callouts costs O(n²): measured at 334ms for a single keystroke
+    // over 2,400 callout lines, on a machine far faster than a phone. Every line
+    // in [i+1, j) is already classified; there is nothing to revisit.
     i = j - 1;
   }
 
@@ -435,8 +433,8 @@ export function blockScanOf(doc: EditorState['doc']): BlockScan {
  * EditorView.atomicRanges so motion skips over them and a single backspace
  * at the boundary removes the whole hidden marker. Otherwise, in preview, a
  * tap on H leaves the caret in the hidden `# `, and deleting back through it
- * takes invisible extra keystrokes. Styling marks (bold/italic/strike/code/
- * link) wrap visible text and stay freely editable.
+ * takes invisible extra keystrokes. Styling marks
+ * (bold/italic/strike/code/link) wrap visible text and stay freely editable.
  */
 /**
  * How many characters in [from, to) are NOT covered by the atomic (hidden /
@@ -523,9 +521,9 @@ const syntaxDeco = Decoration.mark({ class: 'cm-md-syntax' });
  * that text, dimmed. So turning a line to text changes only those ranges, and
  * the browser keeps the line's other text where it was: a phone's selection
  * handles live in that text and went when the whole line was redrawn
- * (Obsidian, which solved this on phones, shows a line the
- * same way). A widget at a point (a code block's copy button) goes, and so do
- * the line styles that hide their line's text (a rule's, a fence's).
+ * (Obsidian, which solved this on phones, shows a line the same way). A
+ * widget at a point (a code block's copy button) goes, and so do the line
+ * styles that hide their line's text (a rule's, a fence's).
  */
 function asShownText(r: Range<Decoration>): Range<Decoration> | null {
   const kind = (r.value as Decoration & { isReplace?: boolean }).isReplace;
@@ -555,16 +553,15 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
   const shownRaw = (i: number) => (revealCursorLine && i === cursorLine)
     || (selected !== null && i >= selected.from && i <= selected.to);
 
-  // First pass: find code block, math block, and callout ranges.
-  // Code blocks and math blocks are mutually exclusive (the first fence
-  // opens a block of that kind; until it closes, the other syntax is
-  // treated as content). Callouts are blockquotes whose first line is
-  // `> [!type]`. They extend across consecutive blockquote lines.
-  // Block structure, from cache when the document has not changed. The
-  // decoration build re-runs on every cursor move because hybrid mode reveals
-  // syntax on the cursor's line, but the block scan does not depend on the
-  // cursor, and re-walking the whole document per keypress makes cursor
-  // movement lag on a long note.
+  // First pass: find code block, math block, and callout ranges. Code blocks
+  // and math blocks are mutually exclusive (the first fence opens a block of
+  // that kind; until it closes, the other syntax is treated as content).
+  // Callouts are blockquotes whose first line is `> [!type]`. They extend
+  // across consecutive blockquote lines. Block structure, from cache when the
+  // document has not changed. The decoration build re-runs on every cursor
+  // move because hybrid mode reveals syntax on the cursor's line, but the
+  // block scan does not depend on the cursor, and re-walking the whole
+  // document per keypress makes cursor movement lag on a long note.
   const { codeBlockLines, codeBlockRanges, mathBlockLines, mathBlockRanges, calloutLines } = blockScanOf(doc);
 
   // Is the cursor inside a code block, or does the selection reach into one?
@@ -581,17 +578,17 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
   // Math block ranges are scanned above so we can skip interior
   // math-block lines (see the `if (isInMathBlock) continue;` branch
   // below). The actual block-replace widget is provided by the
-  // mathBlockDecorationsField StateField, since block decorations cannot
-  // be emitted via the ViewPlugin facet we use for inline/line
-  // decorations (CM throws "Block decorations may not be specified
-  // via plugins" when it tries to lay them out).
+  // mathBlockDecorationsField StateField, since block decorations
+  // cannot be emitted via the ViewPlugin facet we use for inline/line
+  // decorations (CM throws "Block decorations may not be specified via
+  // plugins" when it tries to lay them out).
 
   // Only the lines that can actually be seen.
   //
   // CodeMirror renders roughly one screenful whatever the note's length, and
   // decorations from a ViewPlugin are collected only after the viewport is
-  // computed, so work spent on off-screen lines cannot affect anything that
-  // is drawn. Walking the whole document would produce the same decorations and
+  // computed, so work spent on off-screen lines cannot affect anything that is
+  // drawn. Walking the whole document would produce the same decorations and
   // throw away CodeMirror's viewport virtualisation. Measured: 33ms per rebuild
   // at 20,000 lines versus 0.078ms for one screenful.
   //
@@ -616,16 +613,16 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     const isInMathBlock = mathBlockLines.has(i);
     const calloutType = calloutLines.get(i);
 
-    // Math block: a separate StateField emits the block-replace
-    // widget for the entire `$$…$$` range (CodeMirror disallows
-    // block decorations from plugin facets; see
-    // mathBlockDecorationsField below). Here we only need to skip
-    // interior math-block lines so the inline/line passes don't
-    // emit decorations that collide with the block widget.
+    // Math block: a separate StateField emits the block-replace widget
+    // for the entire `$$…$$` range (CodeMirror disallows block
+    // decorations from plugin facets; see mathBlockDecorationsField
+    // below). Here we only need to skip interior math-block lines so
+    // the inline/line passes don't emit decorations that collide with
+    // the block widget.
     if (isInMathBlock) {
       // Off-cursor: the block field replaces the whole range, so we
-      // skip everything. On-cursor (raw-source reveal): same skip:
-      // the LaTeX source isn't markdown and shouldn't get
+      // skip everything. On-cursor (raw-source reveal): same skip: the
+      // LaTeX source isn't markdown and shouldn't get
       // header/bullet/inline-mark treatment.
       continue;
     }
@@ -682,9 +679,9 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     const escapedOff = escapedBlockMarkerOffset(text);
     if (escapedOff >= 0) {
       sink.add(line.from + escapedOff, line.from + escapedOff + 1, hiddenDeco);
-      // The neutralised marker is literal text, including a fence's
-      // backticks and a break's stars, which the inline pass would otherwise
-      // read as code/emphasis runs and hide (an escaped ``` would show as one
+      // The neutralised marker is literal text, including a fence's backticks
+      // and a break's stars, which the inline pass would otherwise read as
+      // code/emphasis runs and hide (an escaped ``` would show as one
       // backtick). Decorate only what follows the marker, and nothing on a
       // marker-only line.
       const after = text.slice(escapedOff + 1);
@@ -702,9 +699,9 @@ export function buildDecorations(view: EditorView, mode: EditorMode): Decoration
     if (headingMatch) {
       sink.add(line.from, line.from, headingDecos[headingMatch[1].length - 1]);
       sink.add(line.from, line.from + headingMatch[0].length, hiddenDeco);
-      // The heading's content still hides inline syntax; without
-      // this, toggling bold inside a heading would print a raw
-      // `****` in preview.
+      // The heading's content still hides inline syntax; without this,
+      // toggling bold inside a heading would print a raw `****` in
+      // preview.
       applyInlineDecorations(
         sink, line.from + headingMatch[0].length, text.slice(headingMatch[0].length));
       continue;
@@ -829,11 +826,11 @@ function applyInlineDecorations(
   // runs against the whole line independently, so the natural commit
   // order (bold first, then italic, …) can hand `RangeSetBuilder.add`
   // out-of-order `from` positions: e.g. on `**bold** *italic* ***both***`
-  // the bold regex finds matches at positions 6 AND 24, then the
-  // italic regex tries to add a range at position 15. RangeSetBuilder
-  // throws because 15 < 24, and CodeMirror's plugin catches the throw
-  // and silently falls back to `Decoration.none` for that view, taking
-  // the entire live preview down with it (H1 line classes vanish, `**`
+  // the bold regex finds matches at positions 6 and 24, then the italic
+  // regex tries to add a range at position 15. RangeSetBuilder throws
+  // because 15 < 24, and CodeMirror's plugin catches the throw and
+  // silently falls back to `Decoration.none` for that view, taking the
+  // entire live preview down with it (H1 line classes vanish, `**`
   // markers stay visible, no katex, etc.).
   //
   // Also: handle `***both***` before plain bold/italic. The single-pass

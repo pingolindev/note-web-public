@@ -37,8 +37,8 @@
  *
  * Null when the two really clash: both changed one item's text, or the title,
  * the colour or the notebook, to different things, or one side removed an
- * item the other changed. The caller then keeps both (a conflict
- * copy). Nothing either side did is dropped without one.
+ * item the other changed. The caller then keeps both (a conflict copy).
+ * Nothing either side did is dropped without one.
  */
 import { newItemId, withItemIds, type ChecklistItem } from './checklistItems';
 

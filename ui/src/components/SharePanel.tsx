@@ -53,6 +53,7 @@ import { countedPeople, isFull, readPlanNumbers, shareLine, shareRefusal, type P
 import { ShareReport } from './ShareReport';
 import { takedownsStore } from '../stores/takedowns';
 import { t } from '../lib/i18n';
+import { errorLine } from '../lib/errorLine';
 
 interface ShareInfo {
   id: string;
@@ -222,16 +223,16 @@ const SharePanel: Component<Props> = (props) => {
       return { success: false, error: t('share.needsOneSave', { title: note.title || t('common.untitled') }) };
     }
     let wrappedForRecipient: string | null = null;
-    // Post-quantum: the same content key sealed to the recipient's X-Wing key, beside
-    // the classical box (lib/pqWriters; none when writers are off or the key doesn't verify).
+    // Post-quantum: the same content key sealed to the recipient's X-Wing key, beside the
+    // classical box (lib/pqWriters; none when writers are off or the key doesn't verify).
     let pqFields: ShareSealFields = {};
     if (recipientPubKey) {
-      // Send-side TOFU pin gate: refuse to seal the content key to a
-      // directory key that no longer matches the recipient's pinned key: a
-      // server key substitution would otherwise let the server read the shared
-      // note. The Android app applies the same rule: TOFU-pin on first
-      // contact, refuse on an explicit mismatch. Recovery is out-of-band
-      // (re-share / safety-number re-approval).
+      // Send-side TOFU pin gate: refuse to seal the content key to a directory
+      // key that no longer matches the recipient's pinned key: a server key
+      // substitution would otherwise let the server read the shared note. The
+      // Android app applies the same rule: TOFU-pin on first contact, refuse
+      // on an explicit mismatch. Recovery is out-of-band (re-share /
+      // safety-number re-approval).
       if (!allowSealToRecipient(recipientUserId, recipientSigningKey, recipientPubKey)) {
         // Not "ask them to re-share": the person whose key changed has nothing
         // to share back. The remedy is here: compare safety numbers, approve
@@ -250,19 +251,19 @@ const SharePanel: Component<Props> = (props) => {
         contentKey, note.id, note.contentKeyGeneration ?? 1, { email: recipientEmail, userId: recipientUserId },
         authStore.user()?.id,
       );
-      // Only a post-quantum seal may go to them, and none could
-      // be made. Nothing is sent: a share written without a key would replace the one they hold.
+      // Only a post-quantum seal may go to them, and none could be made. Nothing is sent: a share
+      // written without a key would replace the one they hold.
       if (pqFields.none) {
         return { success: false, error: t('share.notWithThemNow') };
       }
     }
     // Fail closed on the send side. An unsigned wrap is a dead letter: every
-    // recipient that already holds a TOFU pin for us drops it (web, android
-    // and ios alike), while the sender would be told "Shared" regardless: a
-    // share that silently never shows up. So a wrap we cannot sign is not
-    // sent at all; the user gets an actionable error instead of a share that
-    // never arrives. `ensureSigningKey` first tries to recover a signing
-    // key, so this only refuses when the session has no key material.
+    // recipient that already holds a TOFU pin for us drops it (web, android and
+    // ios alike), while the sender would be told "Shared" regardless: a share
+    // that silently never shows up. So a wrap we cannot sign is not sent at
+    // all; the user gets an actionable error instead of a share that never
+    // arrives. `ensureSigningKey` first tries to recover a signing key, so this
+    // only refuses when the session has no key material.
     //
     // Only a wrapped key needs a signature. A pre-registration invite (the
     // recipient has no account yet, so no key to seal to) carries no wrap,
@@ -291,7 +292,7 @@ const SharePanel: Component<Props> = (props) => {
           wrappedKeyBase64: wrappedForRecipient,
         });
       } catch (e) {
-        console.warn('[note] signNoteShareWrap failed; refusing to send unsigned:', e);
+        console.warn('[note] signNoteShareWrap failed; refusing to send unsigned:', errorLine(e));
         return { success: false, error: signingUnavailableMessage() };
       }
     }
@@ -446,7 +447,7 @@ const SharePanel: Component<Props> = (props) => {
             },
             next,
           ),
-          resumeRemoval: () => { void removeNotebookMember(nbId, addr).catch(e => console.warn('[note] could not go on with the removal', e)); },
+          resumeRemoval: () => { void removeNotebookMember(nbId, addr).catch(e => console.warn('[note] could not go on with the removal', errorLine(e))); },
           repairNotebook: () => repairNotebookNow(nbId),
         });
         if (!first.go) {
@@ -779,7 +780,7 @@ const SharePanel: Component<Props> = (props) => {
             },
             permission(),
           ),
-          resumeRemoval: () => { void removeNotebookMember(nbId, addr).catch(e => console.warn('[note] could not go on with the removal', e)); },
+          resumeRemoval: () => { void removeNotebookMember(nbId, addr).catch(e => console.warn('[note] could not go on with the removal', errorLine(e))); },
           repairNotebook: () => repairNotebookNow(nbId),
         });
         if (!first.go) {

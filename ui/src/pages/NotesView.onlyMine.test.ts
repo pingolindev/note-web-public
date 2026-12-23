@@ -128,8 +128,8 @@ describe('notes held for an invitation not yet accepted', () => {
    * the hold with no list on screen.
    */
   it('the inbox says it has answered after every refresh that was not discarded, failed ones included', () => {
-    // And it says whether that refresh got NO answer: its first page unread, on a
-    // page that has had no answer for this account yet. Before it says it has answered:
+    // And it says whether that refresh got no answer: its first page unread, on a page
+    // that has had no answer for this account yet. Before it says it has answered:
     // whoever reads the two reads them together.
     expect(inbox.replace(/\s*\/\/[^\n]*/g, '')).toContain(
       '    } finally {\n      if (thisLoad === newestLoad) setLoading(false);\n'
@@ -191,9 +191,9 @@ describe('notes held for an invitation not yet accepted', () => {
   it('a full inbox page is not taken for the whole list', () => {
     expect(inbox).toContain('const complete = served.complete;');
     expect(inbox).toContain('      return complete;\n    } finally {');
-    // And the inbox is read to its end, with the server's own cursor, and
-    // the end is where the server says it is (lib/inboxPage).
-    // (`asking` is `&seal_alone=1` for a page that opens a share sealed alone.)
+    // And the inbox is read to its end, with the server's own cursor, and the end
+    // is where the server says it is (lib/inboxPage). (`asking` is `&seal_alone=1`
+    // for a page that opens a share sealed alone.)
     expect(inbox).toContain("let url = `/api/v1/shares/inbox?page_info=true${asking}`;");
     expect(inbox).toContain("url = `/api/v1/shares/inbox?page_info=true${asking}&before=${encodeURIComponent(last.created_at)}&before_id=${encodeURIComponent(last.share_id)}`;");
     expect(inbox).toContain('const answer = result.success ? readInboxAnswer<ServerShare>(result.data, INBOX_PAGE_LIMIT) : null;');

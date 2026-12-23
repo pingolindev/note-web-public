@@ -17,9 +17,8 @@
  */
 
 /**
- * A note's cover: a small copy of
- * its first image, shown at the
- * top of its card in the grid.
+ * A note's cover: a small copy of its first image, shown at the top of its
+ * card in the grid.
  *
  * It lives inside the note's encrypted document (`cover` in noteDocument), so
  * it is sealed under the same key as the note's words: share recipients see

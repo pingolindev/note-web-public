@@ -55,8 +55,8 @@ describe('locale coverage', () => {
   });
 
   it('machineTranslated.json names only keys and languages that exist', () => {
-    // The list of translations nobody has checked yet. A key that is
-    // gone, or a language that is not here, would make it say less than it seems.
+    // The list of translations nobody has checked yet. A key that is gone, or a
+    // language that is not here, would make it say less than it seems.
     const listed = JSON.parse(readFileSync(join(__dirname, 'machineTranslated.json'), 'utf8')) as Record<string, unknown>;
     const languages = Object.keys(listed).filter((k) => k !== 'about');
     expect(languages.every((l) => others.includes(`${l}.json`))).toBe(true);

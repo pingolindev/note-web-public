@@ -23,8 +23,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * written.
  *
  * Without it, `notebookContentKey` returns null for a notebook this very client
- * just created, since the wrap only comes back on the next full sync. Everything
- * that needs the content key then fails silently:
+ * just created, since the wrap only comes back on the next full sync.
+ * Everything that needs the content key then fails silently:
  *
  *   - `setNotebookMembers` bails on the null key, so sharing the notebook
  *     writes no roster. The notes still share, so the panel shows the recipient

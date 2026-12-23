@@ -26,10 +26,10 @@ const { ME, order } = vi.hoisted(() => ({
 
 /**
  * Moving a note out of a shared notebook revokes the dropped members with a
- * delete-only unshare and rotates after that. The attachments the rotation
- * may bring forward must therefore be listed before anyone is dropped: a list
- * read after the unshare could hold a file the removed member put there, under
- * the key they still hold, and the re-key would present it as the owner's.
+ * delete-only unshare and rotates after that. The attachments the rotation may
+ * bring forward must therefore be listed before anyone is dropped: a list read
+ * after the unshare could hold a file the removed member put there, under the
+ * key they still hold, and the re-key would present it as the owner's.
  */
 
 const apiRequest = vi.fn();
@@ -209,8 +209,8 @@ describe('moving a note into a shared notebook the server could not be asked abo
    * row cannot name a notebook the server did not vouch for, and it must not
    * go on naming the one the note has left: the server goes by the row, and
    * would keep such a note away from a reader who had declined the old
-   * notebook even when its owner later shares it with them by itself.
-   * So `null`.
+   * notebook even when its owner later shares it with them by itself. So
+   * `null`.
    */
   it('a move into a notebook shared with nobody does not wait, and takes the OLD notebook off the row', async () => {
     const id = await aNoteIn('nb');

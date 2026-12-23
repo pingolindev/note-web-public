@@ -19,8 +19,6 @@
 /**
  * Where a dropped card's `sortOrder` goes.
  *
- * ## The trap
- *
  * The drag model is one flat list: `activeNotes()`, which the pointer handler
  * splices the dragged note into by its index in that list. The grid is two
  * grids: `.section-label` "Pinned" over one `.notes-grid`, then "Other notes"
@@ -44,13 +42,13 @@
  * survive a reload. A drag within one section is unaffected, which makes the
  * cross-section case easy to miss.
  *
- * ## The rule
+ * The rule:
  *
  * The dragged note's own section is the list. Neighbours come from it, the
  * renumber fallback renumbers it, and nothing in the other section is touched.
  * That is also exactly what the preview drew: the grid filters by `isPinned`,
  * so a pinned card dragged among the others is rendered at the end of the
- * pinned grid, and this lands it there. What you saw is what you get.
+ * pinned grid, and this lands it there.
  */
 
 /** The fields a drop needs. `NoteItem` satisfies this. */
@@ -70,11 +68,11 @@ export interface OrderableNote {
 /**
  * The grid's order, in one place.
  *
- * `sortedActiveNotes` in stores/notes.ts sorts with this, and
- * dropOrder.test.ts checks a plan by applying it and sorting with
- * this, so the test measures where a dropped card actually lands, not
- * merely which number was written. The two must not drift: `isPinned`
- * outranking `sortOrder` is the reason `planDrop` works per section.
+ * `sortedActiveNotes` in stores/notes.ts sorts with this, and dropOrder.test.ts
+ * checks a plan by applying it and sorting with this, so the test measures
+ * where a dropped card actually lands, not merely which number was written. The
+ * two must not drift: `isPinned` outranking `sortOrder` is the reason
+ * `planDrop` works per section.
  */
 export function compareNoteOrder(a: OrderableNote, b: OrderableNote): number {
   if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
@@ -183,11 +181,11 @@ export function isPositionOnly(content: Record<string, unknown>): boolean {
  * server refuses every write to it with 403 SHARE_PERMISSION_DENIED, and
  * correctly so.
  *
- * That matters for a drag because `sortOrder` lives inside the
- * owner's encrypted blob. There is nowhere else to put it, so a
- * recipient reordering a view-only note would preview the move, fail
- * the write, and watch the card slide back on the next sync. So the
- * gesture is not offered on such a note; this is what withdraws it.
+ * That matters for a drag because `sortOrder` lives inside the owner's
+ * encrypted blob. There is nowhere else to put it, so a recipient reordering
+ * a view-only note would preview the move, fail the write, and watch the
+ * card slide back on the next sync. So the gesture is not offered on such a
+ * note; this is what withdraws it.
  *
  * It governs reordering only. The note window asks lib/noteAccess
  * (`notesStore.isReadOnly`), which also knows a note this browser opened as
@@ -203,8 +201,6 @@ export function canWriteNote(share: { permission: 'edit' | 'view' } | undefined)
 /**
  * Whether a hover is allowed to reorder the preview.
  *
- * ## The oscillation this damps
- *
  * A swap puts the target card into the slot the dragged card just left (which
  * is usually right under the cursor), so on the next pointermove that card
  * claims the drop and the two trade back. The targets alternate, so a latch on
@@ -212,15 +208,13 @@ export function canWriteNote(share: { permission: 'edit' | 'view' } | undefined)
  * 1280px the targets run A, B, A, B … and the preview flips between two orders
  * 18 times: cards that hesitate and go back.
  *
- * ## And the freeze that damping it can cause
- *
  * Refusing any target index in the last three vacated slots is not enough on
  * its own: if a refusal returns without touching that list, and the list only
  * advances on a successful swap, a cursor sitting in a refused region can
  * never change anything, and the list can never age out. The drag goes dead
  * for the rest of the gesture.
  *
- * ## The rule
+ * The rule:
  *
  * The oscillation is driven by the layout moving under a still cursor, not by
  * where the cursor is. So the undo is refused only while the pointer is still
@@ -248,9 +242,9 @@ export interface SwapGate {
    * The second release is not optional. NotesView calls `releaseLatch` only
    * when the pointer reaches a different card, because treating a gutter or
    * the dragged card's own hole as "leaving" is half the jitter. With only two
-   * cards in play there is no different card to reach, so without it the
-   * latch would never clear and a pair could be swapped exactly once per drag:
-   * a note could not be moved back and forth past one other note.
+   * cards in play there is no different card to reach, so without it the latch
+   * would never clear and a pair could be swapped exactly once per drag: a
+   * note could not be moved back and forth past one other note.
    */
   latch: { targetId: string; at: Pointer } | null;
   vacated: VacatedSlot[];
@@ -302,15 +296,15 @@ export type SwapDecision =
 /**
  * Decide, and age the gate's own state.
  *
- * This mutates `gate` on every call, refusals included, on
- * purpose. A block that can only be cleared by the thing it
- * is blocking is a deadlock: the freeze described above.
+ * This mutates `gate` on every call, refusals included, on purpose. A block
+ * that can only be cleared by the thing it is blocking is a deadlock: the
+ * freeze described above.
  */
 export function considerSwap(gate: SwapGate, req: SwapRequest): SwapDecision {
   // Prune both blocks first, on the same rule, so neither can survive a call it
   // did not decide. The latch and the vacated list answer the same question:
-  // did the layout move under a still cursor, or did the user move? So they
-  // are released by the same evidence.
+  // did the layout move under a still cursor, or did the user move? So they are
+  // released by the same evidence.
   gate.vacated = gate.vacated.filter(v => distance(v.at, req.pointer) < UNDO_ZONE_PX);
   if (gate.latch && distance(gate.latch.at, req.pointer) >= UNDO_ZONE_PX) gate.latch = null;
 

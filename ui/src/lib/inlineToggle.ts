@@ -119,12 +119,12 @@ function contentRunMarkerSpans(text: string): Array<[number, number]> {
 
 /**
  * Pending exit: pressing a toggle at a run's content end moves only the
- * logical caret past the hidden closer, a position the DOM cannot hold
- * (the browser re-parks the caret inside the replace-widget cluster and
- * CM adopts it), so the next typed word would re-enter the run and the
- * "un-bold" click would read as doing nothing. The exit arms this field; the
- * next typed insert landing at or inside the closer is remapped past it.
- * Disarmed by any doc change or by moving the caret away.
+ * logical caret past the hidden closer, a position the DOM cannot hold (the
+ * browser re-parks the caret inside the replace-widget cluster and CM adopts
+ * it), so the next typed word would re-enter the run and the "un-bold" click
+ * would read as doing nothing. The exit arms this field; the next typed
+ * insert landing at or inside the closer is remapped past it. Disarmed by
+ * any doc change or by moving the caret away.
  */
 export const pendingExitEffect = StateEffect.define<number | null>();
 
@@ -161,10 +161,10 @@ export function activeInlineStyles(state: EditorState): ActiveInlineStyles {
   const line = state.doc.lineAt(sel.head);
   const head = sel.head - line.from;
   // Mask code spans first (their content is literal), then ask the same
-  // pairing parser the decorator and renderer use: the lookaround
-  // tables reject adjacency (`**two**` right against a pending pair) and
-  // would show no active style at exactly the moment the user presses
-  // the button.
+  // pairing parser the decorator and renderer use: the lookaround tables
+  // reject adjacency (`**two**` right against a pending pair) and would
+  // show no active style at exactly the moment the user presses the
+  // button.
   let text = line.text;
   for (const m of line.text.matchAll(/`([^`]+)`/g)) {
     const a = m.index!;

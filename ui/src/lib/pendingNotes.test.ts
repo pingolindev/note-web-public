@@ -33,8 +33,8 @@ describe('placing a note that has just been created', () => {
   });
 
   /**
-   * A note written offline is already on screen under this id; the
-   * create that finally lands must take its place, not sit above it.
+   * A note written offline is already on screen under this id; the create
+   * that finally lands must take its place, not sit above it.
    */
   it('replaces the offline row instead of duplicating it', () => {
     const list = [n('a'), n('queued', 'Shopping'), n('b')];

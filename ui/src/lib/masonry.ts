@@ -20,19 +20,15 @@
  * Keep-style stacking for the notes grid: cards pack tightly under one
  * another instead of aligning to rows.
  *
- * ## Why this exists rather than `columns:` or `grid-template-rows: masonry`
- *
- * CSS multi-column stacks beautifully and gets the reading order
- * wrong: multicol fills column 1 top-to-bottom, then column 2, so in
- * a date-sorted list the second-newest note sits below the newest
- * and the top-right card can be the 19th. Plain `display: grid`
- * fixes the order and flattens the stacking, which a Keep-like grid
- * needs. This restores the stacking without giving the order back.
+ * CSS multi-column stacks beautifully and gets the reading order wrong:
+ * multicol fills column 1 top-to-bottom, then column 2, so in a date-sorted
+ * list the second-newest note sits below the newest and the top-right card
+ * can be the 19th. Plain `display: grid` fixes the order and flattens the
+ * stacking, which a Keep-like grid needs. This restores the stacking without
+ * giving the order back.
  *
  * `grid-template-rows: masonry` would be the real answer and is not shippable:
  * Firefox-only, behind a flag.
- *
- * ## How it works
  *
  * The grid gets a small `grid-auto-rows` unit and each card spans however many
  * of those units its content needs. Auto-placement then fills columns
@@ -43,8 +39,6 @@
  * The span has to be computed from a measured height, so this is JS. It is
  * cheap: one `getBoundingClientRect` per card, batched in a single read pass
  * before any write, so it cannot thrash layout.
- *
- * ## Gaps
  *
  * `row-gap` is 0 and the gutter is baked into each span instead. A real
  * `row-gap` would apply between every one of the N auto-rows a card spans, not
@@ -141,8 +135,8 @@ export function attachMasonry(root: ParentNode = document): () => void {
       // everything, the row-aligned grid this file exists to replace.
       // Coalescing that first pass into a rAF therefore does not save work, it
       // paints the wrong layout for one frame and then re-packs: most cards
-      // move a moment after they appear, many into a different column, and
-      // the cards visibly fly around on load.
+      // move a moment after they appear, many into a different column, and the
+      // cards visibly fly around on load.
       //
       // This runs from the MutationObserver's callback, which is a microtask:
       // it is still inside the task that inserted the cards, so the spans are

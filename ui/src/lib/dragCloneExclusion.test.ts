@@ -25,9 +25,9 @@ import { join } from 'path';
  * touch it.
  *
  * `activateDrag` in NotesView.tsx lifts the card with `cloneNode(true)`, which
- * copies the class list AND the `data-note-id` attribute, then parents the
- * copy to `document.body` and rewrites its `left`/`top` on every pointermove.
- * So the floating card the user is holding satisfies `.note-card[data-note-id]`
+ * copies the class list and the `data-note-id` attribute, then parents the copy
+ * to `document.body` and rewrites its `left`/`top` on every pointermove. So the
+ * floating card the user is holding satisfies `.note-card[data-note-id]`
  * exactly as a grid card does. With that selector alone, lib/flip.ts would let
  * the clone's rect overwrite the real card's snapshot (same id, later in the
  * document) and give the clone itself a 600ms transform on every reorder,

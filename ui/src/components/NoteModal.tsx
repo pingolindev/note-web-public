@@ -81,6 +81,7 @@ import { caretInOneLine, oneLine } from '../lib/titleLine';
 import { registerBackHandler } from '../lib/backHandlers';
 import { t } from '../lib/i18n';
 import { Marked } from '../lib/i18n/Marked';
+import { errorLine } from '../lib/errorLine';
 
 /**
  * The sections `bottom-hidden` removes, as a selector list.
@@ -169,10 +170,10 @@ interface Props {
 }
 
 const NoteModal: Component<Props> = (props) => {
-  // Capture the note id up-front. Solid's `props` is a live proxy:
-  // when the parent flips `editingNote()` to null to unmount us, any
-  // cleanup code reading `noteId` crashes because `props.note`
-  // goes null before onCleanup runs.
+  // Capture the note id up-front. Solid's `props` is a live proxy: when
+  // the parent flips `editingNote()` to null to unmount us, any cleanup
+  // code reading `noteId` crashes because `props.note` goes null before
+  // onCleanup runs.
   const noteId = props.note.id;
   // Read once, as noteId is: the parent clears what it is derived from while
   // this window closes, and the close rules for a new note still need it.
@@ -188,8 +189,8 @@ const NoteModal: Component<Props> = (props) => {
   //
   // The global setting is the default; cycling here pins the open note. Coming
   // back round to whatever the global currently is un-pins it, so the note
-  // follows the default again; that reversal is the only way out, which is
-  // why the button keeps cycling through all three rather than toggling.
+  // follows the default again; that reversal is the only way out, which is why
+  // the button keeps cycling through all three rather than toggling.
   const globalMode = () => settingsStore.settings().editorMode;
   const noteMode = () => resolveMode(notebooksStore.editorModes(), noteId, globalMode());
   const notePinned = () => isPinned(notebooksStore.editorModes(), noteId, globalMode());
@@ -415,7 +416,7 @@ const NoteModal: Component<Props> = (props) => {
             if (cover) done = await notesStore.updateNote(noteId, { cover });
           }
         } catch (e) {
-          console.warn('[note] cover update failed', e);
+          console.warn('[note] cover update failed', errorLine(e));
         } finally {
           if (!done) coverGaveUp.add(attempt);
           coverBusy = false;
@@ -521,6 +522,34 @@ const NoteModal: Component<Props> = (props) => {
   const [createRefused, setCreateRefused] = createSignal<string | null>(null);
   /** Removed on close (emptied, or deleted before it was ever made): nothing more is saved. */
   let dropped = false;
+  // What the window holds unsaved, for a note deleted for good on another device meanwhile: its
+  // words are kept as a note of their own before the note goes (stores/notes `openWindowHolds`).
+  onMount(() => {
+    const unregister = notesStore.openWindowHolds(noteId, () => {
+      if (!dirty() || !created()) return null;
+      const now = snapNow();
+      return {
+        note: {
+          ...props.note,
+          title: now.title,
+          body: now.body,
+          ...(now.items ? { checklistItems: now.items.map(i => ({ text: i.text, checked: i.checked })) } : {}),
+          ...(board ? { boardState: board.state() } : {}),
+        },
+        saved: base().snap,
+      };
+    });
+    onCleanup(unregister);
+  });
+  // Deleted for good on another device (stores/notes `goneNotes`): nothing more is saved or
+  // stashed, and the draft goes. NotesView closes the window and says why.
+  createEffect(on(notesStore.goneNotes, (gone) => {
+    if (!gone.has(noteId)) return;
+    dropped = true;
+    setDirty(false);
+    stopDraftTimer();
+    void removeDraft(noteId);
+  }, { defer: true }));
 
   /**
    * Create the note now, with what the window holds. `evenIfEmpty`: for a tool
@@ -598,13 +627,12 @@ const NoteModal: Component<Props> = (props) => {
   let checklistHandle: ChecklistHandle | null = null;
   let titleField: HTMLTextAreaElement | undefined;
 
-  // A new note opens with the cursor in its title, so its first words
-  // are the title. Focused as the window mounts, which is inside the
-  // tap that opened it when this code is loaded: iOS and Android open
-  // the keyboard only for a field focused inside the tap. Before it
-  // is loaded, NotesView holds the keyboard with a stand-in field
-  // until now (lib/keepKeyboard holdKeyboard). The words the note
-  // opened with, if any, stay; the cursor goes after them.
+  // A new note opens with the cursor in its title, so its first words are the
+  // title. Focused as the window mounts, which is inside the tap that opened
+  // it when this code is loaded: iOS and Android open the keyboard only for a
+  // field focused inside the tap. Before it is loaded, NotesView holds the
+  // keyboard with a stand-in field until now (lib/keepKeyboard holdKeyboard).
+  // The words the note opened with, if any, stay; the cursor goes after them.
   onMount(() => {
     if (!isNew || !titleField) return;
     // At once, or on a Chromium phone once the window has grown out of what
@@ -618,11 +646,10 @@ const NoteModal: Component<Props> = (props) => {
     });
   });
 
-  // The title wraps onto as many lines as it needs: a
-  // one-row textarea as tall as its text, which stays one
-  // line of text (lib/titleLine). Measured again when its
-  // text changes, when its width does (the window resized
-  // or maximized) and once the app's face has loaded.
+  // The title wraps onto as many lines as it needs: a one-row textarea as
+  // tall as its text, which stays one line of text (lib/titleLine). Measured
+  // again when its text changes, when its width does (the window resized or
+  // maximized) and once the app's face has loaded.
   const fitTitle = () => {
     const el = titleField;
     if (!el) return;
@@ -945,8 +972,8 @@ const NoteModal: Component<Props> = (props) => {
         }
       }
     } finally {
-      // ALWAYS clear it. Without the finally, anything updateNote throws (
-      // a crypto failure, a network error, a rejected fetch) would leave `saving`
+      // Clear it in every case. Without the finally, anything updateNote throws (a
+      // crypto failure, a network error, a rejected fetch) would leave `saving`
       // true for the life of the modal, so the note would sit there reading
       // "Saving..." forever with nothing in flight.
       setSaving(false);
@@ -987,7 +1014,7 @@ const NoteModal: Component<Props> = (props) => {
       props.onClose();
       return;
     }
-    if (dirty()) saveNow().catch((e) => console.warn('[NoteModal] save on close failed', e));
+    if (dirty()) saveNow().catch((e) => console.warn('[NoteModal] save on close failed', errorLine(e)));
     props.onClose();
   };
 
@@ -1001,12 +1028,12 @@ const NoteModal: Component<Props> = (props) => {
   };
 
   /**
-   * Moving the whole note to Trash from inside the editor asks first,
-   * as deleting one attachment out of the same modal and delete-forever
-   * do: the app guards its large destructions as well as its small
-   * ones. The reversible path says so plainly; the permanent one in
-   * NotesView says the opposite, which is the distinction a native
-   * confirm() could never draw and the reason ConfirmDialog exists.
+   * Moving the whole note to Trash from inside the editor asks first, as
+   * deleting one attachment out of the same modal and delete-forever do: the
+   * app guards its large destructions as well as its small ones. The
+   * reversible path says so plainly; the permanent one in NotesView says the
+   * opposite, which is the distinction a native confirm() could never draw and
+   * the reason ConfirmDialog exists.
    */
   const handleDelete = async () => {
     // Not made yet: there is nothing to put in the Trash.
@@ -1044,9 +1071,9 @@ const NoteModal: Component<Props> = (props) => {
     if (e.key === 'Escape') close();
   };
 
-  // A pasted image or file is added to the note. Through the
-  // store, so its progress and any failure (too large, out
-  // of storage) show in the strip, not only in the console.
+  // A pasted image or file is added to the note. Through the store, so its
+  // progress and any failure (too large, out of storage) show in the strip,
+  // not only in the console.
   const handlePaste = (e: ClipboardEvent) => {
     if (readOnly()) return;
     const files = filesFromClipboard(e);
@@ -1063,8 +1090,8 @@ const NoteModal: Component<Props> = (props) => {
   };
 
   // Identity captured at component scope so openCollabSession (declared
-  // below, called from onMount) can see them too. Without this, strict-
-  // mode module code throws ReferenceError on first note open.
+  // below, called from onMount) can see them too. Without this,
+  // strict-mode module code throws ReferenceError on first note open.
   const me = authStore.user();
   const displayName = (me as any)?.display_name || me?.email || '';
   const myId = me?.id;
@@ -1102,10 +1129,10 @@ const NoteModal: Component<Props> = (props) => {
     // take it back when the keyboard goes.
     const unwatchKeyboard = watchKeyboard((up) => {
       if (!up) {
-        // The collapse must not be one-way: if nothing but the slim
-        // bar ever set this false again, one viewport shrink would
-        // strip every action off the note for the rest of its life.
-        // A hand-made collapse is the one thing that survives the
+        // The collapse must not be one-way: if nothing but the slim bar
+        // ever set this false again, one viewport shrink would strip
+        // every action off the note for the rest of its life. A
+        // hand-made collapse is the one thing that survives the
         // keyboard going away: the person meant it.
         if (!userCollapsed()) setBottomHidden(false);
         return;
@@ -1116,12 +1143,12 @@ const NoteModal: Component<Props> = (props) => {
       // all. The text fields (the label input above all) live in dialogs,
       // which `bottom-hidden` does not touch.
       //
-      // The guard stays anyway. It is cheap, it makes that failure
-      // impossible rather than merely unlikely, and `.note-modal-tools`
-      // can gain a focusable control at any time: the three buttons in it are
-      // focusable right now. The selector is exactly what the rule hides (see
-      // BOTTOM_HIDDEN_SECTIONS); anything else focused (the body editor,
-      // which is what this collapse is for) still yields the space.
+      // The guard stays anyway. It is cheap, it makes that failure impossible
+      // rather than merely unlikely, and `.note-modal-tools` can gain a
+      // focusable control at any time: the three buttons in it are focusable
+      // right now. The selector is exactly what the rule hides (see
+      // BOTTOM_HIDDEN_SECTIONS); anything else focused (the body editor, which
+      // is what this collapse is for) still yields the space.
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && focused.closest(BOTTOM_HIDDEN_SECTIONS)) {
         return;
@@ -1216,6 +1243,9 @@ const NoteModal: Component<Props> = (props) => {
         return;
       }
       if (r.status === 401 || r.status === 403 || r.status === 404) {
+        // Refused for a note this page holds as its own: it may have been deleted for good on
+        // another device. The page asks the server at once, and the window closes if so.
+        if (r.status !== 401 && lockHardFails === 0) notesStore.askWhetherGone(noteId);
         if (++lockHardFails >= 3) {
           stopLockTimers();
           console.warn('edit-lock heartbeat stopped: session or note is gone', r.status);
@@ -1263,17 +1293,17 @@ const NoteModal: Component<Props> = (props) => {
    * Opening a session costs an 88KB yjs chunk, a WebSocket and an AEAD
    * handshake, which would be paid on every text note, including the
    * overwhelming majority that have never been shared with anyone and
-   * therefore cannot have a second participant. Sharing state stands in
-   * for "a collaborator is possible": `isShared` is the server's own
+   * therefore cannot have a second participant. Sharing state stands in for
+   * "a collaborator is possible": `isShared` is the server's own
    * `shared_by_me`, and an inbox entry means someone shared it with us.
    */
   const canHaveCollaborators = () => {
-    // Read the live row, not props.note: the prop is the snapshot
-    // the modal opened with, so sharing a note you are already
-    // editing would never flip it and the owner's session would
-    // never open, and the peer would sit alone in the room
-    // ("Live", zero others) with no sync. The store read keeps
-    // this reactive, which the late-open effect below needs.
+    // Read the live row, not props.note: the prop is the snapshot the
+    // modal opened with, so sharing a note you are already editing would
+    // never flip it and the owner's session would never open, and the
+    // peer would sit alone in the room ("Live", zero others) with no
+    // sync. The store read keeps this reactive, which the late-open
+    // effect below needs.
     const live = notesStore.notes().find(n => n?.id === noteId);
     return !!(live ? live.isShared : props.note.isShared)
       // An incoming share makes a room only for a note its key opened.
@@ -1402,13 +1432,12 @@ const NoteModal: Component<Props> = (props) => {
   }));
 
   /**
-   * The people a card can be given to (lib/board/people). Everyone
-   * in the note who may change it adds themselves, by their share,
-   * when they open the board (joinBoard). The owner's device writes
-   * its own name, numbers the others, and takes "current" from
-   * someone whose share it took away; it adds no one, since its
-   * share list must not tell a decline, block or hold from no answer
-   * yet. Never an address. Again when sharing changes or the share
+   * The people a card can be given to (lib/board/people). Everyone in the note
+   * who may change it adds themselves, by their share, when they open the
+   * board (joinBoard). The owner's device writes its own name, numbers the
+   * others, and takes "current" from someone whose share it took away; it adds
+   * no one, since its share list must not tell a decline, block or hold from
+   * no answer yet. Never an address. Again when sharing changes or the share
    * panel closes: those values only, not every change to any note.
    */
   if (board) {
@@ -1457,10 +1486,10 @@ const NoteModal: Component<Props> = (props) => {
     remindersStore.markFiredLocal(r.id);
   };
   /**
-   * The card's current reminder goes, if it is this note's card
-   * reminder: a board's conflict copy names the original's
-   * reminders, which are never touched from the copy. One the
-   * page does not know yet is looked up on the server first.
+   * The card's current reminder goes, if it is this note's card reminder: a
+   * board's conflict copy names the original's reminders, which are never
+   * touched from the copy. One the page does not know yet is looked up on
+   * the server first.
    */
   const dropOldReminder = async (old: string | null) => {
     if (!old) return;

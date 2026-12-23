@@ -20,8 +20,6 @@
  * An invitation made before its reader had an account, finished when they
  * have one.
  *
- * ## What "unfinished" is
- *
  * Sharing a notebook with an address that has no account can seal nothing:
  * there is no key to seal to. The page keeps the address on the notebook's
  * standing list without a key, and the server keeps a keyless row for it on
@@ -29,8 +27,6 @@
  * address (at the reader's first read of the shares inbox). The notebook
  * itself is not shared at all: nothing could be sealed, so there is no
  * invitation yet.
- *
- * ## Why it has to be finished
  *
  * The standing list is what a new note is sealed to, and the fan-out asks the
  * directory for the key each person holds now. So once the address has an
@@ -40,7 +36,7 @@
  * to hold the note back by, which is the one thing the notebook's own share
  * is for (lib/notebookFirst).
  *
- * ## The rule
+ * The rule:
  *
  * - A standing entry saved without a key is never given one by the fan-out
  *   (`isUnfinished`; stores/notes `withCurrentDirectoryKeys`). Until its
@@ -54,15 +50,15 @@
  *   server has no item for it, the share was refused or did not go through)
  *   leaves the invitation waiting, with nothing sealed, to be tried again.
  *
- * ## The owner's word comes first
- *
- * Finishing is the page's work, done on its own time, and it takes a while:
- * a question to the directory, the notebook, each note. The owner can remove
+ * Finishing is the page's work, done on its own time, and it takes a while: a
+ * question to the directory, the notebook, each note. The owner can remove
  * that person in the middle of it. Were the list of who is waiting read once,
  * at the start, and the person written to the standing list with their keys
  * at the end (by the same write the Share panel uses for "add them back")
- * that write would lift the removal being carried through, and the person
- * who had just been removed would hold the notebook, key and all.
+ * that write would lift the removal being carried through, and the person who
+ * had just been removed would hold the notebook, key and all.
+ *
+ * So the notebook owner's word comes first:
  *
  * - Before each step the list is read again: someone no longer on it as
  *   waiting is not finished (`stillWaiting`).
@@ -79,6 +75,7 @@
 import type { NotebookShareRecipient } from '../stores/notebooks';
 import type { NotebookPermission } from './notebookItem';
 import type { DirectoryKeys } from './recipientKeys';
+import { errorLine } from './errorLine';
 
 /** Saved before its person had an account: nothing could be sealed for them. */
 export function isUnfinished(entry: { publicKey?: string | null }): boolean {
@@ -106,8 +103,8 @@ export interface FinishSteps {
   /**
    * The notebook's standing list as the server holds it now, read again; null
    * when it could not be read. This device's list is not the only one: another
-   * device of the owner's may have removed them, or finished their
-   * invitation, since it was read.
+   * device of the owner's may have removed them, or finished their invitation,
+   * since it was read.
    */
   serverStanding: (notebookId: string) => Promise<readonly NotebookShareRecipient[] | null>;
   /**
@@ -271,7 +268,7 @@ export async function finishWaitingIn(notebookId: string, steps: FinishSteps, tr
     try {
       unsent = await steps.shareNotes(notebookId, recipient, waiting);
     } catch (e) {
-      console.warn('[note] not all of the notes of an invitation could be shared; it is finished later', e);
+      console.warn('[note] not all of the notes of an invitation could be shared; it is finished later', errorLine(e));
     }
     // Removed while the notes were going out, or finished by the owner
     // meanwhile.

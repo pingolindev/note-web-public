@@ -51,10 +51,10 @@ export interface ImportedAttachment {
 export interface ImportedNote {
   title: string;
   body: string;
-  /** "text", "checklist" or "board" (a board only from a Pingolin backup). */
+  /** "text", "checklist" or "board" (a board from a Pingolin backup or a Trello board). */
   noteType: 'text' | 'checklist' | 'board';
   checklistItems: ImportedChecklistItem[] | null;
-  /** A board's own state, from a Pingolin backup (lib/board/model). */
+  /** A board's own state (lib/board/model), from a Pingolin backup or a Trello board. */
   boardState?: string;
   labels: string[];
   color: string | null;
@@ -116,12 +116,16 @@ export type ImportSource =
   | 'EVERNOTE'
   | 'STANDARD_NOTES'
   | 'PLAIN_TEXT'
+  /** A Trello board export: this page's own, not in the list the SDK writes (providerSpecs). */
+  | 'TRELLO'
   /** A Pingolin backup being restored, not a foreign file being imported. */
   | 'PINGOLIN_BACKUP';
 
 export type ImportProgress =
   | { kind: 'parsing'; current: number; total: number | null; currentTitle: string | null }
   | { kind: 'note'; note: ImportedNote }
+  /** A line for the import page's summary: something that did not come over as it was. */
+  | { kind: 'notice'; line: string }
   | { kind: 'done'; total: number }
   | { kind: 'error'; message: string };
 
@@ -143,5 +147,7 @@ export type ImportState =
       createdIds?: ReadonlySet<string>;
       /** Files that came with the notes (see ImportFiles). */
       files?: ImportFiles;
+      /** What the parser said did not come over as it was, a line each. */
+      notices?: string[];
     }
   | { kind: 'error'; message: string };

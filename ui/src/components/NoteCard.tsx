@@ -96,11 +96,10 @@ const NoteCard: Component<Props> = (props) => {
   const checkedCount = () => (props.note.checklistItems || []).filter(i => i.checked).length;
 
   const isDragged = () => notesStore.draggedId() === props.note.id;
-  // A note shared with `view` permission cannot be written, and a
-  // reorder is a write: `sortOrder` lives inside the owner's
-  // encrypted blob. Dragging one would preview the move, get a
-  // 403, and slide back on the next sync. So the gesture is
-  // withdrawn, and `.note-card[draggable="true"] { cursor: grab }`
+  // A note shared with `view` permission cannot be written, and a reorder is a
+  // write: `sortOrder` lives inside the owner's encrypted blob. Dragging one
+  // would preview the move, get a 403, and slide back on the next sync. So the
+  // gesture is withdrawn, and `.note-card[draggable="true"] { cursor: grab }`
   // means the card does not offer the grab cursor either.
   const isDraggable = () => props.viewMode === 'active'
     && !selectionStore.isSelectionMode()
@@ -113,8 +112,8 @@ const NoteCard: Component<Props> = (props) => {
   const cardClass = () => {
     let cls = 'note-card';
     // View class for CSS/tests that need to style or find cards per view.
-    // (On touch the action strip is display:none in every view (archive
-    // and trash included) because the selection bar carries those actions.)
+    // (On touch the action strip is display:none in every view (archive and
+    // trash included) because the selection bar carries those actions.)
     cls += ` view-${props.viewMode}`;
     if (isDragged()) cls += ' dragging';
     if (isSelected()) cls += ' selected';
@@ -213,9 +212,9 @@ const NoteCard: Component<Props> = (props) => {
          verbatim as `--note-color: null`, which makes the `color-mix()` in
          index.css invalid and drops the card's background entirely. */
       style={noteColorValue(props.note.color) ? { '--note-color': noteColorValue(props.note.color)! } : undefined}
-      // Explicit draggable=false: default is "auto" and some
-      // browsers still initiate HTML5 drag on text selections
-      // inside the card, which fights our pointer-event drag.
+      // Explicit draggable=false: default is "auto" and some browsers
+      // still initiate HTML5 drag on text selections inside the card,
+      // which fights our pointer-event drag.
       draggable={false}
       onClick={handleClick}
       onPointerDown={(e) => {

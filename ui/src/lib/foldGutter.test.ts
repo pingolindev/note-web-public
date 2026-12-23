@@ -26,9 +26,7 @@ import { foldCaretRange, foldOnLine } from './foldGutter';
 /**
  * Which lines get a fold caret (lib/foldGutter).
  *
- * A report showing the heading "Features" over the plain
- * line "Autocorrect", both with a caret: "In note, the collapse caret is
- * reproduced on elements below that shouldn't have the caret."
+ * A heading gets one; the plain line under it does not.
  */
 
 // The editor's language setup (NoteEditor), with the ```js language loaded up
@@ -92,7 +90,7 @@ const EVERY_BLOCK = [
 ].join('\n');
 
 describe('fold carets', () => {
-  it("the owner's note: only the heading, not the line under it", () => {
+  it("a heading over a paragraph: only the heading, not the line under it", () => {
     const state = open('# Features\nAutocorrect\nSuggestions');
     // What put the second caret there: lang-markdown folds the paragraph.
     expect(foldableLines(state)).toEqual([1, 2]);

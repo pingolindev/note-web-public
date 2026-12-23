@@ -17,12 +17,11 @@
  */
 
 /**
- * Note vault key v2, the re-key pass: this account's own notes and notebooks whose key
- * is still wrapped under vault key v1 get a fresh content key, wrapped under v2, through
- * the ordinary rotation (lib/shareUtils: everyone who has the item keeps it, nobody
- * is removed, attachments follow). A fresh key and not the same key wrapped again: the
- * server replaces an owner wrap only in a rotation, and a copy of the v1 wrap taken before
- * would otherwise open every later edit too.
+ * Note vault key v2, the re-key pass: this account's own notes and notebooks whose key is still
+ * wrapped under vault key v1 get a fresh content key, wrapped under v2, through the ordinary
+ * rotation (lib/shareUtils: everyone who has the item keeps it, nobody is removed, attachments
+ * follow). A fresh key and not the same key wrapped again: the server replaces an owner wrap only
+ * in a rotation, and a copy of the v1 wrap taken before would otherwise open every later edit too.
  *
  * Only while new vault writes go under v2 (lib/vaultWriter), a minute after the page loaded, one
  * item at a time, a few seconds apart, at most `maxPerLoad` a load, and in one tab of the browser
@@ -36,6 +35,7 @@ import { vaultV2Writes } from './vaultWriter';
 import { rotateContentKey, rotateNotebookContentKey } from './shareUtils';
 import { notesStore } from '../stores/notes';
 import { notebooksStore } from '../stores/notebooks';
+import { errorLine } from './errorLine';
 
 export interface RekeyTarget {
   kind: 'note' | 'notebook';
@@ -91,7 +91,7 @@ export async function runVaultRekey(opts: RekeyOptions = {}): Promise<{ rotated:
       try {
         ok = await notebooksStore.rewriteListWhole();
       } catch (e) {
-        console.warn('[note] vault v2 re-key: the notebook list was not moved this time', e);
+        console.warn('[note] vault v2 re-key: the notebook list was not moved this time', errorLine(e));
       }
       if (ok) rotated++;
       else failed++;
@@ -107,7 +107,7 @@ export async function runVaultRekey(opts: RekeyOptions = {}): Promise<{ rotated:
         const r = next.kind === 'note' ? await rotateContentKey(next.id) : await rotateNotebookContentKey(next.id);
         ok = r.rotated;
       } catch (e) {
-        console.warn('[note] vault v2 re-key: an item was not moved this time', e);
+        console.warn('[note] vault v2 re-key: an item was not moved this time', errorLine(e));
       }
       if (ok) rotated++;
       else failed++;

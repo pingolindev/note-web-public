@@ -33,15 +33,14 @@ interface Props {
 }
 
 /**
- * Article 16 DSA: notice and action, for anything shared with the
- * reader: a notebook's invitation (SharedNotebooks), a single
- * shared note (its card in Shared with me), and a note opened from
- * either (its Share panel). Article 16 attaches to being a hosting
- * service rather than to publishing, so it applies although notes
- * are shared only with named people: the person a note was shared
- * with is the only one who can encounter a note they did not
- * write. The reference the reader is given is what a copyright
- * notice quotes to name the item, since nobody here can read it.
+ * Article 16 DSA: notice and action, for anything shared with the reader: a
+ * notebook's invitation (SharedNotebooks), a single shared note (its card in
+ * Shared with me), and a note opened from either (its Share panel). Article 16
+ * attaches to being a hosting service rather than to publishing, so it applies
+ * although notes are shared only with named people: the person a note was
+ * shared with is the only one who can encounter a note they did not write. The
+ * reference the reader is given is what a copyright notice quotes to name the
+ * item, since nobody here can read it.
  */
 export const ShareReport: Component<Props> = (props) => {
   const [open, setOpen] = createSignal(props.startOpen ?? false);

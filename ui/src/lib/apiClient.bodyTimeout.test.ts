@@ -323,8 +323,8 @@ describe('a large answer on a slow link', () => {
  * and every byte delivered. The page works; whatever watches its requests
  * is told they failed, and cannot read what the page was served. Measured
  * in the page, the same GET six times each: `json()` finished 6 of 6; a
- * reader on the body 0 or 1; `tee`, `pipeThrough`, `pipeTo` and
- * `for await` 0 to 2; `json()` with a `clone()` read by a reader, 6 of 6.
+ * reader on the body 0 or 1; `tee`, `pipeThrough`, `pipeTo` and `for
+ * await` 0 to 2; `json()` with a `clone()` read by a reader, 6 of 6.
  */
 describe('how an answer is read', () => {
   type Used = { cloned: number; copyReaders: number; ownReaders: number; json: number; order: string[] };

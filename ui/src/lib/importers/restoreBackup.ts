@@ -70,10 +70,10 @@ export interface RestoreSummary {
  * and a backup with attachments is a .zip holding that JSON and the files
  * (lib/backupFiles.ts), so this branches on the content rather than the file
  * name. `needsPassphrase` lets the caller prompt and try again instead of
- * reporting a failure the user cannot act on, and `wrongPassphrase` says the
- * one given did not open it (the prompt then says so; the words of `error`
- * are the language shown, never something to match). `files` is where a zip's
- * files are read from, opened with the passphrase's files key when it is sealed.
+ * reporting a failure the user cannot act on, and `wrongPassphrase` says the one
+ * given did not open it (the prompt then says so; the words of `error` are the
+ * language shown, never something to match). `files` is where a zip's files are
+ * read from, opened with the passphrase's files key when it is sealed.
  */
 export async function readBackupFile(file: Blob, passphrase?: string): Promise<
   | { ok: true; backup: NoteBackup; files?: BackupFileSource }

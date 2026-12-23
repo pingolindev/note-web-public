@@ -22,15 +22,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * checkAuth in a shell: the app's copy of this account's kept trust is
- * folded in before the pins load, so the first share the inbox checks meets the
- * pins this account had before its last sign-out. And a pin taken afterwards
- * goes back to the app.
+ * checkAuth in a shell: the app's copy of this account's kept trust is folded
+ * in before the pins load, so the first share the inbox checks meets the pins
+ * this account had before its last sign-out. And a pin taken afterwards goes
+ * back to the app.
  *
  * The shells' sign-out wipe deletes the page's pins with the rest. A copy
- * folded in after the pins had loaded would sit unread in storage until
- * the next start, and the inbox would meet every sender as a first
- * contact.
+ * folded in after the pins had loaded would sit unread in storage until the
+ * next start, and the inbox would meet every sender as a first contact.
  */
 
 let sodium: typeof sodiumInit;

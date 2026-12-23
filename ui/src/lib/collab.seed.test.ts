@@ -33,8 +33,8 @@ describe('deterministic collab seed', () => {
     expect(hex).toBe('0101d79385fcfed4820600040104626f64790b68656c6c6f20776f726c6400');
   });
 
-  // Two devices seeding the same body
-  // independently converge to one copy, not two.
+  // Two devices seeding the same body independently converge to one copy, not
+  // two.
   it('is idempotent — two independent seeds of the same body merge to one copy', () => {
     const seed = deterministicSeedUpdate('hello world');
     const a = new Y.Doc();

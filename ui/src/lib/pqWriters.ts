@@ -1,9 +1,26 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 /**
- * Post-quantum writers: whether this page seals
- * share content keys to recipients' X-Wing keys beside the classical sealed boxes, and the
- * fields it adds. On everywhere (the sites and the app shells); localStorage `pq-seal-writers`
- * set to 'false' turns them off in this browser, except for a recipient held to seals:
- * that share is sealed whatever the switch says.
+ * Post-quantum writers: whether this page seals share content keys to recipients' X-Wing keys
+ * beside the classical sealed boxes, and the fields it adds. On everywhere (the sites and the
+ * app shells); localStorage `pq-seal-writers` set to 'false' turns them off in this browser,
+ * except for a recipient held to seals: that share is sealed whatever the switch says.
  */
 import { apiRequest } from './apiClient';
 import { sealShareKey } from './keyOps';
@@ -131,15 +148,15 @@ export function ruledShareSeal(
 /**
  * The seal fields for one share request (`pq_wrapped_key`, `pq_wrap_signature`), or none: when
  * writers are off, the recipient has no account or listed key, the listing names another
- * account than the one the classical box is for, or keyOps.sealShareKey declines.
- * `known`: what a lookup the caller already made listed (a re-key looks every holder up).
- * `alone`: the share goes as the seal alone: the caller leaves the classical box out.
+ * account than the one the classical box is for, or keyOps.sealShareKey declines. `known`:
+ * what a lookup the caller already made listed (a re-key looks every holder up). `alone`: the
+ * share goes as the seal alone: the caller leaves the classical box out.
  *
- * The writers' rule: to a recipient held to seals (their statement is kept
- * here, the store cannot say, or the directory just said `pq_only` or `no_classical_copy`) the
- * share is the seal alone
- * whatever readiness and this browser's switch say, and `none` when no seal could be made. Once
- * this account is held to pairs by its own kept statement, its seal goes only with both halves.
+ * The writers' rule: to a recipient held to seals (their statement is kept here, the store
+ * cannot say, or the directory just said `pq_only` or `no_classical_copy`) the share is the
+ * seal alone whatever readiness and this browser's switch say, and `none` when no seal could be
+ * made. Once this account is held to pairs by its own kept statement, its seal goes only with
+ * both halves.
  */
 export async function pqSealFieldsFor(
   contentKey: Uint8Array,
@@ -169,8 +186,8 @@ export async function pqSealFieldsFor(
   };
   // This browser's switch turns nothing off for a recipient held to seals.
   if ((!pqSealWritersEnabled() && !recipientHeld) || !listedForThem || !entry) return ruledShareSeal(null, ends);
-  // The seal's signature goes as a pair once the ML-DSA code is loaded; should it not load,
-  // the Ed25519 half goes alone, as before.
+  // The seal's signature goes as a pair once the ML-DSA code is loaded; should it not load, the
+  // Ed25519 half goes alone, as before.
   await ensureMlDsa().catch(() => {});
   const sealed = await sealShareKey({
     contentKey, itemId, generation, senderUserId, recipientUserId: recipient.userId,

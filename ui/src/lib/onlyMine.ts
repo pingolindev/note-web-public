@@ -19,25 +19,23 @@
 /**
  * "Only mine": the filter that leaves other people's notes out of the grid.
  *
- * The Notes grid is every live note in the store, whoever owns it, so
- * a note somebody shared sits between the reader's own. A recipient
- * has no private way to tidy it away: pin, archive, colour and labels
- * are part of the one content every recipient shares, so archiving
- * changes it for its owner, and a view-only recipient cannot do even
- * that. "Shared with me" shows what is theirs; this shows what is
- * ours.
+ * The Notes grid is every live note in the store, whoever owns it, so a note
+ * somebody shared sits between the reader's own. A recipient has no private
+ * way to tidy it away: pin, archive, colour and labels are part of the one
+ * content every recipient shares, so archiving changes it for its owner, and a
+ * view-only recipient cannot do even that. "Shared with me" shows what is
+ * theirs; this shows what is ours.
  *
- * What counts as "MINE"
- * The key that opened the note, never a row the server lists: a note our own
- * vault opened is ours whatever an inbox row says, so nothing a server serves
- * can put one of our own notes behind this filter. A note we share with
- * others is still ours. One whose origin is not known yet (a cache from
- * before the stamp, a wrap that does not open) is never hidden either: hiding
- * a note that turns out to be the reader's is the worse mistake.
+ * What counts as mine is decided by the key that opened the note, never by a
+ * row the server lists: a note our own vault opened is ours whatever an inbox
+ * row says, so nothing a server serves can put one of our own notes behind
+ * this filter. A note we share with others is still ours. One whose origin is
+ * not known yet (a cache from before the stamp, a wrap that does not open) is
+ * never hidden either: hiding a note that turns out to be the reader's is the
+ * worse mistake.
  *
- * Where it applies
- * The plain Notes grid only. Inside a notebook it would open an accepted
- * shared notebook empty; "Shared with me" is other people's notes by
+ * It applies to the plain Notes grid only. Inside a notebook it would open an
+ * accepted shared notebook empty; "Shared with me" is other people's notes by
  * definition; a reminder is the reader's own act on a note; and a search is
  * asked across everything the reader can open. Out of its place the choice is
  * kept, not cleared, for when the reader comes back.

@@ -22,11 +22,11 @@ import { bothVersions, joinedText } from './collabJoin';
 
 /**
  * A shared text note joins its live session before anything is bound to it
- * (lib/collab). Otherwise closing and reopening a shared note after live
- * edits would show its whole text twice ("base X fromOwner fromPeerbase X
- * fromOwner fromPeer"), and the window would save it so: a session that seeds
- * the stored text first and merges the room and the server's snapshot on top
- * holds the same words, reached by live edits, under other ids, so both stay.
+ * (lib/collab). A session that seeded the stored text first and merged the
+ * room and the server's snapshot on top showed a reopened note's whole text
+ * twice ("base X fromOwner fromPeerbase X fromOwner fromPeer"), and the window
+ * saved it so: the same words, reached by live edits, under other ids, so both
+ * stayed.
  *
  * Over a relay that forwards every frame to the room, as the server does, and
  * a server that keeps one snapshot (200) or none (204).

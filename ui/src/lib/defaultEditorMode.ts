@@ -17,10 +17,10 @@
  */
 
 /**
- * The default editor mode: one for the account, on every
- * device, unless a device keeps its own: a checkbox in
- * Settings, off by default, keeps the default per device, and
- * while it is off the account's default holds on all devices.
+ * The default editor mode: one for the account, on every device, unless a
+ * device keeps its own: a checkbox in Settings, off by default, keeps the
+ * default per device, and while it is off the account's default holds on all
+ * devices.
  *
  * The rule, with no storage, the same on the web, Android and iOS:
  *  - The account's default is `defaultEditorMode` in the encrypted metadata item

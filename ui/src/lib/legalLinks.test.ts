@@ -42,9 +42,9 @@ describe('the legal links in Settings', () => {
 });
 
 /**
- * Regional information (pingolin.com/regional): Australia's online safety codes ask it to be reachable from the
- * app (RES s 13(7)(b)), and India's Grievance Officer is on it. The words are the ones in the heading of
- * that page in each language.
+ * Regional information (pingolin.com/regional): Australia's online safety codes ask it to be
+ * reachable from the app (RES s 13(7)(b)), and India's Grievance Officer is on it. The words are
+ * the ones in the heading of that page in each language.
  */
 describe('the regional information link in Settings', () => {
   it('opens the page in the language shown, where the website has it, and the English page otherwise', () => {

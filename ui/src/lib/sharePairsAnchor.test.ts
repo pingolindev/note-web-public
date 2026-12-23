@@ -1,5 +1,23 @@
-// The anchor for Note's share seals: from the lowest generation at which this browser saw an
-// item's share seal with a verified ML-DSA half, a seal of that item without its half is refused
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The anchor for Note's share seals: from the lowest generation at which this browser saw an item's
+// share seal with a verified ML-DSA half, a seal of that item without its half is refused
 // (lib/keyOps); below it the Ed25519 half decides. The anchor only goes down, comes from nothing
 // but a verified half, and is kept like the pins.
 

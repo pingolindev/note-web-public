@@ -25,13 +25,13 @@
  * for word, for two notes from one sender, and on a phone the pair would fill
  * nearly half of the first screen.
  *
- * Two things are wrong there and they need different answers. The
- * duplication goes by grouping on the sender, because "2 notes from Alice"
- * is what the recipient actually has to act on; the per-note identity is
- * useless to them, they cannot open any of them. The jargon is handled here
- * rather than at the source: `reason` stays exactly as the store produced it
- * (it is the exact technical record, and `wrapTrust` is the verdict it came
- * from), and this module maps the verdict to a sentence and a next step.
+ * Two things are wrong there and they need different answers. The duplication
+ * goes by grouping on the sender, because "2 notes from Alice" is what the
+ * recipient actually has to act on; the per-note identity is useless to them,
+ * they cannot open any of them. The jargon is handled here rather than at the
+ * source: `reason` stays exactly as the store produced it (it is the exact
+ * technical record, and `wrapTrust` is the verdict it came from), and this
+ * module maps the verdict to a sentence and a next step.
  *
  * Kept as pure functions so the wording is testable without a DOM: the words
  * are the point.
@@ -72,8 +72,8 @@ export function plainReason(trust: WrapTrust): string {
     case 'invalid':
       return t('blockedShares.reasonNotConfirmed');
     case 'no-key':
-      // Shared before this account existed: the sender's Note
-      // finishes it by itself (lib/finishSingleInvitations, finishInvitations).
+      // Shared before this account existed: the sender's Note finishes it by
+      // itself (lib/finishSingleInvitations, finishInvitations).
       return t('blockedShares.reasonBeforeAccount');
     default:
       return t('blockedShares.reasonNotOnThisDevice');
@@ -81,10 +81,9 @@ export function plainReason(trust: WrapTrust): string {
 }
 
 /**
- * What the recipient can actually do. A banner with no next
- * step is furniture, which is why every row is dismissible,
- * but where re-sharing fixes it, say so, and where it does
- * not, say nothing rather than send them on an errand.
+ * What the recipient can actually do. A banner needs a next step, which is why
+ * every row can be dismissed, but where re-sharing fixes it, say so, and where
+ * it does not, say nothing rather than send them on an errand.
  */
 export function plainAdvice(trust: WrapTrust): string {
   switch (trust) {

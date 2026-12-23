@@ -26,11 +26,10 @@ import {
 /**
  * The lines of a selection that Hybrid shows as raw markdown (selectedLinesOf).
  *
- * In hybrid mode, copying and pasting some lines lost the first line's
- * markdown. Now every highlighted line shows its markdown, as in
- * Obsidian, on phones too.
- * On by revealSelectedLinesFacet (NoteEditor turns it on); where it
- * is off, the rule of revealLine.test.ts holds alone.
+ * In hybrid mode, copying and pasting some lines lost the first line's markdown.
+ * Now every highlighted line shows its markdown, as in Obsidian, on phones too.
+ * On by revealSelectedLinesFacet (NoteEditor turns it on); where it is off, the
+ * rule of revealLine.test.ts holds alone.
  */
 const DOC = '- [ ] one\nplain **two**\n- [ ] three\n```\ncode\n```\nlast';
 

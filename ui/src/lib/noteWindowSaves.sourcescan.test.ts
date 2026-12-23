@@ -25,11 +25,11 @@ import { join } from 'path';
  * DOM): what lib/openNoteBase, lib/checklistMerge and lib/noteAccess decide
  * is what the window does.
  *
- * A save is checked against the version the edit was made on, except in a text
- * note whose live session is connected, and the window takes in a newer version.
- * A checklist has no live session, so without the check a shared one would save
- * over the other person's change. A note shared to read only
- * opens read only.
+ * A save is checked against the version the edit was made on, except in a
+ * text note whose live session is connected, and the window takes in a
+ * newer version. A checklist has no live session, so without the check a
+ * shared one would save over the other person's change. A note shared to
+ * read only opens read only.
  */
 const SRC = join(__dirname, '..');
 /** Code, not prose: a comment must not satisfy a scan. */

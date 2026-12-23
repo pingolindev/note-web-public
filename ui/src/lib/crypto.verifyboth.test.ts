@@ -30,10 +30,10 @@ import {
 // Verify-both: mirrored from the mobile SDK's note-collab-sdk
 // `note_share_wrap_verify_both_tests`. The wrap sig binds content_key_version
 // (u32_le), and older signers hardcode 0; a verifier that passes the real
-// version must accept both a legacy-0 sig AND a sig signed under the real
-// version, so signers of either kind keep verifying.
-// The fallback is NOT a blanket accept: only the passed version and legacy 0 are
-// honored, so a server can't downgrade to an arbitrary non-zero version.
+// version must accept both a legacy-0 sig and a sig signed under the real
+// version, so signers of either kind keep verifying. The fallback is not a
+// blanket accept: only the passed version and legacy 0 are honored, so a server
+// can't downgrade to an arbitrary non-zero version.
 describe('note share-wrap verify-both (real-or-legacy content_key_version)', () => {
   beforeAll(async () => { await initCrypto(); });
 
@@ -91,9 +91,9 @@ describe('note share-wrap verify-both (real-or-legacy content_key_version)', () 
     expect(verifyNoteShareWrap(pub, sig5, params(7))).toBe(false);
   });
 
-  // The reader's rollback floor keys on the generation the sig
-  // actually verified under (verifyNoteShareWrapGen.effectiveGeneration), not
-  // the server-claimed one. Mirrors the SDK anti-laundering test.
+  // The reader's rollback floor keys on the generation the sig actually
+  // verified under (verifyNoteShareWrapGen.effectiveGeneration), not the
+  // server-claimed one. Mirrors the SDK anti-laundering test.
   it('reports the verified generation, not the claimed one (anti-laundering)', () => {
     const pub = loadKeypair();
 

@@ -1,9 +1,27 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 /**
  * Edge scrolling for a card dragged across a board on a phone, where one
  * column fills the screen: holding the card at a side brings the next column
  * in, a whole column at a time, as a swipe does there (index.css). The grid's
- * continuous edge scroll (lib/dragAutoScroll) passes a column too quickly on a
- * phone to stop in the one next to it.
+ * continuous edge scroll (lib/dragAutoScroll) passes a column too quickly on
+ * a phone to stop in the one next to it.
  */
 import type { EdgeAutoScroll } from '../dragAutoScroll';
 

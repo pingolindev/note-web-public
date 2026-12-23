@@ -23,7 +23,7 @@
  * passed in, so the dedicated worker, the main-thread fallback and the unit
  * tests all run exactly this code.
  *
- * ## v1 (legacy: read everywhere, not written by the web editor)
+ * v1 (legacy: read everywhere, not written by the web editor):
  *
  *     nonce(24) || XChaCha20-Poly1305-IETF(plaintext)      (no associated data)
  *
@@ -33,7 +33,7 @@
  * with a decrypt, plus a 1.5 s heap-growth stall on the first large op. v2
  * avoids all of that.
  *
- * ## v2 (chunked stream, what the web editor writes)
+ * v2 (chunked stream, what the web editor writes):
  *
  *     offset  size  field
  *     0       4     magic 0x50 0x4E 0x41 0x54 ("PNAT")

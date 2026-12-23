@@ -19,11 +19,10 @@
 /**
  * The Pingolin Note backup format: one shape, shared by every client.
  *
- * A client-specific export would carry its own subset of a
- * note under its own field names (`content` vs `body`,
- * snake_case vs camelCase), and none would carry enough to
- * rebuild a note, so the same account would produce different,
- * equally lossy answers depending on which device the user
+ * A client-specific export would carry its own subset of a note under its
+ * own field names (`content` vs `body`, snake_case vs camelCase), and none
+ * would carry enough to rebuild a note, so the same account would produce
+ * different, equally lossy answers depending on which device the user
  * reached for.
  *
  *   So: one envelope, defined here, with a version on it. A restore reads this
@@ -58,8 +57,8 @@ export interface BackupChecklistItem {
 
 /**
  * A note, whole. Field names match `NoteItem` in stores/notes.ts so the mapping
- * is a rename-free copy in both directions: casual renaming between formats
- * is how they diverge.
+ * is a rename-free copy in both directions: casual renaming between formats is
+ * how they diverge.
  */
 export interface BackupNote {
   /** Preserved so a re-import is idempotent: the server answers 409 for an
@@ -153,9 +152,8 @@ export interface NoteBackup {
    * them exists anywhere. Only the ids make that diagnosable; "6 note(s)"
    * leaves nobody able to say which.
    *
-   * These are ciphertext the account can no longer open,
-   * which under E2EE is not something the server can
-   * repair. So they are listed, never omitted silently.
+   * These are ciphertext the account can no longer open, which under E2EE is not
+   * something the server can repair. So they are listed, never omitted silently.
    */
   undecryptableNoteIds?: string[];
   counts: {

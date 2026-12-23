@@ -94,8 +94,8 @@ export function sameMinor(a: Minor | null | undefined, b: Minor | null | undefin
 }
 
 /**
- * The account site's "What happens to your location" page for an age group,
- * or null for a group that has none.
+ * The account site's "What happens to your location" page for an age
+ * group, or null for a group that has none.
  */
 export function aboutPagePath(ageGroup: string): string | null {
   switch (ageGroup) {
@@ -133,8 +133,9 @@ export function codeComplete(typed: string): boolean {
 }
 
 /**
- * The words for parent-approved accounts, in one place, in the language shown (lib/i18n):
- * getters, so each read words it now and a switch of language reaches them.
+ * The words for parent-approved accounts, in one place, in the language
+ * shown (lib/i18n): getters, so each read words it now and a switch of
+ * language reaches them.
  */
 export const FAMILY_COPY = {
   get awaitingTitle() { return t('family.awaitingTitle'); },

@@ -17,12 +17,11 @@
  */
 
 /**
- * An earlier identity's root. After an email reset and a restore the
- * account site seals each earlier identity's root under a key from this
- * account's current root; the page derives that identity's vault key
- * v2 from it and tries it with the other earlier vault keys. Without
- * it, what an identity wrote under v2 stayed closed after the restore:
- * its private key gives v1 only.
+ * An earlier identity's root. After an email reset and a restore the account
+ * site seals each earlier identity's root under a key from this account's
+ * current root; the page derives that identity's vault key v2 from it and tries
+ * it with the other earlier vault keys. Without it, what an identity wrote under
+ * v2 stayed closed after the restore: its private key gives v1 only.
  */
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import sodiumInit from 'libsodium-wrappers';

@@ -273,11 +273,11 @@ describe('the notebooks the server names', () => {
 
 /**
  * The server answers with one page of at most 500 rows, newest first. Taken
- * for the whole list, that one page would drop a notebook's own row first, since
- * it is among the oldest, and its acceptance would be struck on every device
- * and the notes past the cut evicted. So the inbox is read to its end, with
- * the cursor the server takes; one that cannot be read to its end is shown
- * as far as it was read and is not "the list".
+ * for the whole list, that one page would drop a notebook's own row first,
+ * since it is among the oldest, and its acceptance would be struck on every
+ * device and the notes past the cut evicted. So the inbox is read to its end,
+ * with the cursor the server takes; one that cannot be read to its end is
+ * shown as far as it was read and is not "the list".
  *
  * Every server in this block answers with the bare list, as one that predates
  * `has_more` does: the end is then inferred from the page's length. The block

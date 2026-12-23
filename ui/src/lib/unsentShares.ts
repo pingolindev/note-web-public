@@ -91,3 +91,10 @@ export function forgetUnsent(noteId: string, email: string): void {
   const kept = list.filter(e => !sameShare(e, noteId, email));
   if (kept.length !== list.length) save(kept);
 }
+
+/** The note is gone: nothing of it is sent again, to anyone. */
+export function forgetUnsentNote(noteId: string): void {
+  const list = unsentShares();
+  const kept = list.filter(e => e.noteId !== noteId);
+  if (kept.length !== list.length) save(kept);
+}

@@ -25,8 +25,8 @@ import { join } from 'path';
  * pinned in their source (these tests run without a DOM). The session joins
  * first (lib/collab, collab.join.test.ts); the window binds its editor only
  * then, and the editor takes the joined text in the transaction that binds it.
- * A session seeded and bound at once would show a reopened note's
- * text twice, and the window would save it so.
+ * A session seeded and bound at once showed a reopened note's text twice, and
+ * the window saved it so.
  */
 const SRC = join(__dirname, '..');
 /** Code, not prose: a comment must not satisfy a scan. */

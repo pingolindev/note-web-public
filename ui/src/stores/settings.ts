@@ -69,8 +69,8 @@ interface Settings {
   /**
    * Whether things move: the note window growing out of its card, cards
    * sliding, a board paging (lib/motion). On by default, phones included;
-   * per device, as a slow phone and a desktop may want
-   * different answers. The system's own "reduce motion" wins over it.
+   * per device, as a slow phone and a desktop may want different answers.
+   * The system's own "reduce motion" wins over it.
    */
   animations: boolean;
 }
@@ -78,14 +78,14 @@ interface Settings {
 const defaults: Settings = {
   theme: 'system',
   // Preview is the friendlier default for a note app: raw markdown
-  // symbols are hidden and formatting is rendered. Users who want
-  // the live-preview cursor-line behavior pick Hybrid, and power
-  // users pick Markdown.
+  // symbols are hidden and formatting is rendered. Users who want the
+  // live-preview cursor-line behavior pick Hybrid, and power users pick
+  // Markdown.
   editorMode: 'preview',
   editorModePerDevice: false,
   alwaysMaximize: false,
-  // The grid. Two columns on a phone is deliberate (the phone
-  // `.notes-grid` rule in index.css); one column is only ever chosen.
+  // The grid. Two columns on a phone is deliberate (the phone `.notes-grid`
+  // rule in index.css); one column is only ever chosen.
   layout: 'grid',
   // Defaults off, matching android and iOS. Typing markdown and having it
   // silently become formatting surprises people who just wanted the

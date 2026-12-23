@@ -31,8 +31,8 @@ import { ChangeSpec, EditorState, Text, TransactionSpec } from '@codemirror/stat
  * above it, as Google Keep's checklists do, by that item's marker width: two
  * spaces under "- ", three under "1. ". That stays inside the three-space rule
  * everything else uses (the editor, the cards, the phone apps), so a nested
- * item is still a list item everywhere. Outdent takes it back to the top.
- * Any other line moves by two spaces, as Tab always did there.
+ * item is still a list item everywhere. Outdent takes it back to the top. Any
+ * other line moves by two spaces, as Tab always did there.
  */
 
 const LIST_LINE = /^( {0,3})([-*+]|\d{1,9}[.)]) (?:\[[ xX]\] )?/;

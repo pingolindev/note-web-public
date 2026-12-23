@@ -28,8 +28,8 @@ import { watchKeyboard } from './keyboardWatcher';
  * baseline, past the 80% gate, and so would read as a keyboard. In the note
  * modal that would collapse every action on the note, and because
  * un-pinching is not a keyboard closing, nothing would bring them back: zoom
- * in to read your own note, zoom out, and pin/remind/share/copy/archive/
- * delete are gone.
+ * in to read your own note, zoom out, and
+ * pin/remind/share/copy/archive/delete are gone.
  *
  * The suite runs in the `node` environment (vitest.config.ts), so `window` is
  * built here. Four properties is the entire surface this module touches:
@@ -115,8 +115,8 @@ describe('watchKeyboard', () => {
     env.resize(486);                 // keyboard up
     expect(seen).toEqual([true]);
 
-    // Pinching while the keyboard is up must not report it as
-    // closed: freezing the signal is what the guard is for.
+    // Pinching while the keyboard is up must not report it as closed:
+    // freezing the signal is what the guard is for.
     env.resize(303.75, 1.6);
     expect(seen).toEqual([true]);
 

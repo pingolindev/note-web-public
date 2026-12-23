@@ -19,13 +19,12 @@
 /**
  * Links in a note: which addresses open, and where they sit in a line.
  *
- * A link in a note is a hyperlink in Preview and Hybrid. A note
- * can be someone else's (a share), so the address behind a link
- * is its author's choice, not ours. Only the web and mail open
- * (http, https, mailto); anything else stays text. javascript:
- * and data: would run in the app's origin, which holds the
- * decrypted notes, and file:, intent:, blob: and the rest reach
- * into the device.
+ * A link in a note is a hyperlink in Preview and Hybrid. A note can be
+ * someone else's (a share), so the address behind a link is its author's
+ * choice, not ours. Only the web and mail open (http, https, mailto);
+ * anything else stays text. javascript: and data: would run in the app's
+ * origin, which holds the decrypted notes, and file:, intent:, blob: and the
+ * rest reach into the device.
  *
  * One rule for every reader of it: the editor's decorations
  * (markdownDecorations), the renderer behind the cards and the drawn tables

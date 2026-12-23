@@ -37,21 +37,21 @@ import { Marked } from '../lib/i18n/Marked';
  * "Shared". None of these are decrypted; what the banner adds is that the
  * recipient knows a note exists and what to do about it.
  *
- * Grouped by sender, in the user's words. One row per share, each printing
- * the raw crypto verdict verbatim, would render two notes from one person as
+ * Grouped by sender, in the user's words. One row per share, each printing the
+ * raw crypto verdict verbatim, would render two notes from one person as
  * "Could not unwrap content key (wrong recipient or missing private key)"
  * twice, nearly half the first phone screen, with no next step. The wording
  * lives in lib/blockedShareSummary, where it is unit-tested; the technical
  * verdict is still available behind "Details" rather than deleted, because it
  * is the exact record and the only thing worth pasting into a support ticket.
  *
- * Every group is DISMISSIBLE, and that is not decoration. A share we refuse to
- * open is precisely the one the recipient can do nothing else about, since they
- * cannot fix the sender's keys, so without a dismiss the banner is permanent
- * furniture, which is worse than not reporting it at all. Dismissal goes
- * through the same sticky server-side endpoint as a normal share dismissal, so
- * it stays gone across reloads and devices; dismissing a group dismisses every
- * share in it, which is what "I have read this" means to the person clicking.
+ * Every group can be dismissed. A share we refuse to open is precisely the one
+ * the recipient can do nothing else about, since they cannot fix the sender's
+ * keys, so without a dismiss the banner would stay for good, which is worse
+ * than not reporting it at all. Dismissal goes through the same sticky
+ * server-side endpoint as a normal share dismissal, so it stays gone across
+ * reloads and devices; dismissing a group dismisses every share in it, which
+ * is what "I have read this" means to the person clicking.
  *
  * Sibling of <KeyChangeAlarms/>, which covers the narrower case of a sender
  * whose pinned key changed.

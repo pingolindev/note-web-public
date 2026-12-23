@@ -40,10 +40,9 @@ type Size = { w: number; h: number };
 const DOUBLE_TAP_ZOOM = 2.5;
 
 /**
- * A PDF attachment, full screen: its pages in one column
- * that scrolls, the page in view counted in the bar ("3
- * / 12"). Pinch, a trackpad pinch (ctrl + wheel) or a
- * double tap zooms; Download and Delete as for photos.
+ * A PDF attachment, full screen: its pages in one column that scrolls, the
+ * page in view counted in the bar ("3 / 12"). Pinch, a trackpad pinch
+ * (ctrl + wheel) or a double tap zooms; Download and Delete as for photos.
  *
  * pdf.js (lib/pdfView) is loaded with the first PDF. Only the pages near the
  * screen are drawn, and ones far from it let their canvas go, so a long PDF

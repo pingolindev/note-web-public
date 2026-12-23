@@ -135,8 +135,8 @@ describe('confirmations', () => {
   });
 
   it('Escape is captured, so it cannot also close what is behind the dialog', () => {
-    // NoteModal and NotesView both bind Escape to `document`, so closing the note
-    // and clearing the selection. `stopPropagation` does nothing between
+    // NoteModal and NotesView both bind Escape to `document`, so closing the
+    // note and clearing the selection. `stopPropagation` does nothing between
     // listeners on the same node, so a bubble-phase handler here would cancel
     // the dialog AND close the note under it with one keypress. Capture phase
     // plus stopImmediatePropagation is what makes the dialog modal in fact.

@@ -21,8 +21,8 @@
  * types, when Preview has "Interpret markdown" off.
  *
  * Its own module, apart from NoteEditor, so the wiring can be tested: the
- * wiring, not the rule, is where this can break: a filter that throws on
- * the second keystroke of every heading swallows the character and every one
+ * wiring, not the rule, is where this can break: a filter that throws on the
+ * second keystroke of every heading swallows the character and every one
  * after it. `@codemirror/state` is DOM-free, so a transaction-level test runs
  * in the plain node env.
  *
@@ -55,8 +55,8 @@ export function markdownEscaper(shouldEscape: () => boolean): Extension {
       if (inserted.toString().includes('\n')) return;
       // `toB` indexes the new document, `fromA` the old one. The two
       // coordinate spaces must be kept apart: `mapPos` maps a position
-      // forward, old to new, so handing it `toB` asks it to map a position
-      // it has no room for and it throws `Position N is out of range for
+      // forward, old to new, so handing it `toB` asks it to map a position it
+      // has no room for and it throws `Position N is out of range for
       // changeset of length N-1`. The throw comes back out through
       // `EditorState.update`, so the keystroke never applies at all.
       const line = tr.newDoc.lineAt(toB);
@@ -104,9 +104,8 @@ export function markdownEscaper(shouldEscape: () => boolean): Extension {
     // back with the character rather than leaving a lone backslash behind.
     // `sequential` puts the offsets above in the post-change document, which
     // is where they were measured. Returning [tr, spec] is the sanctioned
-    // shape: a filter is typed
-    // `(tr) => TransactionSpec | readonly TransactionSpec[]`, and a
-    // Transaction is itself a valid spec.
+    // shape: a filter is typed `(tr) => TransactionSpec | readonly
+    // TransactionSpec[]`, and a Transaction is itself a valid spec.
     return [tr, { changes: inserts, sequential: true, userEvent: 'input.type' }];
   });
 }

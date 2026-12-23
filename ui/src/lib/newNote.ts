@@ -21,18 +21,16 @@ import type { NoteItem } from '../stores/notes';
 /**
  * A new note is written in the note window and saved as it is written.
  *
- * There is no Save or Discard button. A new note is
- * created at its first words, in its text or its title,
- * and from then on saves itself 1.5 s after typing
- * stops, as any note being edited does. The bottom
- * toolbar is there from the very beginning, so a new
- * note has the same tools as any other.
+ * There is no Save or Discard button. A new note is created at its first words,
+ * in its text or its title, and from then on saves itself 1.5 s after typing
+ * stops, as any note being edited does. The bottom toolbar is there from the
+ * very beginning, so a new note has the same tools as any other.
  *
  * "New note" opens the note window on a note that does not exist yet. Its
- * first words create it, under the id the window opened with
- * (`createNote(…, freshId)`), and from then on it is an ordinary note. A note
- * nothing was written in is never created; one emptied again before it is
- * closed is removed, unless something hangs on it (a reminder, an attachment).
+ * first words create it, under the id the window opened with (`createNote(…,
+ * freshId)`), and from then on it is an ordinary note. A note nothing was
+ * written in is never created; one emptied again before it is closed is
+ * removed, unless something hangs on it (a reminder, an attachment).
  */
 
 export type NewNoteMode = 'text' | 'checklist' | 'board';

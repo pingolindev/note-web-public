@@ -245,13 +245,12 @@ export function renderMarkdown(md: string): string {
     if (checkMatch) {
       openList();
       const checked = checkMatch[1] !== ' ';
-      // The <label> wraps the input, because a bare
-      // `<input type="checkbox">` here has no accessible name, so a
-      // screen reader announces "checkbox, unchecked" and nothing about
-      // what it is for. The item's text is a sibling text node, not
-      // associated with the control. axe reports it as `label`, impact
-      // critical, once per task-list line rendered into a note card
-      // (`.note-card-preview > ul > li > input[type="checkbox"]`).
+      // The <label> wraps the input, because a bare `<input type="checkbox">`
+      // here has no accessible name, so a screen reader announces "checkbox,
+      // unchecked" and nothing about what it is for. The item's text is a
+      // sibling text node, not associated with the control. axe reports it as
+      // `label`, impact critical, once per task-list line rendered into a note
+      // card (`.note-card-preview > ul > li > input[type="checkbox"]`).
       //
       // `disabled` does NOT satisfy the rule.
       //
@@ -267,8 +266,8 @@ export function renderMarkdown(md: string): string {
       //
       // Safe for the round trip: htmlToMarkdown's `ul` case finds the input with
       // a depth-agnostic querySelector, `case 'input'` drops it, and the default
-      // case recurses through <label> to its text. Safe for styling too: the
-      // CSS is `li.check input[type="checkbox"]`, a descendant selector.
+      // case recurses through <label> to its text. Safe for styling too: the CSS
+      // is `li.check input[type="checkbox"]`, a descendant selector.
       out.push(
         `<li class="check${checked ? ' checked' : ''}${line[0] === ' ' ? ' nested' : ''}">` +
         `<label><input type="checkbox"${checked ? ' checked' : ''} disabled> ` +
@@ -432,8 +431,8 @@ function cellAlign(cell: string): '' | 'left' | 'right' | 'center' {
  * html profile without depending on whether `style` happens to be.
  *
  * Ragged rows are padded and over-long rows truncated to the header's width,
- * which is both what GFM says and what makes a truncated card body safe, since the
- * 500-character slice NoteCard renders can end anywhere.
+ * which is both what GFM says and what makes a truncated card body safe,
+ * since the 500-character slice NoteCard renders can end anywhere.
  */
 function renderTable(headers: string[], aligns: ReturnType<typeof cellAlign>[], rows: string[][]): string {
   const cell = (tag: 'th' | 'td', text: string, align: ReturnType<typeof cellAlign>): string =>

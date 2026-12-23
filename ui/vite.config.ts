@@ -21,13 +21,15 @@ import solidPlugin from 'vite-plugin-solid';
 import path from 'path';
 import { woff2Only } from './vite-woff2-only';
 import { licencePage } from './vite-licenses';
+import { DROPPED_CALLS, quietConsole } from './vite-quiet-console';
 
 // dist/licenses.html: the components this build ships (vite-licenses.ts).
 // Worker builds report theirs to the same page.
 const licences = licencePage();
 
 export default defineConfig({
-  plugins: [solidPlugin(), woff2Only(), licences.page],
+  plugins: [solidPlugin(), woff2Only(), licences.page, quietConsole()],
+  esbuild: { pure: DROPPED_CALLS },
   server: {
     port: 3003,
     headers: {
@@ -41,15 +43,14 @@ export default defineConfig({
     /**
      * Never inline a font, whatever its size.
      *
-     * Vite inlines any asset under `assetsInlineLimit` (4096 bytes by default)
-     * as a `data:` URI, and the editor's CSP (sent by the server that hosts
-     * it) says `font-src 'self'`, which does not permit `data:`. The browser refuses the font and the page
-     * carries on silently.
+     * Vite inlines any asset under `assetsInlineLimit` (4096 bytes by default) as a `data:` URI,
+     * and the editor's CSP (sent by the server that hosts it) says `font-src 'self'`, which does
+     * not permit `data:`. The browser refuses the font and the page carries on silently.
      *
      * One font is small enough to hit this: KaTeX_Size3, 3,641 bytes, where
      * the other 19 KaTeX faces are larger and are emitted as files. Inlined,
-     * it would make large delimiters (the tall parentheses, brackets, sums
-     * and integrals KaTeX draws at display size) fall back to a substitute on
+     * it would make large delimiters (the tall parentheses, brackets, sums and
+     * integrals KaTeX draws at display size) fall back to a substitute on
      * every client, announced only by a console error the native shells log as
      * `web console ERROR: Refused to load the font 'data:font/woff2;…'`.
      *
@@ -72,7 +73,7 @@ export default defineConfig({
   // falls back to the synchronous main-thread AEAD where Worker is unavailable.
   worker: {
     format: 'es',
-    plugins: () => [licences.worker()],
+    plugins: () => [licences.worker(), quietConsole()],
   },
   optimizeDeps: {
     include: ['libsodium-wrappers', 'libsodium-wrappers-sumo'],

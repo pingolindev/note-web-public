@@ -22,10 +22,10 @@ import { authStore } from './auth';
 
 /**
  * The signed-in account's own notes and notebooks a copyright takedown holds
- * (GET /api/v1/shares/taken-down). Such an
- * item can't be shared, or filed into a shared notebook, until the takedown is
- * lifted; the server refuses either way, and this lets the page say so before
- * anything is tried (the Share panel, the move into a notebook).
+ * (GET /api/v1/shares/taken-down). Such an item can't be shared, or filed into
+ * a shared notebook, until the takedown is lifted; the server refuses either
+ * way, and this lets the page say so before anything is tried (the Share
+ * panel, the move into a notebook).
  *
  * Read with every sync, and again after a share is refused for it. Kept in
  * memory only, for the account it was read for: another account signing in

@@ -24,10 +24,11 @@
 
 import type { EncryptedData } from '../lib/crypto';
 import { accountFetch } from '../lib/account';
+import { errorLine } from '../lib/errorLine';
 
-// libsodium loaded lazily: ~140 kB gzipped, only needed when the
-// auth flow has encrypted keys to process. Most app paths never
-// call processEncryptedKeys.
+// libsodium loaded lazily: ~140 kB gzipped, only needed when the auth
+// flow has encrypted keys to process. Most app paths never call
+// processEncryptedKeys.
 
 /**
  * Raw encrypted keys data from server response
@@ -175,7 +176,7 @@ export async function processEncryptedKeys(
     console.log('[Note] Cross-origin E2EE keys stored for federation');
     return clientKeyB64;
   } catch (err) {
-    console.error('[Note] Failed to process keys for federation:', err);
+    console.error('[Note] Failed to process keys for federation:', errorLine(err));
     return null;
   }
 }
@@ -206,8 +207,8 @@ export interface ClientKeyResponse {
 }
 
 /**
- * Retrieve client key and encrypted private key from server.
- * The encrypted private key enables cross-origin E2EE.
+ * Retrieve client key and encrypted private key from server. The
+ * encrypted private key enables cross-origin E2EE.
  *
  * @param apiUrl - Base API URL
  * @returns Client key data or null if not found
@@ -262,8 +263,8 @@ export async function processAndPersistKeys(
 
     return true;
   } catch {
-    // Key decryption failed, user may need to re-register
-    // Continue login but E2EE features won't work
+    // Key decryption failed: sign-in goes on, without end-to-end
+    // encryption
     return false;
   }
 }

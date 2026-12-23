@@ -121,7 +121,8 @@ function page(hash: string, hostname = DEV) {
   };
 }
 
-// v1's vectors carry no ML-DSA half: these cases run with no ML-DSA key (the cases with a half have one).
+// v1's vectors carry no ML-DSA half: these cases run with no ML-DSA key (the cases with a half
+// have one).
 const run = (p: ReturnType<typeof page>) =>
   forget.runForgetAccount(p, { nowSecs: () => v.verify_at, keysByHost: { [DEV]: v.public_keys_hex }, mldsaKeysByHost: {} });
 

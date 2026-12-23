@@ -19,12 +19,12 @@
 /**
  * "Don't show again" for the notice about notes locked by a password reset.
  *
- * The notice about notes lost after a password reset can be dismissed
- * for good. It is persistent on purpose (a reminder that vanishes is
- * how the recovery key gets thrown away), so it hides only for the
- * notes it was dismissed for: a later reset that locks other notes is
- * a new loss, and the notice comes back for it. Restoring stays where
- * the notice points (Account → Settings), dismissed or not.
+ * The notice about notes lost after a password reset can be dismissed for good.
+ * It is persistent on purpose (a reminder that vanishes is how the recovery key
+ * gets thrown away), so it hides only for the notes it was dismissed for: a
+ * later reset that locks other notes is a new loss, and the notice comes back
+ * for it. Restoring stays where the notice points (Account → Settings),
+ * dismissed or not.
  *
  * Kept per account on this device, as the shares inbox keeps what was seen.
  */

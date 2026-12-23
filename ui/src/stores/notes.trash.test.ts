@@ -26,16 +26,16 @@ const { ME, OTHER, marks } = vi.hoisted(() => ({
 }));
 
 /**
- * The Trash shows what the server holds in it, not only what this page load
- * saw go there.
+ * The Trash shows what the server holds in it, not only what this page load saw
+ * go there.
  *
  * This browser's cache keeps no trashed note (the sync and deleteNote drop it),
  * a page load's memory starts from that cache, and a pull from the cursor
- * brings only what changed since. From those alone the Trash would hold what one page load saw go
- * there, and be empty at the next. Shown, the Trash asks for a full pull,
- * which brings every row, the trash included. "Delete forever" asks the server
- * to delete the note: taken off this page alone, it would stay in the server's
- * Trash, and that pull would bring it back.
+ * brings only what changed since. From those alone the Trash would hold what
+ * one page load saw go there, and be empty at the next. Shown, the Trash asks
+ * for a full pull, which brings every row, the trash included. "Delete forever"
+ * asks the server to delete the note: taken off this page alone, it would stay
+ * in the server's Trash, and that pull would bring it back.
  */
 
 function memoryStorage(): Storage {
@@ -167,7 +167,8 @@ describe('the Trash', () => {
   it('on a page load after the one that trashed the notes, shown, pulls in full and holds them all', async () => {
     await boot();
     await notesStore.sync();
-    // The page load starts without them, and the pull from the cursor brings nothing: an empty Trash.
+    // The page load starts without them, and the pull from the cursor brings nothing: an empty
+    // Trash.
     expect(pulls()[0]).not.toContain(FULL);
     expect(trashed()).toEqual([]);
     expect(notesStore.trashComplete()).toBe(false);

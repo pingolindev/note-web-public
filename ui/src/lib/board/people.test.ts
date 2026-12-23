@@ -34,12 +34,12 @@ const everythingAbout = (doc: Y.Doc) => JSON.stringify(metaPeopleForTests(doc));
 
 describe('who is in a note', () => {
   /**
-   * The sharer gets the same answer whether someone declined, blocked
-   * them, is waiting for a parent's approval, or has not acted yet (Note's rule,
-   * share_by_email). So no one's device lists people from the owner's
-   * share list: each person adds themselves when they open the board.
-   * Someone who never opens it (whyever) is never listed, and someone
-   * who leaves by themselves looks to everyone else as if they stayed.
+   * The sharer gets the same answer whether someone declined, blocked them,
+   * is waiting for a parent's approval, or has not acted yet (Note's rule,
+   * share_by_email). So no one's device lists people from the owner's share
+   * list: each person adds themselves when they open the board. Someone who
+   * never opens it (whyever) is never listed, and someone who leaves by
+   * themselves looks to everyone else as if they stayed.
    */
   it('is the owner, and each person who opened the board themselves; the owner\'s shares add no one', () => {
     const doc = loadBoard(newBoardState(['To do']));

@@ -27,11 +27,11 @@ import { LINK_ATTRIBUTE } from './noteLinks';
 /**
  * Links as the editor draws them in Preview and Hybrid.
  *
- * A link in a note is a hyperlink in Preview and Hybrid.
- * A link that opens is a span carrying its address (LINK_ATTRIBUTE), which
- * lib/linkOpen opens on a tap. Its target decides: http, https and mailto
- * open; any other leaves the label as plain text. On a line Hybrid shows as
- * markdown, a link keeps its colour and loses its address: a tap there edits.
+ * A link in a note is a hyperlink in Preview and Hybrid. A link that opens is
+ * a span carrying its address (LINK_ATTRIBUTE), which lib/linkOpen opens on a
+ * tap. Its target decides: http, https and mailto open; any other leaves the
+ * label as plain text. On a line Hybrid shows as markdown, a link keeps its
+ * colour and loses its address: a tap there edits.
  */
 
 interface Drawn {

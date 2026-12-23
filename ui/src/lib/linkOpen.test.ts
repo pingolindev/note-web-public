@@ -24,8 +24,8 @@ import { LINK_ATTRIBUTE } from './noteLinks';
 
 /**
  * A tap on a link opens it; a long press or a scroll does not (lib/linkOpen).
- * The opening itself needs a DOM and a browser, so it is not covered here:
- * it has to be checked in the note window in a browser and on a phone.
+ * The opening itself needs a DOM and a browser, so it is not covered here: it
+ * has to be checked in the note window in a browser and on a phone.
  */
 
 const src = join(__dirname, '..');

@@ -23,8 +23,8 @@ import { join } from 'path';
 /**
  * How NotesView drives edge auto-scroll (lib/dragAutoScroll.ts).
  *
- * The loop itself is tested in dragAutoScroll.test.ts. What can only be
- * read here is the wiring, and each piece of it fails silently when lost:
+ * The loop itself is tested in dragAutoScroll.test.ts. What can only be read
+ * here is the wiring, and each piece of it fails silently when lost:
  *
  * - a drag that ends by any route and leaves the loop running keeps scrolling
  *   the list after the card is down;
@@ -90,10 +90,10 @@ describe('NotesView wiring of edge auto-scroll', () => {
   });
 
   it('no scroll anchoring on the board while a card is held', () => {
-    // With it, a swap at the top of the screen would shift the whole
-    // board by the anchor card's move (up to 81px measured, scrolling up
-    // on a phone grid). Scoped to the drag: outside one, anchoring is
-    // what keeps the board still when something above changes height.
+    // With it, a swap at the top of the screen would shift the whole board by
+    // the anchor card's move (up to 81px measured, scrolling up on a phone
+    // grid). Scoped to the drag: outside one, anchoring is what keeps the
+    // board still when something above changes height.
     expect(CSS).toMatch(/body\.notes-dragging \.keep-main\s*\{\s*overflow-anchor:\s*none;\s*\}/);
     expect(CSS).not.toMatch(/(^|\n)\.keep-main\s*\{[^}]*overflow-anchor/);
   });

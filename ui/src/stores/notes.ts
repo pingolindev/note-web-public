@@ -45,7 +45,8 @@ import {
 } from '../lib/finishSingleInvitations';
 import { takeShellSeals } from '../lib/keptTrust';
 import { ownerSharesSettled } from '../lib/ownerShareInFlight';
-import { forgetUnsent, rememberUnsent, RETRYABLE, unsentShares } from '../lib/unsentShares';
+import { forgetUnsent, forgetUnsentNote, rememberUnsent, RETRYABLE, unsentShares } from '../lib/unsentShares';
+import { unsentWords, wordsChanged, type Words } from '../lib/goneWords';
 import { forgetTakeBack, notesToTakeBack, rememberTakeBack } from '../lib/notesToTakeBack';
 import { listAttachmentsForRekey } from '../lib/attachmentUpload';
 import { needsKeyLookup, recipientsForNewNote, withLookedUpKeys, type FanOutRecipient } from '../lib/notebookFanOut';
@@ -69,11 +70,12 @@ import {
   nextUpdate, type UpdateBase,
 } from '../lib/pendingNotes';
 import { mergeNotes } from '../lib/noteMerge';
-import { isAccountStop, isStopped, scopedGetItem, scopedRemoveItem, scopedSetItem, tryCanonicalAccountId } from '../lib/account';
+import { getTabAccount, isAccountStop, isStopped, scopedGetItem, scopedRemoveItem, scopedSetItem, tryCanonicalAccountId } from '../lib/account';
 import { awaitingParentRefusal } from '../lib/family';
 import { registerOwnNoteCheck } from '../lib/ownNotes';
 import { firstByKey } from '../lib/listIndex';
 import { oneAtATime, type RunControl } from '../lib/oneAtATime';
+import { errorLine } from '../lib/errorLine';
 
 /**
  * Stale-tab fence for the note cache.
@@ -81,8 +83,8 @@ import { oneAtATime, type RunControl } from '../lib/oneAtATime';
  * Tabs of one account share its note cache and pending-edit queue. A tab left
  * open under account A after account B logs in (same origin → shared cookie)
  * still holds A's in-memory identity and vault key, and must not write A's
- * plaintext snapshot (e.g. through the post-5xx offline-queue path below)
- * once the browser's cache belongs to B: B's sign-in wipes A's data, and a late
+ * plaintext snapshot (e.g. through the post-5xx offline-queue path below) once
+ * the browser's cache belongs to B: B's sign-in wipes A's data, and a late
  * write would bring it back.
  *
  * `authStore.user()?.id` is this tab's authenticated identity (in-memory,
@@ -98,8 +100,8 @@ export function ownsSharedCache(): boolean {
   const owner = tryCanonicalAccountId(getCachedOwner());
   // Strict when this tab is authenticated: a logged-in tab may only write the
   // shared cache when it still matches the browser's cache owner. Blocking the
-  // no-owner window too (tabUser set, owner null) closes a stale-tab race where
-  // a wipe cleared OWNER_KEY out from under a tab still holding A's identity +
+  // no-owner window too (tabUser set, owner null) closes a stale-tab race where a
+  // wipe cleared OWNER_KEY out from under a tab still holding A's identity +
   // vault key. Unauthenticated (no tabUser) still falls through so first-login /
   // pre-owner queueing keeps working: checkAuth sets OWNER_KEY *before* setUser,
   // so a legitimately authenticated tab never sees a null owner.
@@ -163,11 +165,10 @@ export interface NoteItem {
    *  - Rendered, on the inbox card: its presence is what says a note arrived
    *    as part of a notebook somebody shared, rather than on its own.
    *
-   * So the UI depends on it: dropping it from a decode path
-   * silently empties a shared notebook and silently removes the
-   * "from <notebook>" clause, with nothing failing. `noteDb`
-   * keeps it for free (`putNote` structured-clones the whole
-   * NoteItem), and the inbox re-decodes it on every fetch.
+   * So the UI depends on it: dropping it from a decode path silently empties a
+   * shared notebook and silently removes the "from <notebook>" clause, with
+   * nothing failing. `noteDb` keeps it for free (`putNote` structured-clones
+   * the whole NoteItem), and the inbox re-decodes it on every fetch.
    *
    * Still never to be matched against one of our notebook ids; see
    * [receiveNotebookId] for why the two ids stay separate.
@@ -218,8 +219,8 @@ export interface NoteItem {
    * note) or an accepted share's key ('share'). A note is sealed with the key
    * that opened it: one opened through the vault is never saved, or edited
    * live, under a share's key, whatever the inbox holds. Absent on caches
-   * written by older builds; [openedWith] then decides from the key the
-   * note holds.
+   * written by older builds; [openedWith] then decides from the key the note
+   * holds.
    */
   openedVia?: 'vault' | 'share';
   /**
@@ -314,10 +315,10 @@ interface NewNoteContent {
 /**
  * The grid row for a note this client just wrote.
  *
- * Shared by both outcomes of a create (the one the server accepted and the
- * one queued offline) so the two rows cannot drift into different shapes.
- * That matters because the queued row is later replaced by the accepted one:
- * if they disagreed about a field, a note would visibly change when it synced.
+ * Shared by both outcomes of a create (the one the server accepted and the one
+ * queued offline) so the two rows cannot drift into different shapes. That
+ * matters because the queued row is later replaced by the accepted one: if
+ * they disagreed about a field, a note would visibly change when it synced.
  *
  * Server-assigned fields (`version`, timestamps) come in via [over] once the
  * server has spoken. A note still sitting in the offline queue has none of
@@ -410,6 +411,13 @@ interface SyncResponse {
    *  a count moved on another one. Absent when we have shared nothing, and
    *  absent on the fast path; both mean "no information", never "zero". */
   share_counts?: Record<string, number>;
+  /** With `purged_since` only: the server's time, this pull's next
+   *  `purged_since` once every page is read. Absent on the fast path. */
+  server_time?: string;
+  /** Ids of this account's own items deleted for good since `purged_since`. */
+  purged?: string[];
+  /** The records this device may need are no longer kept: a full pull, then drop what it lacks. */
+  reconcile?: boolean;
 }
 
 const [notes, setNotes] = createSignal<NoteItem[]>([]);
@@ -493,20 +501,18 @@ const [noteLimitReached, setNoteLimitReached] = createSignal(false);
 /**
  * The free plan's shared notes (its `max_shared_items`) when a restore just
  * brought a note back without its people: it would have made one shared note
- * too many.
- * NotesView says so once; null when there is nothing to say.
+ * too many. NotesView says so once; null when there is nothing to say.
  */
 const [restoredUnshared, setRestoredUnshared] = createSignal<number | null>(null);
 /**
  * Ids of rows the server sent that this client could not open.
  *
- * `decryptServerItem` returns null when a note will not decrypt and
- * the sync loop does `if (!note) continue`, so such a row simply never
- * enters the store. That is the right thing for the grid (there is
- * nothing to draw) but it makes the notes invisible to everything
- * downstream, including the backup: export takes `notesStore.notes()`,
- * so without this set a note the client cannot read would be absent
- * from a file offered as a complete copy of the account.
+ * `decryptServerItem` returns null when a note will not decrypt and the sync
+ * loop does `if (!note) continue`, so such a row simply never enters the store.
+ * That is the right thing for the grid (there is nothing to draw) but it makes
+ * the notes invisible to everything downstream, including the backup: export
+ * takes `notesStore.notes()`, so without this set a note the client cannot read
+ * would be absent from a file offered as a complete copy of the account.
  *
  * A Set rather than a count because it survives re-sync: the same ids fail
  * again each time, and re-adding them must not inflate the number.
@@ -518,13 +524,13 @@ const [undecryptableIds, setUndecryptableIds] = createSignal<Set<string>>(new Se
  * password reset leaves behind, since the vault key is derived from the account
  * keypair the reset replaces.
  *
- * A subset of what `undecryptableIds` would say, kept apart because the two
- * are read for different things: the backup needs every unreadable row, while
- * the "locked notes" banner must not count a note somebody shared with us
- * (theirs to fix, and <BlockedShares/> already speaks for it). Fed from two
- * places: the sync, for rows it could not open, and a check of the cached
- * notes' wraps (lockedOwnFromCache), because on a browser that already held the
- * notes the sync cursor is past them and they never come back to fail.
+ * A subset of what `undecryptableIds` would say, kept apart because the two are
+ * read for different things: the backup needs every unreadable row, while the
+ * "locked notes" banner must not count a note somebody shared with us (theirs
+ * to fix, and <BlockedShares/> already speaks for it). Fed from two places: the
+ * sync, for rows it could not open, and a check of the cached notes' wraps
+ * (lockedOwnFromCache), because on a browser that already held the notes the
+ * sync cursor is past them and they never come back to fail.
  *
  * Without it a reset account would open Note to the new-account empty state,
  * and a user who read that as "everything is gone" might throw away the
@@ -555,6 +561,34 @@ const OPENED_VIA_PULLED_KEY = 'pingolin_note_opened_via_pulled';
 /** The account this page completed that pull for: a browser whose storage
  *  cannot keep the mark pulls in full once per load, not at every sync. */
 let openedViaPulledFor: string | null = null;
+
+/**
+ * The server's time of this account's last complete pull here, sent as `purged_since`. The next
+ * pull brings the ids of the notes deleted for good since then, which rows alone never show: a
+ * device that was offline or closed while a note went to the trash and was deleted kept it for
+ * good. Stored like the cursor, only while this tab owns the cache.
+ */
+const PURGED_SINCE_KEY = 'pingolin_note_purged_since';
+/** This tab's own copy, kept when it may not store it: the account and the time. */
+let purgedSinceHere: { account: string | null; at: string | null } = { account: null, at: null };
+/** The notes this page dropped last because the server no longer holds them: NotesView closes their window. */
+const [goneNotes, setGoneNotes] = createSignal<ReadonlySet<string>>(new Set());
+/** When this page last asked about a refused note, by note id: once a minute at most. */
+const askedWhetherGone = new Map<string, number>();
+/**
+ * How long before the server's time a reconcile leaves a note alone: the server's own overlap for
+ * its records. A pull's rows come from a replica that may not have a change the server confirmed in
+ * that time; a note gone in it is named by a record on the next pull.
+ */
+const RECONCILE_SPARES_MS = 10 * 60 * 1000;
+
+/** What an open note window holds that it has not saved: the note as the window has it now, and its words as last saved. */
+export interface WindowWords {
+  note: NoteItem;
+  saved: Words;
+}
+/** The open note windows that can say what they hold unsaved, by note id (NoteModal registers each). */
+const openWindows = new Map<string, () => WindowWords | null>();
 
 /** The account whose locked set is in memory, or null before hydration. */
 let lockedOwnFor: string | null = null;
@@ -677,11 +711,11 @@ let flushing: Promise<void> | null = null;
 let lockedCacheChecked = false;
 
 /**
- * Note ids with a direct save in flight. Saves are local-first: the
- * edit is written to the pending store before the network attempt and
- * removed when the server confirms, so a drain that fires mid-save (they
- * hang off every sync trigger) would read the pre-written entry and replay
- * the same edit concurrently: two PUTs, and the 409 machinery would fork a
+ * Note ids with a direct save in flight. Saves are local-first: the edit
+ * is written to the pending store before the network attempt and removed
+ * when the server confirms, so a drain that fires mid-save (they hang off
+ * every sync trigger) would read the pre-written entry and replay the same
+ * edit concurrently: two PUTs, and the 409 machinery would fork a
  * duplicate "conflict copy" of a note that never conflicted. The drain
  * skips these ids; the entry is still there for the next drain if the
  * direct save dies with the process.
@@ -701,9 +735,9 @@ const deletedWhileSaving = new Set<string>();
  * How a queued update goes again: checked against the version it was made on,
  * and, when the server has moved on, put together with the newer version
  * (lib/noteMerge) and saved on it; only a real clash is kept as a copy. Sent
- * on whatever the store holds instead, as it is, it would replace what changed
- * elsewhere meanwhile: on a page's first load the sync comes before the
- * replay, so the store holds the server's newer row by then. An entry an
+ * on whatever the store holds instead, as it is, it would replace what
+ * changed elsewhere meanwhile: on a page's first load the sync comes before
+ * the replay, so the store holds the server's newer row by then. An entry an
  * older page queued says no base: its replay is checked against the version
  * on its card, and a refusal keeps both. A board goes as it always has: its
  * own path merges its state when it is sent (withStoredBoard).
@@ -926,18 +960,18 @@ async function carryMoveThrough(
   const people = moveOfPeople<Addressed>(oldRecipients, newRecipients, passedOn);
   const adding = new Set(people.add.map(r => r.email.toLowerCase()));
 
-  // Recipients who only belonged to the previous notebook lose access. If
-  // they were also shared the note by hand, they need adding again: the
-  // documented trade-off of the simpler model. The revokes are delete-only, so
-  // the rotation below comes after them: the attachments it may bring forward
-  // are the ones listed here, before anyone is dropped.
+  // Recipients who only belonged to the previous notebook lose access. If they
+  // were also shared the note by hand, they need adding again: the documented
+  // trade-off of the simpler model. The revokes are delete-only, so the
+  // rotation below comes after them: the attachments it may bring forward are
+  // the ones listed here, before anyone is dropped.
   const attachmentsListedBefore = people.remove.length > 0 ? await listAttachmentsForRekey(id) : null;
   let revokedAny = false;
   let removalFailed = false;
   for (const r of people.remove) {
     const ok = await unshareNoteWithRecipient(id, r.email);
     if (!ok) {
-      console.warn(`Failed to unshare ${id} from ${r.email} on notebook move`);
+      console.warn(`Failed to unshare ${id} from a recipient on notebook move`);
       removalFailed = true;
     }
     revokedAny = true;
@@ -958,7 +992,7 @@ async function carryMoveThrough(
     if (to) shareHealthStore.record(to, r.email, outcome);
     // Sent again later when it did not go (lib/unsentShares).
     if (to) { if (outcome.ok) forgetUnsent(id, r.email); else rememberUnsent(id, to, r.email, outcome.reason); }
-    if (!outcome.ok) console.warn(`Failed to auto-share ${id} to ${r.email} on notebook move (${outcome.reason})`);
+    if (!outcome.ok) console.warn(`Failed to auto-share ${id} to a recipient on notebook move (${outcome.reason})`);
   }
   // Forward secrecy: the move reused the note's content key, and the revokes
   // were delete-only, so whoever lost access still holds a key that opens every
@@ -1192,9 +1226,8 @@ async function requeueWaitingCards(pending: noteDb.PendingEdit[]): Promise<boole
  * `extras` go into the copy as they are, as both phone apps keep them in
  * theirs: a field only another client knows (a newer kind of note's own
  * data) would otherwise be gone from the copy, which holds the only copy of
- * this edit.
- * A 402 at the cap leaves the fork uncreated and returns false, so the
- * editor keeps the text dirty rather than dropping it.
+ * this edit. A 402 at the cap leaves the fork uncreated and returns false,
+ * so the editor keeps the text dirty rather than dropping it.
  */
 async function forkConflictCopy(
   existing: NoteItem,
@@ -1220,8 +1253,8 @@ async function forkConflictCopy(
 ): Promise<boolean> {
   const local = { ...existing, ...content };
   // Written into the note, so in the language shown, in the words all three
-  // apps write: "<title> (conflict copy)", and
-  // "Conflict copy" alone for a note with no title.
+  // apps write: "<title> (conflict copy)", and "Conflict copy" alone for a
+  // note with no title.
   const kept = (local.title ?? '').trim();
   const title = kept ? t('notes.conflictCopyTitle', { title: kept }) : t('notes.conflictCopyUntitled');
   const filedIn = !ownedNote ? undefined
@@ -1281,8 +1314,8 @@ const keptOlderText = new Set<string>();
 /**
  * A board whose text an older page edited (lib/board/bodyHash): that text, as
  * a note of its own in this person's notes, before the board's next write puts
- * the board's own text back. The board wins; the text is not lost.
- * Kept once a text, by this page.
+ * the board's own text back. The board wins; the text is not lost. Kept once a
+ * text, by this page.
  */
 async function keepOlderPagesText(existing: NoteItem): Promise<void> {
   if (!editedElsewhere(existing)) return;
@@ -1304,8 +1337,8 @@ async function keepOlderPagesText(existing: NoteItem): Promise<void> {
  * queue). A write that carries none of the board (a pin, a colour, a cover)
  * would otherwise go again on the server's row alone, and a board save still
  * waiting (refused by a server that was down) would be gone from the row and
- * the queue alike. The retry then merges this
- * with the server's board (withStoredBoard).
+ * the queue alike. The retry then merges this with the server's board
+ * (withStoredBoard).
  */
 async function boardRetryOf(id: string, existing: NoteItem, content: Partial<NoteItem>): Promise<Partial<NoteItem>> {
   const entry = ownsSharedCache() ? await noteDb.getPending(id) : null;
@@ -1382,8 +1415,8 @@ function decryptServerItem(item: ServerItem, myUserId: string | null): NoteItem 
     // Path 2 below is the only signal that this row is a note shared
     // with us rather than one we own: the content key came from an
     // inbox row the sender sealed for us, not from our vault. A row the
-    // server itself names as ours never takes a share's key: a
-    // share of an own note is a key the server chose.
+    // server itself names as ours never takes a share's key: a share of
+    // an own note is a key the server chose.
     const ours = myUserId !== null && tryCanonicalAccountId(item.user_id) === myUserId;
     let fromIncomingShare = false;
     if (decrypted === null && !ours) {
@@ -1442,7 +1475,7 @@ function decryptServerItem(item: ServerItem, myUserId: string | null): NoteItem 
       contentKeyGeneration: item.content_key_generation ?? 1,
     };
   } catch (e) {
-    console.warn('Failed to decrypt note:', item.id, e);
+    console.warn('Failed to decrypt note:', item.id, errorLine(e));
     return null;
   }
 }
@@ -1581,8 +1614,8 @@ async function passOnToNotebook(
   // A copyright takedown holds the notebook (stores/takedowns): nothing put in
   // it goes to its people, whatever its standing list still names. The server
   // can't tell this from a share the owner chose, and a note put in afterwards
-  // is not held itself, so its own Share panel still shares it.
-  // Read again first: a takedown made while the page is open counts at once.
+  // is not held itself, so its own Share panel still shares it. Read again
+  // first: a takedown made while the page is open counts at once.
   await takedownsStore.load();
   if (takedownsStore.isHeld(notebookId)) return;
   // Someone invited before they had an account, who has one now: their
@@ -1597,7 +1630,7 @@ async function passOnToNotebook(
       forgetUnsent(noteId, r.email);
     } else {
       rememberUnsent(noteId, notebookId, r.email, outcome.reason);
-      console.warn(`Auto-share of new note ${noteId} to ${r.email} failed (${outcome.reason})`);
+      console.warn(`Auto-share of new note ${noteId} to a recipient failed (${outcome.reason})`);
     }
   }
   // "It is retried with the next note you add" (the Share panel): the notes
@@ -1679,7 +1712,7 @@ async function resendUnsent(notebookId?: string, except?: string): Promise<void>
       }
     }
   } catch (err) {
-    console.warn('[note] could not send again the notes that did not reach someone', err);
+    console.warn('[note] could not send again the notes that did not reach someone', errorLine(err));
   }
 }
 
@@ -1750,12 +1783,12 @@ function takeBackSoon(): void {
         try {
           if (await takeEveryoneOff(e.noteId, e.before) === 'done') forgetTakeBack(e.noteId);
         } catch (err) {
-          console.warn('[note] could not take people off a note of a deleted notebook', err);
+          console.warn('[note] could not take people off a note of a deleted notebook', errorLine(err));
         }
       }
     })();
   } catch (e) {
-    console.warn('[note] could not look for notes to take people off', e);
+    console.warn('[note] could not look for notes to take people off', errorLine(e));
   }
 }
 
@@ -1775,7 +1808,7 @@ function resendUnsentSoon(): void {
     unsentLookedAt = Date.now();
     void resendUnsent();
   } catch (e) {
-    console.warn('[note] could not look for notes to send again', e);
+    console.warn('[note] could not look for notes to send again', errorLine(e));
   }
 }
 
@@ -1970,7 +2003,7 @@ const finishSteps: FinishSteps = {
       const { removeNotebookMember } = await import('../lib/removeNotebookMember');
       await removeNotebookMember(notebookId, email);
     } catch (e) {
-      console.warn('[note] could not take back an invitation finished for someone who was removed meanwhile', e);
+      console.warn('[note] could not take back an invitation finished for someone who was removed meanwhile', errorLine(e));
     }
   },
   now: () => Date.now(),
@@ -1981,7 +2014,7 @@ async function finishInvitationsIn(notebookId: string): Promise<void> {
   try {
     await finishWaitingIn(notebookId, finishSteps, invitationsTried);
   } catch (e) {
-    console.warn('[note] could not finish an invitation', e);
+    console.warn('[note] could not finish an invitation', errorLine(e));
   }
 }
 
@@ -2043,9 +2076,9 @@ function finishSingleInvitationsSoon(): void {
       .then((done) => {
         if (done.length > 0) console.info(`[note] finished ${done.length} share(s) made before the reader had an account`);
       })
-      .catch((e) => console.warn('[note] could not finish a share made before its reader had an account', e));
+      .catch((e) => console.warn('[note] could not finish a share made before its reader had an account', errorLine(e)));
   } catch (e) {
-    console.warn('[note] could not look for shares to finish', e);
+    console.warn('[note] could not look for shares to finish', errorLine(e));
   }
 }
 
@@ -2082,15 +2115,15 @@ function finishInvitationsSoon(): void {
     })();
   } catch (e) {
     // Never the sync's failure: it has done its work.
-    console.warn('[note] could not look for invitations to finish', e);
+    console.warn('[note] could not look for invitations to finish', errorLine(e));
   }
 }
 
 /**
  * Everyone a new note in `notebookId` has to reach.
  *
- * Two different answers depending on who is adding
- * it, which is why this is not a one-liner:
+ * Two different answers depending on who is adding it, which is why this
+ * is not a one-liner:
  *
  *  - The owner has a standing recipient list in their metadata; that is what
  *    `notebookShares` is for.
@@ -2165,6 +2198,111 @@ async function notebookNoteRecipients(notebookId: string) {
 const syncOneAtATime = oneAtATime((run) => notesStore.syncOnce(run));
 
 /**
+ * The `purged_since` a pull of `account` sends: the time this tab's list of notes is as of. That is
+ * the stored time as it was when the cache was read (hydrateFromCache), not as it is now: another
+ * tab may have pulled since, and dropped notes this tab's list still holds. "none" for an account
+ * this tab read no cache for.
+ */
+function purgedSinceFor(account: string | null): string {
+  const mine = tryCanonicalAccountId(account);
+  if (mine && purgedSinceHere.account === mine && purgedSinceHere.at) return purgedSinceHere.at;
+  return 'none';
+}
+
+/** A complete pull's `server_time`, the next pull's `purged_since`. */
+function rememberPurgedSince(account: string | null, at: string): void {
+  purgedSinceHere = { account: tryCanonicalAccountId(account), at };
+  if (ownsSharedCache()) {
+    try { scopedSetItem(PURGED_SINCE_KEY, at); } catch { /* the next pull asks from the older time */ }
+  }
+}
+
+/**
+ * Take notes the server no longer holds off this page and this browser: the list, the cache and
+ * the files kept with it, a draft, what is queued for them, and the shares and take-backs they
+ * still owed. A save under way does not make the note again (deletedWhileSaving), and NotesView
+ * closes the window of one that is open, and forgets its reminders (goneNotes).
+ */
+async function dropGone(ids: readonly string[]): Promise<{ deferred: number }> {
+  if (ids.length === 0) return { deferred: 0 };
+  const held = new Set(notes().filter((n): n is NoteItem => !!n).map(n => n.id));
+  const queued = new Map(
+    (ownsSharedCache() ? await noteDb.listPending() : []).map(e => [e.id, e] as const),
+  );
+  const drop = new Set<string>();
+  let deferred = 0;
+  for (const id of ids) {
+    if (!held.has(id) && !queued.has(id)) continue;
+    const entry = queued.get(id);
+    // A create waiting here is a note the server never had: nothing that names a note as gone
+    // reaches it.
+    if (entry?.op === 'create') continue;
+    // Words written here that the server never got (an open window's, a queued edit's) are kept as
+    // a note of their own first. If that copy can't be made now, the note and its entry stay for a
+    // later pull, which names it again.
+    const words = wordsOfGone(id, entry);
+    if (words && !(await forkConflictCopy(words, {}, true))) {
+      deferred++;
+      continue;
+    }
+    drop.add(id);
+  }
+  if (drop.size === 0) return { deferred };
+  for (const id of drop) if (savingNotes.has(id)) deletedWhileSaving.add(id);
+  setNotes(prev => prev.filter(n => !drop.has(n.id)));
+  setUndecryptableIds(prev => [...drop].reduce(withoutId, prev));
+  setLockedOwnIds(prev => [...drop].reduce(withoutId, prev));
+  setKeyRefusedIds(prev => [...drop].reduce(withoutId, prev));
+  for (const id of drop) {
+    ownRowNotebooks.byNote.delete(id);
+    rowsNoKeyOpens.byId.delete(id);
+    forgetUnsentNote(id);
+    forgetTakeBack(id);
+    await noteDb.removeNote(id);
+    await noteDb.removeDraft(id);
+    if (ownsSharedCache()) await inTurn(id, () => noteDb.removePending(id));
+  }
+  setGoneNotes(drop);
+  return { deferred };
+}
+
+/**
+ * The words a note the server no longer holds still has here unsent: its open window's (what the
+ * window holds against what it last saved), else its queued edit's (against the version the edit
+ * was made on). Null when there are none.
+ */
+function wordsOfGone(id: string, entry: noteDb.PendingEdit | undefined): NoteItem | null {
+  const open = openWindows.get(id)?.() ?? null;
+  if (open && wordsChanged(open.note, open.saved)) return open.note;
+  return unsentWords(entry);
+}
+
+/**
+ * After a complete full pull the server asked for (`reconcile`): drop this account's own notes it
+ * did not return. Never a note the server has not got yet (one waiting for its create, one being
+ * saved), and never one the server changed in the last ten minutes of its time (`serverTime`): the
+ * rows may come from a replica without that change. Never a note shared with this account (the
+ * inbox takes those away), and never from a tab that does not own the cache. Words written here
+ * and never sent are kept as a note of their own (dropGone).
+ */
+async function reconcileWith(returned: ReadonlySet<string>, serverTime: string): Promise<{ deferred: number }> {
+  const spareAfter = Date.parse(serverTime) - RECONCILE_SPARES_MS;
+  if (!ownsSharedCache() || Number.isNaN(spareAfter)) return { deferred: 0 };
+  const creating = new Set((await noteDb.listPending()).filter(e => e.op === 'create').map(e => e.id));
+  const missing = notes()
+    .filter((n): n is NoteItem => !!n
+      && !returned.has(n.id)
+      && n.foreignOwner !== true
+      && sharesInboxStore.getByItemId(n.id) === undefined
+      && openedWith(n) === 'vault'
+      && !creating.has(n.id)
+      && !savingNotes.has(n.id)
+      && Date.parse(n.updatedAt) <= spareAfter)
+    .map(n => n.id);
+  return dropGone(missing);
+}
+
+/**
  * A write refused because the account waits for a parent (lib/family
  * `awaitingParentRefusal`): what was written stays queued, and the page asks
  * auth again who it is, so the waiting screen takes the notes' place
@@ -2208,12 +2346,12 @@ export const notesStore = {
 
   /**
    * Every note of notebook `notebookId` of this account's own, for a removal:
-   * the trashed ones and the ones that don't open here included.
-   * Null until this session has a full pull: after one, memory holds every
-   * note that opens here, trashed ones too (by the payload's own notebook id),
-   * and ownRowNotebooks every own row's server column (the ones that don't
-   * open). Before one, the cache may lack the trash and a delta brings only
-   * what changed, so nothing is answered and a full pull is asked for.
+   * the trashed ones and the ones that don't open here included. Null until
+   * this session has a full pull: after one, memory holds every note that
+   * opens here, trashed ones too (by the payload's own notebook id), and
+   * ownRowNotebooks every own row's server column (the ones that don't open).
+   * Before one, the cache may lack the trash and a delta brings only what
+   * changed, so nothing is answered and a full pull is asked for.
    */
   notebookNoteIds(notebookId: string): string[] | null {
     const account = authStore.user()?.id ?? null;
@@ -2226,6 +2364,33 @@ export const notesStore = {
     return [...ids];
   },
 
+  /** The notes this page dropped last because the server no longer holds them (dropGone). */
+  goneNotes,
+
+  /**
+   * An open note window says what it holds unsaved (`read`, null when nothing), so that if the
+   * server drops the note meanwhile its words are kept as a note of their own. Returns the
+   * unregistering call.
+   */
+  openWindowHolds(id: string, read: () => WindowWords | null): () => void {
+    openWindows.set(id, read);
+    return () => { if (openWindows.get(id) === read) openWindows.delete(id); };
+  },
+
+  /**
+   * A write to `id`, one of this account's own notes, was refused (403): it may have been deleted
+   * for good on another device. A sync asks the server at once (purged_since), and a note deleted
+   * for good leaves the page with it, so nothing more is typed into it. Once a minute per note.
+   */
+  askWhetherGone(id: string): void {
+    const note = notes().find(n => n?.id === id);
+    if (!note || note.foreignOwner === true || openedWith(note) !== 'vault') return;
+    const now = Date.now();
+    if (now - (askedWhetherGone.get(id) ?? 0) < 60_000) return;
+    askedWhetherGone.set(id, now);
+    void notesStore.sync();
+  },
+
   /** Have the next sync pull every row (see notebookNoteIds), and start one.
    *  Asked again while that is wanted, nothing more starts: the flag stands
    *  until a full pull lands, and every sync after a failed one honours it. */
@@ -2236,8 +2401,8 @@ export const notesStore = {
   },
 
   /**
-   * Load previously-cached notes from IndexedDB before the first network
-   * sync. Call this once at app boot. Safe to call multiple times; idempotent.
+   * Load previously-cached notes from IndexedDB before the first network sync.
+   * Call this once at app boot. Safe to call multiple times; idempotent.
    */
   async hydrateFromCache() {
     if (cacheLoaded()) return;
@@ -2249,15 +2414,17 @@ export const notesStore = {
     if (cached.length > 0) setNotes(cached);
     if (cursor) setLastSync(cursor);
     if (cursorId) setLastSyncId(cursorId);
+    // The time the cache is as of, read with it (purgedSinceFor).
+    purgedSinceHere = { account: tryCanonicalAccountId(getTabAccount()), at: scopedGetItem(PURGED_SINCE_KEY) };
     setCacheLoaded(true);
   },
 
   /**
    * Replay any edits that were queued while offline.
    *
-   * Re-entrancy guarded. This is hung off every sync trigger (regaining
-   * the network, a push tickle, the tab becoming visible) as well as onMount,
-   * and several of those fire together: a phone waking up does all of them at
+   * Re-entrancy guarded. This is hung off every sync trigger (regaining the
+   * network, a push tickle, the tab becoming visible) as well as onMount, and
+   * several of those fire together: a phone waking up does all of them at
    * once. Two overlapping passes would both read the same pending row and both
    * POST it under the same client-supplied id; the second gets a 409, which is
    * not a retryable status, so the entry would never be dropped and the note
@@ -2283,10 +2450,10 @@ export const notesStore = {
    * Drain the offline queue and say how much is left. The Android shell calls
    * this (via window.__pingolinFlushPending) immediately before a sign-out or
    * account-switch wipe: the wipe destroys this document and its IndexedDB,
-   * and this is what makes the logout dialog's promise ("Any unsynced
-   * changes will be uploaded first") true for this page's queue, not only
-   * for the native store. A non-zero return is the shell's signal that edits
-   * are about to burn.
+   * and this is what makes the logout dialog's promise ("Any unsynced changes
+   * will be uploaded first") true for this page's queue, not only for the
+   * native store. A non-zero return is the shell's signal that edits are
+   * about to burn.
    */
   /** How many changes are waiting to sync; throws when that cannot be read (noteDb.countPending). */
   waitingCount(): Promise<number> {
@@ -2359,9 +2526,9 @@ export const notesStore = {
    * load's memory starts from the cache, and a pull from the cursor brings
    * only what changed since. From those alone the Trash would show only what
    * the current page load saw go there, and be empty after the next reload.
-   * A full pull brings every row, the trash included,
-   * so it is asked for once a page load, unless one has run already. Trashed
-   * notes still stay out of the cache: nothing of them is kept at rest here.
+   * A full pull brings every row, the trash included, so it is asked for
+   * once a page load, unless one has run already. Trashed notes still stay
+   * out of the cache: nothing of them is kept at rest here.
    */
   showTrash(): void {
     if (!notebooksStore.hasPulled(true)) notesStore.requestFullPull();
@@ -2479,13 +2646,12 @@ export const notesStore = {
 
     try {
       // Refresh the inbox first so any newly-arrived shares expose their
-      // unwrapped content keys before the main sync loop tries to decrypt
-      // the corresponding items. This is what makes "Alice added a note
-      // to a shared notebook" reach Bob on his next refresh without
-      // manual intervention. `inboxFresh` records whether the authoritative
-      // list was applied; the revoked-share eviction below must never run
-      // against a transiently-empty inbox.
-      // Started together, awaited separately. The inbox refresh and the
+      // unwrapped content keys before the main sync loop tries to decrypt the
+      // corresponding items. This is what makes "Alice added a note to a shared
+      // notebook" reach Bob on his next refresh without manual intervention.
+      // `inboxFresh` records whether the authoritative list was applied; the
+      // revoked-share eviction below must never run against a transiently-empty
+      // inbox. Started together, awaited separately. The inbox refresh and the
       // previous-identity fetch have no data dependency on each other, and each
       // is a full round trip that gates the sync loop below (around 300ms each
       // on a mid-range phone), so running them in series would spend a whole
@@ -2564,9 +2730,20 @@ export const notesStore = {
       // from the re-key jobs have to be in place first.
       await notebooksStore.whenHoldsReady();
       run.alive();
+      // Asked the same on every page of this run: what the server deleted for good since this
+      // device's last complete pull (purgedSinceFor), and whether it should reconcile.
+      const purgedSince = purgedSinceFor(myUserId);
+      const fullRun = since === '1970-01-01T00:00:00Z';
+      const returned = new Set<string>();
+      let runServerTime: string | null = null;
+      let runReconcile = false;
+      // A note the server named as gone that keeps its words until a copy can be made: the time
+      // is not kept, so the next pull names it again.
+      let runDeferred = false;
       while (hasMore) {
         let url = `/api/v1/sync/pull?since=${encodeURIComponent(cursor)}&limit=100`;
         if (cursorId) url += `&since_id=${encodeURIComponent(cursorId)}`;
+        url += `&purged_since=${encodeURIComponent(purgedSince)}`;
         // A page is a hundred notes: each piece of it that arrives is a sign
         // of life, so a large page on a slow link is not taken for a stuck run.
         const result = await apiRequest<SyncResponse>(url, { onProgress: run.alive });
@@ -2579,6 +2756,16 @@ export const notesStore = {
         if (!result.success) { syncFailed = true; break; }
 
         const { items: serverItems, cursor: nextCursor, cursor_id: nextCursorId, has_more, share_counts } = result.data;
+        const { purged, server_time: serverTime, reconcile } = result.data;
+        if (serverTime && runServerTime === null) runServerTime = serverTime;
+        if (reconcile === true) runReconcile = true;
+        for (const item of serverItems) returned.add(item.id);
+        // Notes deleted for good go before this page's rows are taken in: a note made again
+        // under the same id comes back in a row, and is kept.
+        if (Array.isArray(purged) && purged.length > 0) {
+          if ((await dropGone(purged)).deferred > 0) runDeferred = true;
+          if (!inCharge()) return;
+        }
 
         // Pass metadata items (item_type=10) to notebooks store
         notebooksStore.loadFromSyncedItems(serverItems);
@@ -2740,10 +2927,10 @@ export const notesStore = {
       // notebook-item map describes the whole account instead of one delta.
       // Only then can backfillNotebookItems tell a metadata-only notebook from
       // one whose item merely wasn't in the pages we fetched, and getting that
-      // wrong is a doomed create per notebook on every single launch.
-      // Only ever raised: a transient failure to fetch the identities reads as
-      // 0, and lowering the mark on it would trigger another full re-pull the
-      // next time the fetch works.
+      // wrong is a doomed create per notebook on every single launch. Only ever
+      // raised: a transient failure to fetch the identities reads as 0, and
+      // lowering the mark on it would trigger another full re-pull the next
+      // time the fetch works.
       if (!syncFailed && identities > previousIdentitiesSeen() && ownsSharedCache()) {
         try { scopedSetItem(PREV_IDENTITIES_SEEN_KEY, String(identities)); } catch { /* next load re-pulls */ }
       }
@@ -2764,6 +2951,21 @@ export const notesStore = {
         openedViaPulledFor = myUserId;
         if (ownsSharedCache()) {
           try { scopedSetItem(OPENED_VIA_PULLED_KEY, '1'); } catch { /* the next load pulls in full again */ }
+        }
+      }
+
+      // Every page read and none failed. A full pull the server asked to reconcile drops this
+      // account's own notes it did not return. One that is not full asks for a full one, which
+      // sends the same purged_since and so is asked again. Otherwise the server's time is the next
+      // pull's purged_since (an older server sends none: nothing changes).
+      if (!syncFailed && inCharge()) {
+        if (runReconcile && fullRun) {
+          if (runServerTime && (await reconcileWith(returned, runServerTime)).deferred > 0) runDeferred = true;
+          if (runServerTime && !runDeferred) rememberPurgedSince(myUserId, runServerTime);
+        } else if (runReconcile) {
+          notesStore.requestFullPull();
+        } else if (runServerTime && !runDeferred) {
+          rememberPurgedSince(myUserId, runServerTime);
         }
       }
 
@@ -2965,11 +3167,11 @@ export const notesStore = {
       if (notebookItem === 'unknown') notebookItem = await notebooksStore.notebookItemState(content.notebookId);
       // No answer, and the notebook is shared with people. Sent now, the note
       // would go up without its notebook, be passed on to those people below,
-      // and reach a reader who declined the notebook, live and with a push:
-      // the server keeps a declined notebook's notes away by the notebook on
-      // the note's row, and this row would name none. So it waits, like any
-      // create the server could not take. A notebook that goes to nobody is
-      // saved at once, without its notebook on the row; the next save names it.
+      // and reach a reader who declined the notebook, live and with a push: the
+      // server keeps a declined notebook's notes away by the notebook on the
+      // note's row, and this row would name none. So it waits, like any create
+      // the server could not take. A notebook that goes to nobody is saved at
+      // once, without its notebook on the row; the next save names it.
       if (notebookItem === 'unknown' && content.notebookId && notebookHasRecipients(content.notebookId)) {
         return waitForReplay();
       }
@@ -2987,8 +3189,8 @@ export const notesStore = {
           // notes to a notebook rather than trusting the client to police
           // it.
           //
-          // Only when the notebook exists as an item. The server's
-          // notebook column must reference an existing item, so naming a
+          // Only when the notebook exists as an item. The server's notebook
+          // column must reference an existing item, so naming a
           // metadata-only notebook makes the whole create fail with a 500:
           // note creation, the app's core action, fails. Until the notebook
           // backfill has minted the item, the grouping simply is not
@@ -3110,17 +3312,17 @@ export const notesStore = {
             // the note there, or the notebook had no item yet when the
             // note first went up and has one since (read as refused,
             // that note would never reach the notebook's people). The
-            // row cannot say which, so the server is asked: the note
-            // is placed now, by a write that changes nothing else of
-            // it. Taken, the row names the notebook (which is also
-            // what keeps the note from a reader who declined it);
-            // refused, it is as it was.
+            // row cannot say which, so the server is asked: the note is
+            // placed now, by a write that changes nothing else of it.
+            // Taken, the row names the notebook (which is also what
+            // keeps the note from a reader who declined it); refused,
+            // it is as it was.
             //
-            // NOT when the server has just refused to place it, in
-            // this very replay (`placementRefused`): the answer is
-            // known. And "taken" is what the row says afterwards,
-            // never the status alone: the server answers 200 to a
-            // write it may not place, and leaves the column as it was.
+            // Not when the server has just refused to place it, in this
+            // very replay (`placementRefused`): the answer is known.
+            // And "taken" is what the row says afterwards, never the
+            // status alone: the server answers 200 to a write it may
+            // not place, and leaves the column as it was.
             let placedNow = false;
             if (into !== null && landed.rowNotebook === null && notebookItem === 'item' && !placementRefused) {
               const placing = await apiRequest<ServerItem>(`/api/v1/items/${itemId}`, {
@@ -3166,10 +3368,10 @@ export const notesStore = {
         // (quota_notes_exceeded); older servers may omit the code, so trigger on
         // either signal. Hard denial (queued:false) → the composer keeps the text.
         // A replay that the server refuses for good keeps its queue entry: the
-        // note is on screen as waiting, and with the entry gone nothing would
-        // ever send it, on this device or any other ("never drop a queue entry
-        // whose card is still on screen"). It is tried again at each drain,
-        // which is what the card says.
+        // note is on screen as waiting, and with the entry gone nothing would ever
+        // send it, on this device or any other ("never drop a queue entry whose
+        // card is still on screen"). It is tried again at each drain, which is
+        // what the card says.
         const refusedForGood = (): CreateResult => {
           if (existingId !== undefined && ownsSharedCache()) keepEntry = true;
           return { note: null, queued: false };
@@ -3182,8 +3384,8 @@ export const notesStore = {
         // for offline replay so the new note isn't lost. Persisted to the shared
         // IDB only if this tab still owns it (see ownsSharedCache); a stale
         // post-account-switch tab must not seed B's queue with A's plaintext.
-        // flushPending replays this via createNote(note, id).
-        // A refusal until a parent approves is kept the same way.
+        // flushPending replays this via createNote(note, id). A refusal until a
+        // parent approves is kept the same way.
         if (result.status === undefined || result.status >= 500 || result.status === 429 || awaitingParentRefusal(result)) {
           if (awaitingParentRefusal(result)) askAgainForParent();
           return waitForReplay();
@@ -3321,12 +3523,12 @@ export const notesStore = {
     if (rescuingNotes.has(id)) await inTurn(id, async () => {});
 
     // A shared note may show up in notes() too (the sync pull also returns
-    // items shared with the current user). It takes the shares-inbox
-    // path (the only place we hold the per-note content key the owner
-    // sealed for us) but only when that key is what opened it here: a
-    // note this browser opened through its own vault is sealed under its
-    // own key, whatever the inbox holds (a share of an own note is a key
-    // someone else chose).
+    // items shared with the current user). It takes the shares-inbox path
+    // (the only place we hold the per-note content key the owner sealed
+    // for us) but only when that key is what opened it here: a note this
+    // browser opened through its own vault is sealed under its own key,
+    // whatever the inbox holds (a share of an own note is a key someone
+    // else chose).
     const incomingShare = sharesInboxStore.getByItemId(id);
     const cached = notes().find(n => n?.id === id);
     const existing = cached ?? incomingShare?.note ?? null;
@@ -3367,8 +3569,8 @@ export const notesStore = {
     // decide the entry's fate: server success, a hard 4xx that will never
     // retry, and the 409 conflict-fork all make it obsolete (removed
     // below); a transient failure sets keepEntry, and a throw skips the
-    // removal entirely: a crash mid-save is exactly the case the
-    // pre-write exists for.
+    // removal entirely: a crash mid-save is exactly the case the pre-write
+    // exists for.
     const preQueued = ownsSharedCache();
     let keepEntry = false;
     /** When this save's own update entry was queued: the entry it may make sharing-only. */
@@ -3379,8 +3581,8 @@ export const notesStore = {
       // An edit of a note whose create is still in the queue is folded into
       // that create and never takes its place: a PUT for a note the server was
       // never given is refused, and the entry it would replace is the only
-      // thing that would send the note (lib/pendingNotes).
-      // The version this edit was made on, and the note as it was then.
+      // thing that would send the note (lib/pendingNotes). The version this
+      // edit was made on, and the note as it was then.
       const made: UpdateBase<NoteItem> = { baseVersion: basedOn ?? existing.version, base: editBase };
       const { create: waiting, carried } = await inTurn(id, async () => {
         const queued = await queueEdit(id, existing, content, made, !viaShare);
@@ -3488,11 +3690,11 @@ export const notesStore = {
             if (isPositionOnly(content)) return false;
             return forkConflictCopy(existing, content, false);
           }
-          // Offline or server error: queue for later replay, mirroring
-          // the owner branch. On next flushPending, updateNote runs again
-          // and hits this same shared-note branch (inbox content key is
-          // restored by the preceding sharesInboxStore.load() in sync).
-          // 429 (rate-limited) is transient too, so queue it rather than drop
+          // Offline or server error: queue for later replay, mirroring the
+          // owner branch. On next flushPending, updateNote runs again and
+          // hits this same shared-note branch (inbox content key is
+          // restored by the preceding sharesInboxStore.load() in sync). 429
+          // (rate-limited) is transient too, so queue it rather than drop
           // the edit on the floor. So is a refusal until a parent approves.
           if (result.status === undefined || result.status >= 500 || result.status === 429 || awaitingParentRefusal(result)) {
             if (awaitingParentRefusal(result)) askAgainForParent();
@@ -3548,14 +3750,14 @@ export const notesStore = {
       // the note's own key.
       //
       // Where the server has the note, and where this save puts it. They
-      // differ for a move made now, and for one made earlier that has not
-      // been carried through: put on the card while the server could not be
+      // differ for a move made now, and for one made earlier that has not been
+      // carried through: put on the card while the server could not be
       // reached, or folded into the note's create. The card remembers where
       // the server has it (`movedFrom`, lib/notebookMove). Compared with the
       // card's own notebook instead, a move sent later would be no move at
-      // all: nobody would be taken off the note, and nobody given it.
-      // Where it is, as the card or (when a pull or a conflict took it off the
-      // card) the queued card remembers: sharingNotebook.
+      // all: nobody would be taken off the note, and nobody given it. Where it
+      // is, as the card or (when a pull or a conflict took it off the card)
+      // the queued card remembers: sharingNotebook.
       const from = sharingNotebook(existing, content);
       const target = content.notebookId !== undefined ? (content.notebookId ?? null) : (existing.notebookId ?? null);
       const moved = !sameNotebook(from, target);
@@ -3645,12 +3847,12 @@ export const notesStore = {
         // old grouping on the row. Owner branch only; the server gates the
         // column on ownership anyway.
         //
-        // A notebook with no item is never named: the server's notebook
-        // column must reference an existing item, and naming a metadata-only
-        // notebook 500s the whole save. The grouping is recorded once the
-        // backfill mints the item. The server is asked when this page's syncs
-        // have not said (`notebookItemState`, above); with no answer it is not
-        // named either.
+        // A notebook with no item is never named: the server's notebook column
+        // must reference an existing item, and naming a metadata-only notebook
+        // 500s the whole save. The grouping is recorded once the backfill
+        // mints the item. The server is asked when this page's syncs have not
+        // said (`notebookItemState`, above); with no answer it is not named
+        // either.
         //
         // What the row says instead depends on whether the note has moved:
         // - It stays where it was: the column is left alone (omitted).
@@ -3810,8 +4012,8 @@ export const notesStore = {
         // Offline or server error: queue for later if no cached version
         // exists. 429 (rate-limited) is transient too, so queue it instead of
         // losing the edit (the 4xx floor would otherwise drop a rate-limited
-        // save silently). So is a refusal until a parent approves: dropped,
-        // a queued edit would be lost at the next pull.
+        // save silently). So is a refusal until a parent approves: dropped, a
+        // queued edit would be lost at the next pull.
         if (result.status === undefined || result.status >= 500 || result.status === 429 || awaitingParentRefusal(result)) {
           if (awaitingParentRefusal(result)) askAgainForParent();
           const snapshot: NoteItem = waiting();
@@ -3826,6 +4028,9 @@ export const notesStore = {
             noteDb.putNote(snapshot);
           }
         }
+        // Refused, though the note is this account's own: it may have been deleted for good
+        // elsewhere (a write to a row that is gone is answered 403, as older pages need).
+        if (result.status === 403) notesStore.askWhetherGone(id);
         return false;
       }
 
@@ -3977,8 +4182,8 @@ export const notesStore = {
   /**
    * Delete a trashed note for good: the server deletes it, its files and its
    * live copy (DELETE /api/v1/trash/{id}), then it leaves this page. Taken off
-   * this page alone, it would stay in the server's Trash for 30 days and come back
-   * with the next full pull (showTrash).
+   * this page alone, it would stay in the server's Trash for 30 days and come
+   * back with the next full pull (showTrash).
    *
    * False when the server could not be asked: the note stays in the Trash. A
    * 404 means it is gone already (another device, the 30-day purge) or was
@@ -4111,8 +4316,8 @@ export const notesStore = {
    * latest version. See lib/noteRescue for the rules; `rescue` writes one
    * (shareUtils `rescueNoteFromCopy`), and `keepOldKey` carries the old key in
    * the list first when the note has attachments (they stay sealed under it,
-   * and a recovery key brings them back). One note at a time, each in its
-   * queue entry's turn, and never one being saved right now.
+   * and a recovery key brings them back). One note at a time, each in its queue
+   * entry's turn, and never one being saved right now.
    *
    * A save of the same note that starts while it is rescued still holds the
    * card from before: refused for its key, it shows the edit on that card and
@@ -4252,9 +4457,9 @@ export const notesStore = {
    * displaced to where source came from.
    *
    * Inserting at targetIndex after splicing source out is
-   * direction-aware: source above → lands after target, source
-   * below → lands before target. That's the Keep behavior:
-   * hover card X, dragged lands at X's spot.
+   * direction-aware: source above → lands after target, source below →
+   * lands before target. That's the Keep behavior: hover card X,
+   * dragged lands at X's spot.
    *
    * Latch is keyed on targetId only. Stays on the same card → no
    * re-swap (prevents layout-shift oscillation where target's
@@ -4310,13 +4515,12 @@ export const notesStore = {
     // (neighbours too close after many repeated drags into the same gap),
     // where it is actually needed.
     //
-    // The neighbours are the ones in the card's own section, which is
-    // why this is a call and not four lines of arithmetic: `isPinned`
-    // outranks `sortOrder` in the sort above, so a midpoint taken across
-    // the Pinned / Other notes boundary is a number that means nothing
-    // where the card actually lives: it would send a pinned card back to
-    // slot 0 and an unpinned one to the end of the grid, both durably. See
-    // lib/dropOrder.ts.
+    // The neighbours are the ones in the card's own section, which is why this
+    // is a call and not four lines of arithmetic: `isPinned` outranks
+    // `sortOrder` in the sort above, so a midpoint taken across the Pinned /
+    // Other notes boundary is a number that means nothing where the card
+    // actually lives: it would send a pinned card back to slot 0 and an
+    // unpinned one to the end of the grid, both durably. See lib/dropOrder.ts.
     // A section can hold notes shared to us with `view` permission; the server
     // refuses those writes 403, so the renumber must not claim them.
     const plan = planDrop(preview, id, n => canWriteNote(sharesInboxStore.getByItemId(n.id)));

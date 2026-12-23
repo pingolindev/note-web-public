@@ -30,6 +30,7 @@
  */
 
 import { shownLanguageTag, t } from './i18n';
+import { errorLine } from './errorLine';
 
 /** The request header naming the tab's account (canonical form). */
 export const ACCOUNT_HEADER = 'X-Pingolin-Account';
@@ -100,7 +101,7 @@ export function setTabAccount(id: string | null): void {
     try {
       fn(next);
     } catch (e) {
-      console.error('[note/account] account listener failed', e);
+      console.error('[note/account] account listener failed', errorLine(e));
     }
   }
 }
@@ -129,7 +130,7 @@ export function reportAccountMismatch(): void {
   try {
     onMismatch?.();
   } catch (e) {
-    console.error('[note/account] mismatch handler failed', e);
+    console.error('[note/account] mismatch handler failed', errorLine(e));
   }
 }
 
@@ -210,6 +211,7 @@ export const ACCOUNT_SCOPED_STORES = [
   'pingolin_note_inbox_last_seen',
   'pingolin_note_push_endpoint',
   'pingolin_note_opened_via_pulled',
+  'pingolin_note_purged_since',
   'pingolin_note_item_owner',
   'pingolin_note_seen_accepted',
   'pingolin_note_only_mine',

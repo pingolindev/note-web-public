@@ -45,6 +45,7 @@ import { FILE_CACHE_MAX_ENTRY_BYTES, forgetFile, keepFile, keptFile } from './fi
 import { isVisual } from './receivedImages';
 import { confirmAction } from '../components/ConfirmDialog';
 import { t } from './i18n';
+import { errorLine } from './errorLine';
 
 export interface ShownAttachment {
   id: string;
@@ -101,11 +102,10 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
   const held = (contentType: string) => isVisual(contentType) && !imagesAllowed();
   const [loadedBlobs, setLoadedBlobs] = createSignal<Record<string, string>>({}); // by card
   // The Blob objects behind the object URLs. The shell save path needs real
-  // bytes, and `fetch(blobUrl)` (the textbook way back from URL to Blob)
-  // is blocked by the page's own CSP (connect-src has no blob:) and would fail
-  // as an unhandled rejection with no visible error. The Blob is already
-  // retained in memory by its object URL, so keeping the reference costs
-  // nothing.
+  // bytes, and `fetch(blobUrl)` (the textbook way back from URL to Blob) is
+  // blocked by the page's own CSP (connect-src has no blob:) and would fail as
+  // an unhandled rejection with no visible error. The Blob is already retained
+  // in memory by its object URL, so keeping the reference costs nothing.
   const blobObjects: Record<string, Blob> = {}; // by card
   /** PDF cards' first pages (lib/pdfView), by card: object URLs of small JPEGs. */
   const [pdfThumbs, setPdfThumbs] = createSignal<Record<string, string>>({});
@@ -280,11 +280,11 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
         return;
       }
 
-      // Under the key that opened its metadata, and no other (a retired one
-      // for a flagged file). Decrypted in the worker as it downloads, one chunk
-      // at a time, straight into a Blob: reading the whole ciphertext into
-      // memory first and then copying it twice more makes a 100 MB attachment
-      // fatal on a phone.
+      // Under the key that opened its metadata, and no other (a retired one for
+      // a flagged file). Decrypted in the worker as it downloads, one chunk at
+      // a time, straight into a Blob: reading the whole ciphertext into memory
+      // first and then copying it twice more makes a 100 MB attachment fatal on
+      // a phone.
       const dec = await decryptResponse(
         blobKeysFor(att.opened, key),
         resp,
@@ -315,7 +315,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
       if (att.opened) heldMeta[att.card] = att.opened;
       setLoadedBlobs(prev => ({ ...prev, [att.card]: blobUrl }));
     } catch (e) {
-      console.warn('Failed to decrypt attachment:', e);
+      console.warn('Failed to decrypt attachment:', errorLine(e));
     } finally {
       setLoading(prev => {
         if (!prev[att.card]) return prev;
@@ -404,15 +404,15 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
       return;
     }
     // Inside the Android shell an <a download> on a blob: URL does nothing
-    // (there is no download UI and DownloadManager cannot fetch blob:), so
-    // hand the bytes to the shell instead. NOT via fetch(blobUrl): connect-src
-    // in the page's CSP does not include blob:, so that fetch throws. Use the
-    // Blob object kept from decryption.
-    // Both failures report through `error()`, not `alert()`: this branch only
-    // runs inside a shell, and an alert cannot be seen there. On iOS the
-    // WebView implements no WKUIDelegate panel method, so `alert()` is a silent
-    // no-op; on Android it renders as a stock system dialog headed `The page
-    // at "https://…" says:`, the browser's chrome in the middle of the app.
+    // (there is no download UI and DownloadManager cannot fetch blob:), so hand
+    // the bytes to the shell instead, not via fetch(blobUrl): connect-src in
+    // the page's CSP does not include blob:, so that fetch throws. Use the Blob
+    // object kept from decryption. Both failures report through `error()`, not
+    // `alert()`: this branch only runs inside a shell, and an alert cannot be
+    // seen there. On iOS the WebView implements no WKUIDelegate panel method,
+    // so `alert()` is a silent no-op; on Android it renders as a stock system
+    // dialog headed `The page at "https://…" says:`, the browser's chrome in
+    // the middle of the app.
     if (shellSaveAvailable()) {
       try {
         const blob = blobObjects[att.card];
@@ -424,7 +424,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
       } catch (e) {
         // console.error is forwarded to logcat by the shell; an unhandled
         // rejection here would be invisible.
-        console.error('shell save failed:', e);
+        console.error('shell save failed:', errorLine(e));
         setError(t('attachments.savingFailed', { message: e instanceof Error ? e.message : String(e) }));
       }
       return;
@@ -473,7 +473,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions) {
       });
       if (!ok) setError(keepAttachmentFailed());
     } catch (e) {
-      console.warn('[note] keep attachment failed', att.id, e);
+      console.warn('[note] keep attachment failed', att.id, errorLine(e));
       setError(keepAttachmentFailed());
     } finally {
       setKeeping(null);

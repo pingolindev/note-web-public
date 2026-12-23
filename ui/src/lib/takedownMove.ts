@@ -20,12 +20,12 @@ import { takedownsStore } from '../stores/takedowns';
 import { notebooksStore } from '../stores/notebooks';
 
 /**
- * Whether filing `noteId` into `notebookId` is refused: a copyright
- * takedown holds the note (stores/takedowns) and the notebook has people,
- * on its owner's list or because it was shared with this account. The
- * server refuses the move too (it leaves the note where it was); asked here
- * first, the page says why (`notes.takenDownMove`) instead of the note
- * going back where it was. Taking a note out of a notebook is always open.
+ * Whether filing `noteId` into `notebookId` is refused: a copyright takedown
+ * holds the note (stores/takedowns) and the notebook has people, on its owner's
+ * list or because it was shared with this account. The server refuses the move
+ * too (it leaves the note where it was); asked here first, the page says why
+ * (`notes.takenDownMove`) instead of the note going back where it was. Taking a
+ * note out of a notebook is always open.
  */
 export function takedownRefusesMove(noteId: string, notebookId: string | null | undefined): boolean {
   if (!notebookId || !takedownsStore.isHeld(noteId)) return false;

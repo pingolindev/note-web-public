@@ -39,6 +39,7 @@ import { notesStore } from '../stores/notes';
 import { notebooksStore } from '../stores/notebooks';
 import { drainJob, resumeRekeyJobs, type RekeyDeps } from './rekeyDrain';
 import { jobIdFor, type RekeyJob } from './rekeyQueue';
+import { errorLine } from './errorLine';
 
 /** The signed-in account's opened job store, once [loadHeldRemovals] has read it. */
 let opened: { account: string; store: OpenedRekeyStore } | null = null;
@@ -89,7 +90,7 @@ export async function loadHeldRemovals(): Promise<void> {
     if (store.unopened > 0) console.info(`[note] ${store.unopened} removal job(s) stay sealed: no key held here opens them`);
     read.loaded(store.list());
   } catch (e) {
-    console.warn('[note] 1 removal job store could not be read: lists are adopted without its holds', e);
+    console.warn('[note] 1 removal job store could not be read: lists are adopted without its holds', errorLine(e));
     read.open();
   }
 }
@@ -281,7 +282,7 @@ export async function startRemovalJobs(authenticated: boolean): Promise<void> {
     const r = await resumeRekeyJobs(rekeyDeps);
     if (r.jobs > 0) console.info(`[note] resumed ${r.jobs} re-key job(s), ${r.completed} completed`);
     await drainAgainAfterFullPull(rekeyDeps, account);
-  })().catch(e => console.warn('[note] could not resume re-key jobs', e));
+  })().catch(e => console.warn('[note] could not resume re-key jobs', errorLine(e)));
 }
 
 /** A retained document's keys arrived again (App.tsx __pingolinKeysUpdated):

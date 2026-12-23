@@ -51,6 +51,7 @@ import { noteDocument } from './noteDocument';
 import { authStore } from '../stores/auth';
 import { takedownsStore } from '../stores/takedowns';
 import { pqSealFieldsFor, type ListedKem } from './pqWriters';
+import { errorLine } from './errorLine';
 
 /** Signature over a fresh share-invite wrap. Returns null if signing isn't
  * possible right now (no signing key, missing recipient user_id, etc.).
@@ -89,7 +90,7 @@ async function trySignShareWrap(
       wrappedKeyBase64: wrappedKeyB64,
     });
   } catch (e) {
-    console.warn('[note] signing the share wrap failed; not sending it:', e);
+    console.warn('[note] signing the share wrap failed; not sending it:', errorLine(e));
     return null;
   }
 }
@@ -121,12 +122,12 @@ async function signShareWrapTryingAgain(
 /**
  * The item's current content-key generation, straight from the server.
  *
- * Only the notes store tracks a local generation, and it holds
- * `item_type === 1` rows exclusively (stores/notes.ts: `if (item.item_type !== 1)
- * continue`). So for anything that is not a note (a notebook) there is no
- * local value to read and the server's is the only one there is. It is also the
- * value the recipient verifies against (`content_key_generation` off the inbox
- * row), which is what makes it the right one to sign under.
+ * Only the notes store tracks a local generation, and it holds `item_type === 1`
+ * rows exclusively (stores/notes.ts: `if (item.item_type !== 1) continue`). So
+ * for anything that is not a note (a notebook) there is no local value to read
+ * and the server's is the only one there is. It is also the value the recipient
+ * verifies against (`content_key_generation` off the inbox row), which is what
+ * makes it the right one to sign under.
  *
  * Returns null when the read fails: callers must fail closed rather than guess.
  * A missing generation falling back to 1 would sign every wrap for a notebook
@@ -188,7 +189,7 @@ export async function shareNoteWithRecipientResult(
     recipient.publicKey &&
     !allowSealToRecipient(recipient.userId ?? null, recipient.signingPublicKey ?? null, recipient.publicKey)
   ) {
-    console.warn(`[note] refusing auto-share to ${recipient.email}: recipient key changed (pin mismatch)`);
+    console.warn(`[note] refusing auto-share of note ${noteId}: recipient key changed (pin mismatch)`);
     return { ok: false, reason: 'key-changed' };
   }
   const wrapped = recipient.publicKey
@@ -210,17 +211,17 @@ export async function shareNoteWithRecipientResult(
   // trySignShareWrap): recipients holding a pin for us drop it, and nothing
   // tells either side. Refuse the POST and tell the owner instead.
   if (wrapped && !wrap_signature) {
-    console.warn(`[note] refusing auto-share to ${recipient.email}: wrap could not be signed`);
+    console.warn(`[note] refusing auto-share of note ${noteId}: wrap could not be signed`);
     return { ok: false, reason: 'cannot-sign' };
   }
   // Post-quantum: the same key sealed to the recipient's X-Wing key, beside the box.
   const { alone, none, ...pqFields } = wrapped
     ? await pqSealFieldsFor(contentKey, noteId, currentGen, recipient, authStore.user()?.id)
     : {} as { alone?: boolean; none?: boolean };
-  // The writers' rule: only a seal may go to them, and none could be
-  // made. Nothing is sent: a share written without a key would replace the one they hold.
+  // The writers' rule: only a seal may go to them, and none could be made. Nothing is sent: a
+  // share written without a key would replace the one they hold.
   if (none) {
-    console.warn(`[note] no share for ${recipient.email} yet: only a seal may go and none could be made`);
+    console.warn(`[note] no share of note ${noteId} yet: only a seal may go and none could be made`);
     return { ok: false, reason: 'failed' };
   }
   const r = await apiRequest(`/api/v1/items/${noteId}/share`, {
@@ -251,32 +252,29 @@ export async function shareNoteWithRecipientResult(
  * Share a notebook with a recipient: seal the notebook's content key to them,
  * then record them in the roster.
  *
- * ## Order is deliberate: the share first, the roster last
- *
  * "Sealed but not in the roster" is not access the owner cannot see: the
  * Share panel lists the notebook object's own share rows, read from the
  * server, and a removal finds those rows by address (lib/notebookRemoval,
  * `theirSharesOn`). Neither looks at the roster.
  *
- * What the roster IS read for is sealing new notes: the owner's page falls
+ * What the roster is read for is sealing new notes: the owner's page falls
  * back to it when the standing list is empty (stores/notes.ts,
  * `notebookNoteRecipients`), and a member's phone seals to everyone on it
  * (note-android `NotebookShareFanOut.rosterRecipientsFor`). Written first, a
  * share that then failed would leave the person on it with no invitation, and
  * the next note anybody added would reach them, readable, with nothing to
- * answer, as for any free account that tries to share a notebook: the
- * roster would be written, then the share would come back 402.
+ * answer, as for any free account that tries to share a notebook: the roster
+ * would be written, then the share would come back 402.
  *
  * Roster last, every place this can stop leaves fewer people receiving, never
  * more: a share with no roster entry is an invitation whose notes have not
  * been sent, which the owner sees in the panel and can send again or remove.
  *
- * ## The notebook object goes out view-only, whatever they may do to its notes
- *
- * The server grants writes to any `edit` recipient, so an edit-shared
- * notebook item would let a member rewrite the roster and invite people.
- * Invites are owner-only, and this is what enforces it. Their real
- * permission rides in the roster and governs the notes.
+ * The notebook object goes out view-only, whatever they may do to its
+ * notes. The server grants writes to any `edit` recipient, so an
+ * edit-shared notebook item would let a member rewrite the roster and
+ * invite people. Invites are owner-only, and this is what enforces it.
+ * Their real permission rides in the roster and governs the notes.
  */
 export async function shareNotebookWithRecipient(
   notebookId: string,
@@ -335,8 +333,8 @@ export async function shareNotebookWithRecipientResult(
     return 'failed';
   }
 
-  // `contribute` is a valid share permission but not a note permission:
-  // the cast is the seam between the two vocabularies, and is safe because the
+  // `contribute` is a valid share permission but not a note permission: the
+  // cast is the seam between the two vocabularies, and is safe because the
   // server treats anything that is not 'edit' as read-only for the item while
   // reading 'contribute' as the collection right.
   const shared = await shareNoteWithRecipientResult(notebookId, contentKey, {
@@ -360,7 +358,7 @@ export async function shareNotebookWithRecipientResult(
   // until the owner shares again. Said as a failure, so that the panel stops
   // and says so instead of sending the notes and calling it shared.
   if (!(await notebooksStore.setNotebookMembers(notebookId, next))) {
-    console.warn(`[note] notebook ${notebookId} is shared with ${recipient.email}, but its member list could not be written`);
+    console.warn(`[note] notebook ${notebookId} is shared with a new member, but its member list could not be written`);
     return 'failed';
   }
   return 'shared';
@@ -560,8 +558,8 @@ async function rotateItemContentKey(
   // (lib/finishInvitations). Re-sealed here, the first re-key after they
   // signed up (anyone's removal, a move, a note's removal) would hand them the
   // note by itself: readable, with no invitation, to whatever account the
-  // directory named for the address at that moment. Their row stays as it
-  // is, without a key, and that is not a failure of this re-key.
+  // directory named for the address at that moment. Their row stays as it is,
+  // without a key, and that is not a failure of this re-key.
   const holders = allShares.filter(s => !removeSet.has(s.id) && s.has_wrap !== false);
   if (opts.unattended && holders.length > 0) {
     return { ...NOT_ROTATED, remainingCount: holders.length, reWrapFailures: holders.map(s => s.recipient_email) };
@@ -570,12 +568,12 @@ async function rotateItemContentKey(
     ? holders.filter(s => opts.sealOnlyTo!.has(s.recipient_email.toLowerCase()))
     : holders;
 
-  // The server bumps content_key_generation by exactly 1 in rotate-shares
-  // (the only bump path), so the re-sealed wraps the remaining recipients get
-  // must be signed under current + 1, the generation they'll read them at.
-  // The caller's local generation when it tracks one (notes), else the
-  // server's own value (notebooks). Either way + 1, because the server bumps by
-  // exactly one and the recipient reads the wraps at the bumped generation.
+  // The server bumps content_key_generation by exactly 1 in rotate-shares (the
+  // only bump path), so the re-sealed wraps the remaining recipients get must
+  // be signed under current + 1, the generation they'll read them at. The
+  // caller's local generation when it tracks one (notes), else the server's own
+  // value (notebooks). Either way + 1, because the server bumps by exactly one
+  // and the recipient reads the wraps at the bumped generation.
   const rotateGen =
     (item.contentKeyGeneration ?? serverItem.data.content_key_generation ?? 1) + 1;
 
@@ -637,13 +635,14 @@ async function rotateItemContentKey(
         const pqFields = await pqSealFieldsFor(
           newKey, itemId, rotateGen, { email: s.recipient_email, userId: entry?.userId ?? null }, authStore.user()?.id, entry?.kem,
         );
-        // Seals alone: to a holder every Note session of whom reads one, the seal goes without the box.
+        // Seals alone: to a holder every Note session of whom reads one, the seal goes without the
+        // box.
         const { alone, none, ...seal } = pqFields;
         if (none) {
-          // The writers' rule: only a seal may go to them, and none could be made. Re-keyed past
-          // them they would lose the note, so the key change stops here, before anything is
-          // sent: nobody's access changes, as when the new key cannot be signed.
-          console.warn(`[note] rotate: only a seal may go to ${s.recipient_email} and none could be made; nothing is sent`);
+          // The writers' rule: only a seal may go to them, and none could be made. Re-keyed
+          // past them they would lose the note, so the key change stops here, before anything
+          // is sent: nobody's access changes, as when the new key cannot be signed.
+          console.warn(`[note] rotate ${itemId}: only a seal may go for share ${s.id} and none could be made; nothing is sent`);
           return { ...NOT_ROTATED, remainingCount: remaining.length, reWrapFailures: [s.recipient_email], couldNotSign: true };
         }
         updateShares.push(alone ? { share_id: s.id, ...seal } : { share_id: s.id, wrapped_key: wrapped, wrap_signature: sig, ...seal });
@@ -654,14 +653,14 @@ async function rotateItemContentKey(
         // So the key change stops here, before anything is sent: nobody's
         // access changes, and the caller asks the user to try again later or
         // reach out to support.
-        console.warn(`[note] rotate: the new key could not be signed for ${s.recipient_email}; nothing is sent`);
+        console.warn(`[note] rotate ${itemId}: the new key could not be signed for share ${s.id}; nothing is sent`);
         return { ...NOT_ROTATED, remainingCount: remaining.length, reWrapFailures: [s.recipient_email], couldNotSign: true };
       } else {
         // Without a pubkey we can't generate a new seal. The backend
         // endpoint requires a wrapped_key per remaining share, so skip
-        // this recipient and surface them as a failure so the caller
-        // can prompt the owner to re-share once the recipient provisions
-        // a key.
+        // this recipient and surface them as a failure so the caller can
+        // prompt the owner to re-share once the recipient provisions a
+        // key.
         reWrapFailures.push(s.recipient_email);
       }
     }
@@ -821,7 +820,7 @@ export async function rotateContentKey(
     try {
       await rekeyNoteAttachments(noteId, listedBefore, result.applied.oldKey, result.applied.newKey);
     } catch (e) {
-      console.warn('[note] attachment re-key after rotation failed (best-effort):', e);
+      console.warn('[note] attachment re-key after rotation failed (best-effort):', errorLine(e));
     }
   }
 

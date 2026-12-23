@@ -601,8 +601,8 @@ describe('an edit made while the create is on its way', () => {
 
   /**
    * Between the create's answer and its end lies the pass-on to the notebook's
-   * people, which is requests of its own: the card must not show the words
-   * the create was sent with for all that time.
+   * people, which is requests of its own: the card must not show the words the
+   * create was sent with for all that time.
    */
   it('the card does not go back to the older words while the create is finishing', async () => {
     const { id, flushing, letGo } = await replayOnItsWay({ notebookId: 'nb' });

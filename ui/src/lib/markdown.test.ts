@@ -22,15 +22,14 @@ import { renderMarkdown } from './markdown';
 /**
  * The preview renderer, construct by construct.
  *
- * Why the cases look like this
- *   The same note has to render the same on three clients. These mirror the
- *   Android and iOS markdown tests case for case, so a divergence shows up as
- *   a failing test on one platform rather than as a user noticing their
- *   checklist is missing on their phone.
+ * The same note has to render the same on three clients. These mirror the
+ * Android and iOS markdown tests case for case, so a divergence shows up as a
+ * failing test on one platform rather than as a user noticing their checklist
+ * is missing on their phone.
  *
- *   Some cases are there because the two mobile clients accept the construct and
- *   this renderer has to as well, or it would drop to plain prose: `+` bullets,
- *   `- [X]` with a capital X, and list items indented by up to three spaces.
+ * Some cases are there because the two mobile clients accept the construct and
+ * this renderer has to as well, or it would drop to plain prose: `+` bullets, `-
+ * [X]` with a capital X, and list items indented by up to three spaces.
  */
 describe('renderMarkdown', () => {
   describe('headings', () => {

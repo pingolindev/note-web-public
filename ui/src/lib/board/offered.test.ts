@@ -1,3 +1,21 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
@@ -36,8 +54,8 @@ describe('where a board can be made', () => {
     });
 
     it('decided by the page\'s host alone, so the APK\'s bundle answers as the site does', () => {
-      // The APK bundles the same build of this page as the site at that commit,
-      // whose only build arguments are its commit and version: a build flag could not tell prod apart.
+      // The APK bundles the same build of this page as the site at that commit, whose only build
+      // arguments are its commit and version: a build flag could not tell prod apart.
       const src = readFileSync(join(__dirname, 'offered.ts'), 'utf8');
       expect(src).not.toMatch(/import\.meta\.env|process\.env/);
       expect(src).toContain('location.hostname');
@@ -45,8 +63,8 @@ describe('where a board can be made', () => {
   });
 
   it('nowhere else unless this browser asks for it', () => {
-    expect(boardsOffered('note-free-plan.website-eb9.pages.dev', storage(null))).toBe(false);
-    expect(boardsOffered('note-free-plan.website-eb9.pages.dev', storage('on'))).toBe(true);
+    expect(boardsOffered('preview.example.test', storage(null))).toBe(false);
+    expect(boardsOffered('preview.example.test', storage('on'))).toBe(true);
     expect(boardsOffered('pingolindev.com.example.test', storage(null))).toBe(false);
     expect(boardsOffered('pingolin.com.example.test', storage(null))).toBe(false);
     expect(boardsOffered('notpingolin.com', storage(null))).toBe(false);

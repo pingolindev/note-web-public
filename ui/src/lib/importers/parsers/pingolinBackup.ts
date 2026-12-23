@@ -25,12 +25,12 @@ import { t } from '../../i18n';
 /**
  * Restores a Pingolin Note backup: the file this app's own export writes.
  *
- * The other parsers in this directory read foreign formats and are
- * lossy by nature: Keep has no notebooks, Evernote has no pin. This
- * one is the round trip, so it is the only parser that carries ids,
- * sort order, editor mode and notebook membership. That difference
- * matters: without the id, a restore cannot tell a note it already
- * restored from a new one, and running it twice doubles the account.
+ * The other parsers in this directory read foreign formats and are lossy by
+ * nature: Keep has no notebooks, Evernote has no pin. This one is the round
+ * trip, so it is the only parser that carries ids, sort order, editor mode and
+ * notebook membership. That difference matters: without the id, a restore
+ * cannot tell a note it already restored from a new one, and running it twice
+ * doubles the account.
  *
  * Notebooks, label colours, editor-mode pins and reminders are NOT emitted as
  * notes; they live in the user metadata blob and the reminders table, and the
@@ -139,9 +139,9 @@ function toImportedNote(n: BackupNote, knownNotebooks: Set<string>): ImportedNot
     // A plain backup names attachments but does not carry their bytes, so the
     // restored note has none, and there is no attachment row for it to point
     // at either. Setting the flag would render the attachment strip for files
-    // that do not exist, which is worse than showing nothing: it reads as
-    // data loss inside the app rather than the gap the restore already warned
-    // about (see backupWarnings). A .zip backup's files are uploaded by the
+    // that do not exist, which is worse than showing nothing: it reads as data
+    // loss inside the app rather than the gap the restore already warned about
+    // (see backupWarnings). A .zip backup's files are uploaded by the
     // pipeline, which sets the flag itself once one is there. Do not "fix"
     // this by wiring the flag through.
   };

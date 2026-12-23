@@ -22,9 +22,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * The write limit's answer, and only that answer, is sent again; one run's
  * writes stay under 200 per rolling 60 s.
  *
- * Taking the per-user write limit's 429 as the note's own
- * answer would report notes that are present as "couldn't be
- * restored".
+ * Taking the per-user write limit's 429 as the note's own answer would
+ * report notes that are present as "couldn't be restored".
  */
 
 let tab: string | null = 'acct-a';

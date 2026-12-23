@@ -34,9 +34,9 @@
  * list on every change and never edit one in place (a signal that was edited
  * in place would not tell its readers either), so an answer is always about
  * the list as it is now: nothing is remembered across a change. That matters
- * for the first question, which is a trust check: a table built at the
- * start of a load and consulted after the list had changed could let through
- * a share of a note that became the account's own in between.
+ * for the first question, which is a trust check: a table built at the start
+ * of a load and consulted after the list had changed could let through a
+ * share of a note that became the account's own in between.
  */
 
 /**

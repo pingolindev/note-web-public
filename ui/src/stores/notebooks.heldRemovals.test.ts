@@ -23,13 +23,12 @@ import { ASK_AGAIN_AFTER_MS } from '../lib/askTwice';
  * Someone taken off a notebook's standing share list stays off it until the
  * server has the list without them.
  *
- * The list seals every new note in the notebook to its people. This
- * client's list is replaced by the server's at a sync and merged with it on
- * a conflicting write, and a merge with no base (the first write after a
- * start) keeps every entry the server has. Without the hold, a removal
- * whose write has not landed, or never will (the tab closed), is undone by
- * the server's older list, and the next note goes to the person just
- * removed.
+ * The list seals every new note in the notebook to its people. This client's
+ * list is replaced by the server's at a sync and merged with it on a
+ * conflicting write, and a merge with no base (the first write after a start)
+ * keeps every entry the server has. Without the hold, a removal whose write has
+ * not landed, or never will (the tab closed), is undone by the server's older
+ * list, and the next note goes to the person just removed.
  */
 
 const apiRequest = vi.fn();

@@ -23,7 +23,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *
  * With only a boolean and a console warning, an owner whose recipient's key
  * had changed would see nothing. The reason is what lets the badge and the
- * Share panel say their key changed and should be verified, instead of silence.
+ * Share panel say their key changed and should be verified, instead of
+ * silence.
  */
 
 const apiRequest = vi.fn();

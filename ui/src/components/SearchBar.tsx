@@ -51,9 +51,9 @@ const SearchBar: Component<Props> = (props) => {
   const clear = () => {
     if (debounceTimer) clearTimeout(debounceTimer);
     setQuery('');
-    // Immediately, not through the debounce: the press
-    // asks for the grid back, and 200ms of stale results
-    // after it reads as the button having missed.
+    // Immediately, not through the debounce: the press asks for the grid
+    // back, and 200ms of stale results after it reads as the button having
+    // missed.
     props.onSearch('');
     inputRef?.focus();
   };

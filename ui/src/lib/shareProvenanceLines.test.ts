@@ -40,7 +40,8 @@ import { translate } from './i18n/translate';
  *
  * Source assertions: this suite runs on `environment: 'node'` with no jsdom and
  * no solid testing library, and the include glob is `src/**\/*.{test,spec}.ts`,
- * so a .tsx test would never be collected and would report green by being absent.
+ * so a .tsx test would never be collected and would report green by being
+ * absent.
  */
 const src = (p: string) => readFileSync(join(__dirname, '..', p), 'utf-8');
 
@@ -163,7 +164,7 @@ describe('line 2 — the share fact, in two voices', () => {
     expect(codeOnly(outbound)).not.toContain('Via notebook');
   });
 
-  it('inbound is PASSIVE and names the agent: "Shared by <who>"', () => {
+  it('inbound is passive and names the agent: "Shared by <who>"', () => {
     expect(inbound).toContain('<span>{sharedByLine()}</span>');
     expect(card).toContain("t('card.sharedBy', { email })");
     expect(translate('en', 'card.sharedBy', { email: 'alice@example.test' })).toBe('Shared by alice@example.test');
@@ -188,11 +189,11 @@ describe('line 2 — the share fact, in two voices', () => {
 /**
  * The UI depends on `ownerNotebookId`, so nothing may drop it.
  *
- * It is write-path bookkeeping (a recipient's edit re-encrypts the
- * whole payload, so without somewhere to park the sender's notebook id
- * the save would delete the owner's assignment) and it is also rendered
- * and filtered on. A doc that says "never rendered, never filtered on"
- * is the kind of comment that gets a field dropped from a decode path.
+ * It is write-path bookkeeping (a recipient's edit re-encrypts the whole
+ * payload, so without somewhere to park the sender's notebook id the save would
+ * delete the owner's assignment) and it is also rendered and filtered on. A doc
+ * that says "never rendered, never filtered on" is the kind of comment that
+ * gets a field dropped from a decode path.
  *
  * Dropping it fails silently twice over: an accepted shared notebook opens
  * empty, and line 1 disappears from every received note. Nothing throws.
@@ -299,9 +300,9 @@ describe('sidebar marks notebooks you have shared', () => {
 
   it('stays visible on touch, which has no hover and paints the actions in flow', () => {
     // Slice the block, not a fixed number of characters: a fixed slice
-    // breaks the moment a comment is added ahead of the rule, which is a test that
-    // fails on an edit it does not care about. The block ends at the first
-    // `}` in column 0.
+    // breaks the moment a comment is added ahead of the rule, which is a
+    // test that fails on an edit it does not care about. The block ends at
+    // the first `}` in column 0.
     const start = css.indexOf('@media (hover: none)');
     expect(start).toBeGreaterThan(-1);
     const end = css.indexOf('\n}\n', start);

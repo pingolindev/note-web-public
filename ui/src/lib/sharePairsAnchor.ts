@@ -20,11 +20,11 @@
  * The anchor for Note's share seals: per account and item (a note or a notebook), the lowest
  * content-key generation at which this browser saw a share seal whose ML-DSA half verified under
  * the sender's pinned ML-DSA key. From it on, a seal of that item without its half is refused as
- * one whose signature fails (lib/keyOps: a seal alone opens nothing, one beside a classical box
- * is set aside and the box stands); below it, the Ed25519 half decides, as before. It only goes
- * down and comes from nothing but a verified half. Kept trust, like the pins and the rollback
- * floors (lib/account KEPT_TRUST_STORES): a sign-out keeps it, an erasure removes it. Before the
- * account is confirmed nothing is required or kept.
+ * one whose signature fails (lib/keyOps: a seal alone opens nothing, one beside a classical box is
+ * set aside and the box stands); below it, the Ed25519 half decides, as before. It only goes down
+ * and comes from nothing but a verified half. Kept trust, like the pins and the rollback floors
+ * (lib/account KEPT_TRUST_STORES): a sign-out keeps it, an erasure removes it. Before the account
+ * is confirmed nothing is required or kept.
  */
 import { scopedGetItem, scopedSetItem } from './account';
 

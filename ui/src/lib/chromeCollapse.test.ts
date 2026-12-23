@@ -23,19 +23,19 @@ import { join } from 'path';
 /**
  * The phone chrome collapse, and the two halves that have to agree.
  *
- * `.note-modal.bottom-hidden` in index.css sets its sections to
- * `display: none`. `NoteModal.tsx` carries the same sections as a selector
- * string (BOTTOM_HIDDEN_SECTIONS) and declines to collapse when focus is
- * inside one of them, because focusing a text field there raises the
- * keyboard, and collapsing on that deletes the field being typed into and
- * takes focus with it, so on a phone nothing could be typed into it.
+ * `.note-modal.bottom-hidden` in index.css sets its sections to `display:
+ * none`. `NoteModal.tsx` carries the same sections as a selector string
+ * (BOTTOM_HIDDEN_SECTIONS) and declines to collapse when focus is inside
+ * one of them, because focusing a text field there raises the keyboard,
+ * and collapsing on that deletes the field being typed into and takes
+ * focus with it, so on a phone nothing could be typed into it.
  *
  * Nothing in either language binds those two lists. If the CSS rule gains a
  * section and the allowlist does not follow, that failure returns, and it
- * is invisible on a desktop, where none of this CSS applies.
- * This is the binding: a source scan, for the same reason
- * confirmDialogUsage.test.ts is one: the failure mode is a future edit to
- * one side, and nothing else looks.
+ * is invisible on a desktop, where none of this CSS applies. This is the
+ * binding: a source scan, for the same reason confirmDialogUsage.test.ts is
+ * one: the failure mode is a future edit to one side, and nothing else
+ * looks.
  */
 const SRC = join(__dirname, '..');
 
@@ -87,8 +87,8 @@ describe('phone chrome collapse', () => {
   });
 
   it('the watcher uses the constant rather than its own copy of the list', () => {
-    // It is named so that there is one list. An inlined string
-    // here would pass the test above while drifting from it.
+    // It is named so that there is one list. An inlined string here
+    // would pass the test above while drifting from it.
     expect(MODAL).toMatch(/closest\(BOTTOM_HIDDEN_SECTIONS\)/);
   });
 

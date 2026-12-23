@@ -17,16 +17,15 @@
  */
 
 /**
- * The free plan's sharing and reminders, as the Share panel and the
- * reminder bell say them: up to 3 notes (boards are notes) shared
- * at a time, each with up to 2 people, and up to 10 reminders
- * waiting to fire. Notebooks, and no limits, are Premium.
+ * The free plan's sharing and reminders, as the Share panel and the reminder
+ * bell say them: up to 3 notes (boards are notes) shared at a time, each with
+ * up to 2 people, and up to 10 reminders waiting to fire. Notebooks, and no
+ * limits, are Premium.
  *
- * The server decides
- * and serves the numbers and its counts on GET /api/v1/quota. This only says
- * them: one short line while there is room, and the limit's line with the
- * upgrade button once there is none. A server from before the numbers serves
- * none of them, and nothing is said.
+ * The server decides and serves the numbers and its counts on GET /api/v1/quota.
+ * This only says them: one short line while there is room, and the limit's line
+ * with the upgrade button once there is none. A server from before the numbers
+ * serves none of them, and nothing is said.
  */
 
 import { apiRequest } from './apiClient';

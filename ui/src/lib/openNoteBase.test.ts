@@ -1,12 +1,30 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import { describe, it, expect } from 'vitest';
 import { nextBaseStep, sameSnap, savesAgainstBase, type NoteSnap } from './openNoteBase';
 
 /**
  * An open note never overwrites a newer edit it has not seen.
  *
- * Two sessions of one account: A keeps the note open, B saves a
- * new body, A syncs and types. If the server kept A's stale text
- * plus the typing, B's edit would be gone, with no conflict copy.
+ * Two sessions of one account: A keeps the note open, B saves a new body, A
+ * syncs and types. If the server kept A's stale text plus the typing, B's edit
+ * would be gone, with no conflict copy.
  */
 const snap = (body: string, more: Partial<NoteSnap> = {}): NoteSnap =>
   ({ title: 'T', body, labels: [], color: null, notebookId: null, ...more });
@@ -59,10 +77,10 @@ describe('nextBaseStep', () => {
 
 describe('savesAgainstBase', () => {
   /**
-   * A shared checklist is saved against its base, although someone else
-   * could be in it: saved on the newest version the store has, with no
-   * check, it would drop the other person's change. Only a live session
-   * merges what others typed, and only text notes have one.
+   * A shared checklist is saved against its base, although someone else could
+   * be in it: saved on the newest version the store has, with no check, it
+   * would drop the other person's change. Only a live session merges what
+   * others typed, and only text notes have one.
    */
   it('a checklist always, shared or not', () => {
     expect(savesAgainstBase({ checklist: true, liveText: false })).toBe(true);

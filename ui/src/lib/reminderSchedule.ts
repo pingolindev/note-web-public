@@ -91,9 +91,9 @@ export function formatReminder(triggerAt: string): string {
   // Beyond tomorrow the weekday alone is ambiguous, and worst exactly where it
   // is used most: the "Next week" preset lands 7 days out, which late in the
   // evening rounds to 6 and would render as the bare name of the day it
-  // already is, "Next week, Wed, 9:00 AM", read on a Wednesday. The weekday
-  // is still worth having (it is what people plan around), so keep it and add
-  // the date that disambiguates it.
+  // already is, "Next week, Wed, 9:00 AM", read on a Wednesday. The weekday is
+  // still worth having (it is what people plan around), so keep it and add the
+  // date that disambiguates it.
   return t('reminders.dateAndTime', {
     date: d.toLocaleDateString(localeTag(), { weekday: 'short', month: 'short', day: 'numeric' }),
     time: timeStr,

@@ -30,12 +30,12 @@ export interface ProviderWords {
 /**
  * A provider's words in the language shown.
  *
- * The spec (provider-specs.json, written by the mobile SDK and shared with
- * Note for Android) carries them in English. This page words the providers it
- * knows from the locale files, and providerWords.test.ts holds their English
- * to the spec's: a change of words in the SDK fails that test until the
- * locale files follow. A provider the page does not know yet keeps the spec's
- * own words rather than showing nothing.
+ * The spec (provider-specs.json, written by the mobile SDK) carries them in
+ * English. This page words the providers it knows from the locale files, and
+ * providerWords.test.ts holds their English to the spec's: a change of words
+ * in the SDK fails that test until the locale files follow. A provider the
+ * page does not know yet keeps the spec's own words rather than showing
+ * nothing.
  */
 export function providerWords(spec: ProviderSpec): ProviderWords {
   switch (spec.id) {
@@ -59,6 +59,12 @@ export function providerWords(spec: ProviderSpec): ProviderWords {
       };
     case 'plain_text':
       return { name: t('importer.plainTextName'), instructions: t('importer.plainTextInstructions'), caveats: [] };
+    case 'trello_file':
+      return {
+        name: spec.display_name,
+        instructions: t('importer.trelloInstructions'),
+        caveats: [t('importer.trelloCaveatArchived'), t('importer.trelloCaveatFiles'), t('importer.trelloCaveatComments')],
+      };
     default:
       return { name: spec.display_name, instructions: spec.instructions_markdown, caveats: spec.caveats };
   }

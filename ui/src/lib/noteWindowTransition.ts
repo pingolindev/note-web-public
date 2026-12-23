@@ -18,23 +18,21 @@
 
 /**
  * The note window grows out of what opened it and shrinks back into its
- * card. A new note
- * grows out of the "Take a note…" row, or on a phone the button tapped, and
- * shrinks into its new card, or back where it came from when nothing was
- * written; a note, a list or a board opens out of its card and closes back
- * into it.
+ * card. A new note grows out of the "Take a note…" row, or on a phone the
+ * button tapped, and shrinks into its new card, or back where it came from
+ * when nothing was written; a note, a list or a board opens out of its card
+ * and closes back into it.
  *
- * Web Animations do the moving, on the compositor (on a slow phone the
- * View Transitions API drew 5 to 7 frames in 450 ms, this about 17). The
- * window goes in the page at once, as a plain open puts it, and its
- * surface is moved and scaled from the box it grows out of to its own
- * (transform only) while a cover in its own colour fades away from over
- * its content and its backdrop fades in (index.css
- * `.note-window-moving`, `.note-window-overlay`). Closing runs the same
- * backwards and then takes the window away. Where there is no API,
- * nothing to grow out of on screen (a `/new` link, something shared into
- * the app), or motion is off (Settings, Animations; or the system asks
- * for less motion: lib/motion), the window opens and closes plainly.
+ * Web Animations do the moving, on the compositor (on a slow phone the View
+ * Transitions API drew 5 to 7 frames in 450 ms, this about 17). The window
+ * goes in the page at once, as a plain open puts it, and its surface is moved
+ * and scaled from the box it grows out of to its own (transform only) while a
+ * cover in its own colour fades away from over its content and its backdrop
+ * fades in (index.css `.note-window-moving`, `.note-window-overlay`). Closing
+ * runs the same backwards and then takes the window away. Where there is no
+ * API, nothing to grow out of on screen (a `/new` link, something shared into
+ * the app), or motion is off (Settings, Animations; or the system asks for
+ * less motion: lib/motion), the window opens and closes plainly.
  *
  * A phone keyboard must not pull the page about under the animation. In a
  * Chromium browser or app (Android) the keyboard resizes the page, so a new

@@ -24,8 +24,8 @@ import { withItemIds, type ChecklistItem } from './checklistItems';
  * Two people edit one shared checklist. Neither window sees the other's save
  * until the server refuses the second one (409), and then the two edits are
  * put together against the version both came from. Sent against the newest
- * version instead, the second save would simply erase the first person's change
- * (stores/notes `expected_version: basedOn ?? existing.version`,
+ * version instead, the second save would simply erase the first person's
+ * change (stores/notes `expected_version: basedOn ?? existing.version`,
  * which is the newest version when no `basedOn` is given).
  */
 

@@ -34,24 +34,23 @@
  * follow-up, which starts the moment the run ends and serves everybody who
  * asked meanwhile.
  *
- * ## A run that has gone quiet
- *
  * A run that has shown no sign of life for `patienceMs` is given up on: a new
  * one starts in its place, for its own callers and for those waiting behind
  * it. Whoever waits for a sync before going on (an import, the page's first
  * load) would otherwise wait for as long as the quiet run takes.
  *
- * "No sign of life", not "running for long". The task says it is
- * alive (`run.alive()`) each time it gets something from the
- * server. Counting from the run's start, together with telling a
- * run that was given up on to apply nothing more, would cut off
- * every sync that needs longer than the limit, a first sync of a
- * large account for one, again and again, with nothing kept.
+ * "No sign of life", not "running for long". The task says it is alive
+ * (`run.alive()`) each time it gets something from the server. Counting from
+ * the run's start, together with telling a run that was given up on to apply
+ * nothing more, would cut off every sync that needs longer than the limit, a
+ * first sync of a large account for one, again and again, with nothing kept.
  *
  * Quiet runs are rare since the request's own time limit covers its body
  * (lib/apiClient): this is the backstop for whatever else can hang.
  *
- * - It starts at the next call, or by itself when the quiet run's time is up
+ * When a run is given up on:
+ *
+ * - The new run starts at the next call, or by itself when the quiet run's time is up
  *   (`later`).
  * - The run that was given up on is still going. If its answer arrives at
  *   last, it holds rows read long ago, and merged then they would go back over

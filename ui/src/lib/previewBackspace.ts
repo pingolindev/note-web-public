@@ -126,8 +126,8 @@ export function imeVisibleRemapSpec(
   if (!out.length) {
     // Nothing visible needs to change: the span was entirely hidden, or
     // the IME re-committed the identical visible text. Letting the raw
-    // change through would still delete syntax invisibly, so block it with
-    // an explicit no-op.
+    // change through would still delete syntax invisibly, so block it
+    // with an explicit no-op.
     return { selection: { anchor: state.selection.main.head } };
   }
   return {
@@ -388,8 +388,8 @@ export function previewBackspaceSpec(
     // closer). Walk left across the hidden chain: fellow empty-pair
     // halves join the deletion, run markers are kept (transparency), and
     // the first visible char found is taken. Without the walk this press
-    // would delete only invisible text: something deletes, but the
-    // cursor does not move.
+    // would delete only invisible text: something deletes, but the cursor
+    // does not move.
     const dels: Array<{ from: number; to: number }> = [
       { from: prev.from, to: next.to },
     ];
@@ -477,9 +477,9 @@ export function previewBackspaceSpec(
         // ends right before it and the run's closing chain starts right
         // after), the markers die with it ("markers die when their content
         // dies"). Left behind, they become `**` orphans that fuse with later
-        // markers into a surprise bold run swallowing the caret. Marker
-        // text must match (a `\`x\`` span inside `*…*` must not collapse
-        // the italic when only x dies).
+        // markers into a surprise bold run swallowing the caret. Marker text
+        // must match (a `\`x\`` span inside `*…*` must not collapse the
+        // italic when only x dies).
         const rv = ranges.find(r => r.from === v);
         const o = ranges.find(r => r.to === v - 1);
         if (o && rv &&

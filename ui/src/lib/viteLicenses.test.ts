@@ -46,10 +46,10 @@ describe('packageDirOf', () => {
 });
 
 /**
- * A node_modules laid out like the real one, so this runs where
- * no install is at hand (or where a checkout's node_modules is
- * not the lockfile's). The image build runs the plugin on the
- * real packages and fails on any of the cases below.
+ * A node_modules laid out like the real one, so this runs where no install is
+ * at hand (or where a checkout's node_modules is not the lockfile's). The
+ * image build runs the plugin on the real packages and fails on any of the
+ * cases below.
  */
 function fixtureRoot(opts: { coreJs?: string } = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'licences-fixture-'));

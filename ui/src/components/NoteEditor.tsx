@@ -42,8 +42,8 @@ import { LanguageDescription } from '@codemirror/language';
 //
 // The set below covers the common "tech notes" cases. Each entry's
 // `load` is a dynamic import, so an unused language never reaches the
-// browser; Vite emits one chunk per parser, lazy-loaded on first
-// render of a matching code fence.
+// browser; Vite emits one chunk per parser, lazy-loaded on first render
+// of a matching code fence.
 const codeLanguages: LanguageDescription[] = [
   LanguageDescription.of({ name: 'javascript', alias: ['js', 'jsx'], extensions: ['js', 'jsx'], load: () => import('@codemirror/lang-javascript').then(m => m.javascript()) }),
   LanguageDescription.of({ name: 'typescript', alias: ['ts', 'tsx'], extensions: ['ts', 'tsx'], load: () => import('@codemirror/lang-javascript').then(m => m.javascript({ typescript: true, jsx: true })) }),
@@ -293,11 +293,11 @@ function toggleCheckbox(view: EditorView): boolean {
  * `nonTightLists: false` is what makes pressing Enter twice end a list.
  * CodeMirror's DEFAULT behaviour on an empty item of a tight two-item list
  * is documented as "insert a blank line above that item, starting a
- * non-tight list". That is spec-aware, and not remotely what anyone pressing
- * Enter twice means. It produces `"- item\n\n- "`: a blank line and an
- * orphan marker the user then has to delete by hand. Every other markdown
- * editor, Obsidian included, deletes the marker and ends the list, which is
- * what this flag selects.
+ * non-tight list". That is spec-aware, and not remotely what anyone
+ * pressing Enter twice means. It produces `"- item\n\n- "`: a blank line
+ * and an orphan marker the user then has to delete by hand. Every other
+ * markdown editor, Obsidian included, deletes the marker and ends the list,
+ * which is what this flag selects.
  */
 const continueMarkup = insertNewlineContinueMarkupCommand({ nonTightLists: false });
 
@@ -342,12 +342,11 @@ function buildMathBlockDecorations(state: EditorState): DecorationSet {
     const text = doc.line(i).text;
     if (inMathBlock) {
       if (/^\$\$\s*$/.test(text)) {
-        // Close fence: flush the block. Off-cursor blocks get
-        // a block-replace widget covering `$$\nLaTeX\n$$\n` (the
-        // trailing newline is included so the widget consumes the
-        // whole block + its closer; spans the line break after the
-        // closer when not the final line, otherwise stops at closer
-        // line end).
+        // Close fence: flush the block. Off-cursor blocks get a
+        // block-replace widget covering `$$\nLaTeX\n$$\n` (the trailing
+        // newline is included so the widget consumes the whole block +
+        // its closer; spans the line break after the closer when not
+        // the final line, otherwise stops at closer line end).
         const cursorInThisBlock = revealCursorLine
           && cursorLine >= blockStart && cursorLine <= i;
         if (!cursorInThisBlock) {
@@ -560,19 +559,19 @@ const NoteEditor: Component<Props> = (props) => {
     if (!view) return;
     settleComposition();
     // Symmetric markers (B/I/S/code) toggle: a second press closes or
-    // unwraps instead of stacking a fresh pair, see inlineToggle.ts
-    // for the decision table and its scenario tests.
+    // unwraps instead of stacking a fresh pair, see inlineToggle.ts for
+    // the decision table and its scenario tests.
     if (before === after) {
       const spec = toggleInlineMarker(view.state, before);
       if (spec) {
         view.dispatch(spec);
-        // Any toggle can leave the caret against a hidden closer
-        // (the exit's past-closer position, or a pair-removal's
-        // anchor right after a run), positions the DOM cannot
-        // hold: the browser re-parks the caret inside the cluster
-        // and the next word re-enters the style. When the
-        // post-dispatch anchor touches hidden syntax, arm the
-        // pending exit so typing lands where the toggle put it.
+        // Any toggle can leave the caret against a hidden closer (the
+        // exit's past-closer position, or a pair-removal's anchor right
+        // after a run), positions the DOM cannot hold: the browser
+        // re-parks the caret inside the cluster and the next word
+        // re-enters the style. When the post-dispatch anchor touches
+        // hidden syntax, arm the pending exit so typing lands where the
+        // toggle put it.
         const head = view.state.selection.main.head;
         const line = view.state.doc.lineAt(head);
         const fakeA = {
@@ -613,12 +612,12 @@ const NoteEditor: Component<Props> = (props) => {
         // that ends a list.
         // The markdown Backspace is re-added by hand further down.
         markdown({ base: markdownLanguage, codeLanguages, addKeymap: false }),
-        // Preview Backspace runs as a transaction filter, not a keymap:
-        // Android IMEs delete via beforeinput/deleteContentBackward, which
-        // never reaches keymap bindings: a keymap-only version would work with
+        // Preview Backspace runs as a transaction filter, not a keymap: Android
+        // IMEs delete via beforeinput/deleteContentBackward, which never
+        // reaches keymap bindings: a keymap-only version would work with
         // synthetic key events and do nothing under Gboard. The filter sees
-        // every deletion regardless of origin and recomputes the intended
-        // edit from the start state (see lib/previewBackspace.ts).
+        // every deletion regardless of origin and recomputes the intended edit
+        // from the start state (see lib/previewBackspace.ts).
         EditorState.transactionFilter.of((tr) => {
           if (!tr.docChanged) return tr;
           if (tr.startState.field(editorModeField) !== 'preview') return tr;
@@ -647,8 +646,8 @@ const NoteEditor: Component<Props> = (props) => {
             if (ranges !== 1 || !pureDelete || !endsAtCaret) {
               // Not a bare backspace. Gboard's word RECOMPOSITION arrives
               // as a replace (`~~gon` -> `go`) that swallows hidden
-              // markers, so remap it to visible text only. Only for typed /
-              // composition input; toolbar toggles, undo, paste keep
+              // markers, so remap it to visible text only. Only for typed
+              // / composition input; toolbar toggles, undo, paste keep
               // their deliberate marker edits. Exception: a single
               // newline-shaped change (Enter comes via the keymap command
               // path as userEvent 'input') flows on to the run-split
@@ -781,9 +780,9 @@ const NoteEditor: Component<Props> = (props) => {
           { key: 'Mod-Enter', run: toggleCheckbox },
           // Bold and italic: the modal's toolbar advertises "Bold (Ctrl+B)" and
           // "Italic (Ctrl+I)" in its tooltips, and these bindings provide them. They
-          // run the same `wrapSelection` the buttons call, so the toggle
-          // semantics (press-on/press-off, I composing over bold, the pending
-          // pair and its exit) are one implementation, not two.
+          // run the same `wrapSelection` the buttons call, so the toggle semantics
+          // (press-on/press-off, I composing over bold, the pending pair and its
+          // exit) are one implementation, not two.
           //
           // Returning true is what stops the browser's own Ctrl+B/Ctrl+I,
           // which in a contenteditable would otherwise insert <b>/<i> tags
@@ -819,9 +818,9 @@ const NoteEditor: Component<Props> = (props) => {
               // Only when there is visible text to protect. On an empty item
               // (`- `, `- [ ] `, `> `) the prefix IS the whole line, so the
               // caret at its end is at end-of-line, not in front of hidden
-              // content, so acting here would push a blank line above the marker
-              // instead of letting the list end (see `nonTightLists: false`
-              // below).
+              // content, so acting here would push a blank line above the
+              // marker instead of letting the list end (see `nonTightLists:
+              // false` below).
               if (mode === 'preview') {
                 const prefixMatch = line.text.match(/^( {0,3}(?:#{1,6} |[-*+] (?:\[[ xX]\] )?|\d+\. |> ))/);
                 const hasContent = prefixMatch && line.text.length > prefixMatch[1].length;
@@ -835,12 +834,11 @@ const NoteEditor: Component<Props> = (props) => {
                 }
               }
 
-              // Auto-close code blocks, but only from an opening
-              // fence. Enter on the closing fence of a block must
-              // not open a new one: a hand-closed block would grow
-              // a stray ``` below it, an empty block every time. A
-              // fence line opens a block when an even number of
-              // fence lines precede it.
+              // Auto-close code blocks, but only from an opening fence.
+              // Enter on the closing fence of a block must not open a
+              // new one: a hand-closed block would grow a stray ```
+              // below it, an empty block every time. A fence line opens
+              // a block when an even number of fence lines precede it.
               const opensBlock = (() => {
                 let open = false;
                 for (let i = 1; i < line.number; i++) {
@@ -908,8 +906,9 @@ const NoteEditor: Component<Props> = (props) => {
               const prefixMatch = line.text.match(/^(#{1,4} |[-*] (\[[ x]\] )?|\d+\. |> )/);
 
               if (prefixMatch && offset <= prefixMatch[1].length && offset > 0) {
-                // Cursor is at or inside hidden prefix: don't delete
-                // Instead, remove the entire prefix (user thinks they're at start of line)
+                // The cursor is at the end of a hidden prefix, where the person thinks
+                // they're at the start of the line: remove the whole prefix. Inside it, do
+                // nothing.
                 if (offset === prefixMatch[1].length) {
                   // At the boundary: remove the prefix entirely
                   view.dispatch({
@@ -993,17 +992,16 @@ const NoteEditor: Component<Props> = (props) => {
         // CodeMirror marks its content autocapitalize="off" (and spellcheck
         // "false"), which tells a phone keyboard never to start a sentence or a
         // line with a capital, though a new line's first letter should be a
-        // capital by default. With "sentences" the
-        // keyboard's shift is on at the start of a note, of a line, of a
-        // numbered item and after . ? !, and the person can still turn it off.
-        // Without it Samsung Keyboard starts everything in lowercase.
-        // Not on a bullet, checkbox, quote or heading line: there the keyboard
-        // reads the marker and CodeMirror's cursor buffers (<img
-        // class="cm-widgetBuffer">) before the caret, not a line start.
-        // It marks the content autocorrect="off" too. Keyboards that honor it
-        // (Pingolin Keyboard since 0.2.3, AOSP-based ones, iOS) then never
-        // correct a word in a note, and on Android and Mac CodeMirror turns a
-        // double-space period back into a space. Notes get
+        // capital by default. With "sentences" the keyboard's shift is on at
+        // the start of a note, of a line, of a numbered item and after . ? !,
+        // and the person can still turn it off. Without it Samsung Keyboard
+        // starts everything in lowercase. Not on a bullet, checkbox, quote or
+        // heading line: there the keyboard reads the marker and CodeMirror's
+        // cursor buffers (<img class="cm-widgetBuffer">) before the caret, not
+        // a line start. It marks the content autocorrect="off" too. Keyboards
+        // that honor it (Pingolin Keyboard since 0.2.3, AOSP-based ones, iOS)
+        // then never correct a word in a note, and on Android and Mac
+        // CodeMirror turns a double-space period back into a space. Notes get
         // autocorrect.
         EditorView.contentAttributes.of({ spellcheck: 'true', autocapitalize: 'sentences', autocorrect: 'on' }),
         EditorView.theme({
@@ -1036,11 +1034,11 @@ const NoteEditor: Component<Props> = (props) => {
 
     // Effect, not a one-shot: the collab session opens after first render
     // (NoteModal assigns it in a post-render effect), so props.yText is
-    // null when the view mounts and arrives later: a mount-time `if`
-    // would bind the editor to nothing forever, so local edits would never
-    // enter the Yjs doc even while presence works. Re-runs on every
-    // yText change (session joined, rotation reopen) and swaps the
-    // compartment accordingly.
+    // null when the view mounts and arrives later: a mount-time `if` would
+    // bind the editor to nothing forever, so local edits would never enter
+    // the Yjs doc even while presence works. Re-runs on every yText change
+    // (session joined, rotation reopen) and swaps the compartment
+    // accordingly.
     let boundYText: import('yjs').Text | null = null;
     /** Whether the compartment holds a binding. */
     let bindingInView = false;

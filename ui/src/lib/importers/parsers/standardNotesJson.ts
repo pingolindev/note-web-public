@@ -25,8 +25,8 @@ import { t } from '../../i18n';
  *
  * Encrypted backups are not supported (the file would arrive as
  * `enc_item_key` blobs we can't decrypt without the user's passphrase
- * locally); the import walkthrough warns the user to choose
- * the decrypted option.
+ * locally); the import walkthrough warns the user to choose the
+ * decrypted option.
  *
  * Mirrors the Android app's StandardNotesParser.
  */

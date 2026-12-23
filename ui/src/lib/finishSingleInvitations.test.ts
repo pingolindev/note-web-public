@@ -82,10 +82,10 @@ describe('finishing a note shared before its reader had an account', () => {
   });
 
   /**
-   * Removing someone from a notebook takes them off its
-   * standing list first and deletes their note rows one at a time. Rows a
-   * removal has not reached yet look just like a notebook's waiting rows, and
-   * another of the owner's devices must not finish them.
+   * Removing someone from a notebook takes them off its standing list first
+   * and deletes their note rows one at a time. Rows a removal has not reached
+   * yet look just like a notebook's waiting rows, and another of the owner's
+   * devices must not finish them.
    */
   it('finishes only a share made on its own, never a notebook\'s row', async () => {
     const own = row();

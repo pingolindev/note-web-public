@@ -48,8 +48,8 @@ describe('sealing and opening a backup', () => {
 
   it('produces a container that does not contain the plaintext', async () => {
     const sealed = await sealBackup(PAYLOAD, PASS, 'pingolin-note');
-    // A file that leaked its contents into the envelope
-    // would pass a round-trip test and still be useless.
+    // A file that leaked its contents into the envelope would pass a
+    // round-trip test and still be useless.
     expect(JSON.stringify(sealed)).not.toContain('Secret');
     expect(JSON.stringify(sealed)).not.toContain('pingolin-note-backup');
   }, 30000);

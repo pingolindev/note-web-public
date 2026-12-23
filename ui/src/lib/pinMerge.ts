@@ -48,8 +48,8 @@ export interface StoredPin {
   /**
    * The contact's ML-DSA-65 public key (hex, 1952 bytes), pinned beside the
    * classical keys once their account statement verified under the pinned
-   * signing key (post-quantum signatures). Absent until then, and
-   * after an approved key change.
+   * signing key (post-quantum signatures). Absent until then, and after an
+   * approved key change.
    */
   mldsaPubkeyHex?: string;
   /**

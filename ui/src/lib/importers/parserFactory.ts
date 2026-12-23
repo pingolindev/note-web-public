@@ -22,6 +22,7 @@ import { parseEvernoteEnex } from './parsers/evernoteEnex';
 import { parseStandardNotesJson } from './parsers/standardNotesJson';
 import { parsePlainText } from './parsers/plainText';
 import { parsePingolinBackup } from './parsers/pingolinBackup';
+import { parseTrelloJson } from './parsers/trelloJson';
 
 export type FileParser = (file: File) => AsyncGenerator<ImportProgress>;
 
@@ -31,6 +32,7 @@ export function fileParserFor(source: ImportSource): FileParser | null {
     case 'EVERNOTE':       return (f) => parseEvernoteEnex(f);
     case 'STANDARD_NOTES': return (f) => parseStandardNotesJson(f);
     case 'PLAIN_TEXT':     return (f) => parsePlainText(f);
+    case 'TRELLO':         return (f) => parseTrelloJson(f);
     // Restoring our own backup, not importing a foreign file. Same pipeline;
     // the difference is that this one carries ids, so it converges on a repeat
     // instead of duplicating.

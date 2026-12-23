@@ -20,13 +20,11 @@
  * A drag that starts at the visible start of a drawn line and reaches another
  * line starts at that line's true start: its hidden `# ` or `- [ ] ` with it.
  *
- * In hybrid mode, lines copied and pasted could come out without
- * the first line's markdown. A hidden marker has no width to
- * press on, so a press at the start of a drawn line lands after
- * it, and a selection's start stays where the press landed even
- * once its lines show their markdown (selectedLinesOf): lines
- * dragged from there were copied without the first line's
- * marker.
+ * In hybrid mode, lines copied and pasted could come out without the first
+ * line's markdown. A hidden marker has no width to press on, so a press at the
+ * start of a drawn line lands after it, and a selection's start stays where
+ * the press landed even once its lines show their markdown (selectedLinesOf):
+ * lines dragged from there were copied without the first line's marker.
  *
  * A click there still puts the caret after the marker, and a selection within
  * that line still starts after it: only a drag onto other lines takes the

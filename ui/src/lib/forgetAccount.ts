@@ -41,6 +41,7 @@ import { deleteRekeyDb } from './rekeyStore';
 import { forgetLegacyPinnedKeys, forgetPinnedKeys, wipeTabState } from './crypto';
 import { keptEntryAccount } from './pqOnlyKept';
 import { verifyErasureReceipt, verifyErasureReceiptHalf } from './erasureReceipt';
+import { errorLine } from './errorLine';
 
 /** The next hop, by this page's exact host: the portal's /login, which shows
  *  its own one-time notice. Anywhere else (a local dev server) goes to '/'. */
@@ -62,11 +63,9 @@ export const RECEIPT_KEYS_HEX: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * The receipt keys' second halves, ML-DSA-65 public keys (hex, 1952
- * bytes), [current, previous], by this page's exact host. With any for
- * the host, a receipt needs its signature's ML-DSA half (the fragment's
- * `m`), verifying under one of them; with none, the half is not asked
- * for. The SHA-256 of dev's and prod's start with c676d7e2 and 596848de.
+ * The receipt keys' second halves, ML-DSA-65 public keys (hex, 1952 bytes), [current, previous], by
+ * this page's exact host. With any for the host, a receipt needs its signature's ML-DSA half (the
+ * fragment's `m`), verifying under one of them; with none, the half is not asked for.
  */
 export const RECEIPT_MLDSA_KEYS_HEX: Readonly<Record<string, readonly string[]>> = {
   'note.pingolin.com': [
@@ -204,7 +203,7 @@ export async function runForgetAccount(
       console.warn('[note/forget] no receipt; nothing deleted');
     }
   } catch (e) {
-    console.warn('[note/forget] could not finish; going on', e);
+    console.warn('[note/forget] could not finish; going on', errorLine(e));
   }
   page.location.replace(NEXT_HOP[host] ?? '/');
 }

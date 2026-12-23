@@ -20,14 +20,12 @@
  * The label chips of the filter row: which are lit, how many notes each would
  * leave, and in what order they stand.
  *
- * A note carries many labels and sits in one notebook, so "the
- * notes with both of these" is what labels are for: every other
- * chip narrows together with a label, and so does a second label.
- * Several can be lit, and the grid keeps the notes that carry all
- * of them.
+ * A note carries many labels and sits in one notebook, so "the notes with both
+ * of these" is what labels are for: every other chip narrows together with a
+ * label, and so does a second label. Several can be lit, and the grid keeps
+ * the notes that carry all of them.
  *
- * What a chip says
- * Its number is how many notes would be on screen with that label lit as
+ * A chip's number is how many notes would be on screen with that label lit as
  * well: counted over what the grid would show without any label (the view,
  * the notebook, the other chips), then narrowed by the labels already lit. So
  * a lit chip's number is the size of the grid, an unlit one's is what tapping
@@ -35,11 +33,10 @@
  * may still be tapped (the empty grid then says which labels no note carries
  * together, and offers the way back).
  *
- * The order
- * By how many notes carry the label with NO label lit, most first, then by
- * name; and a label that would leave nothing goes to the end of the row, in
- * that same order. So the labels that can still narrow stand together at the
- * start of a row that scrolls.
+ * Chips are ordered by how many notes carry the label with no label lit,
+ * most first, then by name; and a label that would leave nothing goes to the
+ * end of the row, in that same order. So the labels that can still narrow
+ * stand together at the start of a row that scrolls.
  *
  * It is the count at rest that orders the row, not the number shown. Ordered
  * by the number shown, every tap would reshuffle it: a lit chip would jump to

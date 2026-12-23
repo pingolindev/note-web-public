@@ -31,6 +31,7 @@ import { ALLOWED_TYPES, fitsUploadLimit, uploadFile } from '../attachmentUpload'
 import { makeCover, type NoteCover } from '../noteCover';
 import { sendWrite, writesForRun, type Writes } from './rateLimit';
 import type { ImportFiles, ImportProgress, ImportState, ImportedAttachment, ImportedNote } from './types';
+import { boardBodyHash } from '../board/bodyHash';
 import { t } from '../i18n';
 
 /** A note this run created: what its files are sealed under, and what it holds. */
@@ -87,6 +88,7 @@ export async function ingestProgress(
   const finalIds = new Map<string, string>();
   const createdIds = new Set<string>();
   const files: FileTally = { added: 0, skipped: 0, failed: 0, storageFull: false };
+  const notices: string[] = [];
   for await (const ev of progress) {
     switch (ev.kind) {
       case 'parsing':
@@ -109,6 +111,9 @@ export async function ingestProgress(
         }
         break;
       }
+      case 'notice':
+        notices.push(ev.line);
+        break;
       case 'done':
         break;
       case 'error':
@@ -123,6 +128,7 @@ export async function ingestProgress(
   onState({
     kind: 'complete', count: imported, present, failed, finalIds, createdIds,
     ...(files.added + files.skipped + files.failed > 0 ? { files } : {}),
+    ...(notices.length > 0 ? { notices } : {}),
   });
 }
 
@@ -270,7 +276,12 @@ async function createItem(
   // the app would normally give a new note.
   if (note.sortOrder !== undefined) content.sort_order = note.sortOrder;
   if (note.editMode !== undefined) content.edit_mode = note.editMode;
-  if (note.boardState) content.board_state = note.boardState;
+  // A board's state, with its text's hash beside it, as every board is
+  // written (lib/noteDocument): a page from before boards edits the text alone.
+  if (note.boardState) {
+    content.board_state = note.boardState;
+    content.board_body_hash = boardBodyHash(note.body);
+  }
   if (note.notebookId != null) content.notebook_id = note.notebookId;
 
   // Client-generate the item id (as createNote and the Android app do) so the

@@ -19,14 +19,13 @@
 /**
  * Unknown fields in the decrypted content JSON must survive a web save.
  *
- * Why this is a test and not a comment
- *   Both phone clients preserve unknown keys deliberately (Note Android's
- *   `KNOWN_KEYS` + `extrasFrom`, Note iOS's `extras` "written back verbatim
- *   on encode"). A web save that built its content object from a fixed
- *   literal would drop everything else, so a field shipped to a phone first
- *   would survive a phone save and be destroyed by the next web save. That
- *   is silent data loss, it only appears during a staggered rollout, and
- *   nothing in the app would surface it; the note just loses a setting.
+ * Both phone clients preserve unknown keys deliberately (Note Android's
+ * `KNOWN_KEYS` + `extrasFrom`, Note iOS's `extras` "written back verbatim on
+ * encode"). A web save that built its content object from a fixed literal
+ * would drop everything else, so a field shipped to a phone first would
+ * survive a phone save and be destroyed by the next web save. That is silent
+ * data loss, it only appears during a staggered rollout, and nothing in the
+ * app would surface it; the note just loses a setting.
  */
 import { describe, it, expect } from 'vitest';
 import { extrasFrom } from './notes';

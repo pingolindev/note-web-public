@@ -2,13 +2,13 @@
 #
 # The editor's Dockerfile does:
 #
-#     Copy ui/package.json ui/package-lock.json ./
-#     run npm ci
-#     copy ui/ .
+#     COPY ui/package.json ui/package-lock.json ./
+#     RUN npm ci
+#     COPY ui/ .
 #
 # The second copy merges the host tree over /app. If the host's ui/node_modules
-# were in the context, Docker copy would overwrite file by file, so every module
-# the host has would win over the modules `npm ci` had just resolved from the
+# were in the context, COPY would overwrite file by file, so every module the
+# host has would win over the modules `npm ci` had just resolved from the
 # committed lockfile: the lockfile install would have no effect on the image,
 # and the published bundle would be built from whatever is on the build machine.
 # Excluding node_modules here is what makes `npm ci` mean something.

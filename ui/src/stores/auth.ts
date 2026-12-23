@@ -76,6 +76,7 @@ import {
   setTabAccount,
   tryCanonicalAccountId,
 } from '../lib/account';
+import { errorLine } from '../lib/errorLine';
 
 /**
  * Inside a native shell (the Note apps) the APP refreshes the session and
@@ -84,8 +85,8 @@ import {
  * out a moment before the app's re-seed lands and get a JSON 401 that is not a
  * sign-out. So there a 401/403 is believed only after these waits and a retry
  * after each (about 3 s in all); a real sign-out is still one, 3 s later. In a
- * browser nothing changes. Users are never asked for their
- * password when they need not be.
+ * browser nothing changes. Users are never asked for their password when they
+ * need not be.
  */
 const SHELL_DENIAL_RETRY_MS: readonly number[] = [300, 1000, 2000];
 const inNativeShell = (): boolean => isAndroidShell() || isIosShell();
@@ -121,9 +122,9 @@ async function askAgainAfterRefresh(): Promise<Response | null> {
  * account portal. The page is leaving, and returning at once had the app mount
  * the notes page and start its syncs on a page the portal was about to replace:
  * WebKit refused the reminders request and logged it ("Fetch API cannot load
- * ... due to access control checks"). Held here, the
- * app stays on its loading screen until the portal's page arrives. Bounded, so
- * a page that is somehow still here afterwards carries on as before.
+ * ... due to access control checks"). Held here, the app stays on its loading
+ * screen until the portal's page arrives. Bounded, so a page that is somehow
+ * still here afterwards carries on as before.
  *
  * Only that redirect waits, and it runs only after the server has answered:
  * without a connection, checkAuth resumes from the cached session and never
@@ -197,11 +198,10 @@ function setKeysLoaded(loaded: boolean): void {
   }
 }
 
-// Post-quantum readiness: a browser tab that holds the account root reads
-// vault key v2 (bits 1 | 2) and says so for its session, once a page load and
-// account. The web UI inside a native shell never reports: the shell's session
-// is the app's, and the app reports.
-// The vault writer's readiness, read again when it has aged: only for the account this tab is
+// Post-quantum readiness: a browser tab that holds the account root reads vault key v2 (bits
+// 1 | 2) and says so for its session, once a page load and account. The web UI inside a
+// native shell never reports: the shell's session is the app's, and the app reports. The
+// vault writer's readiness, read again when it has aged: only for the account this tab is
 // signed in as (lib/vaultWriter).
 setNoteReadsRefresher(async () => {
   const account = expectedAccount()?.id ?? null;
@@ -212,11 +212,11 @@ setNoteReadsRefresher(async () => {
 });
 
 /**
- * This account's own post-quantum-only statement,
- * when /auth/me served one, verified under the keys this page holds itself and kept for good
- * (lib/crypto keepOwnPqOnly). Tried once the keys are loaded; a page without the root (the iOS
- * shell keeps it in the app) verifies nothing and keeps nothing, and the next load tries again.
- * The writers' rule (lib/pqWriters) acts on a kept statement.
+ * This account's own post-quantum-only statement, when /auth/me served one, verified under the
+ * keys this page holds itself and kept for good (lib/crypto keepOwnPqOnly). Tried once the keys
+ * are loaded; a page without the root (the iOS shell keeps it in the app) verifies nothing and
+ * keeps nothing, and the next load tries again. The writers' rule (lib/pqWriters) acts on a kept
+ * statement.
  */
 async function keepOwnPqOnlyStatement(): Promise<void> {
   const account = expectedAccount()?.id ?? null;
@@ -228,7 +228,7 @@ async function keepOwnPqOnlyStatement(): Promise<void> {
       console.warn(`[Note] this account's post-quantum-only statement was not kept: ${outcome}`);
     }
   } catch (e) {
-    console.warn("[Note] this account's post-quantum-only statement was not kept:", e);
+    console.warn("[Note] this account's post-quantum-only statement was not kept:", errorLine(e));
   }
 }
 
@@ -243,8 +243,8 @@ async function reportPqReadsOnce(): Promise<void> {
       method: 'PUT',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      // 1 root | 2 vault key v2 | 16 a share's seal alone, which the inbox opens and asks for,
-      // and 32 where this page writes seals, each with its ML-DSA half (lib/pqWriters).
+      // 1 root | 2 vault key v2 | 16 a share's seal alone, which the inbox opens and asks for, and
+      // 32 where this page writes seals, each with its ML-DSA half (lib/pqWriters).
       body: JSON.stringify({ reads: pqReadsToReport(), client: 'web' }),
     });
     // Read the answer: a fetch whose body nobody reads stays open in the browser (DevTools never
@@ -465,12 +465,12 @@ function setMinor(minor: Minor | null): void {
 }
 
 /**
- * Read the wrapping key the account portal handed us in the redirect
- * URL fragment (`#ck=<encodeURIComponent(base64)>`). Fragments are never sent to
- * the server, so this is how a sibling origin receives the key without the
- * server ever seeing it. URLSearchParams reverses the portal's
- * encodeURIComponent (%2B→+, %2F→/, %3D→=), yielding the original-variant base64
- * the crypto helpers expect. Returns null when no `ck` fragment is present.
+ * Read the wrapping key the account portal handed us in the redirect URL
+ * fragment (`#ck=<encodeURIComponent(base64)>`). Fragments are never sent to the
+ * server, so this is how a sibling origin receives the key without the server
+ * ever seeing it. URLSearchParams reverses the portal's encodeURIComponent
+ * (%2B→+, %2F→/, %3D→=), yielding the original-variant base64 the crypto helpers
+ * expect. Returns null when no `ck` fragment is present.
  */
 /**
  * A federated wrapping key and the opaque id of the blob it opens. `blobId`
@@ -617,9 +617,10 @@ function getAccountOrigin(): string | null {
 
 /**
  * Iframe federation: request the cross-origin wrapping key from the account
- * portal via a hidden iframe + postMessage, with no navigation, so the key never
- * touches a URL, address bar, or history entry. Resolves the key on success, or
- * null on refusal/timeout/error (caller then falls back to the redirect fork).
+ * portal via a hidden iframe + postMessage, with no navigation, so the key
+ * never touches a URL, address bar, or history entry. Resolves the key on
+ * success, or null on refusal/timeout/error (caller then falls back to the
+ * redirect fork).
  *
  * SECURITY: the request targetOrigin and the accepted response `event.origin`
  * are both pinned to the exact account origin: a message from any other origin
@@ -1102,10 +1103,10 @@ export const authStore = {
       noteReadsFrom(userData?.data);
       // This account's own post-quantum-only statement, verified and kept once the keys are loaded.
       noteAccountPqOnly(userData?.data);
-      // Before hydrating anything: if the authenticated user differs
-      // from the last one we cached decrypted notes for, run the full logout
-      // wipe so account B never renders account A's cache. First login (no prior
-      // id) does NOT wipe. Store the new id after the wipe; clearKeys() sweeps
+      // Before hydrating anything: if the authenticated user differs from the
+      // last one we cached decrypted notes for, run the full logout wipe so
+      // account B never renders account A's cache. First login (no prior id)
+      // does not wipe. Store the new id after the wipe; clearKeys() sweeps
       // OWNER_KEY, so writing it earlier would be undone.
       const prevOwner = tryCanonicalAccountId(getCachedOwner());
       if (prevOwner && prevOwner !== accountId) {
@@ -1145,8 +1146,8 @@ export const authStore = {
       // Re-arm push for this account. Sign-out unsubscribes (above), and the
       // only other subscribe lives inside the reminder picker. Without this,
       // after a re-login reminders would stay silent on this browser until the
-      // next reminder was set. Runs only if permission was granted earlier.
-      // An account waiting for a parent registers none, and drops any this
+      // next reminder was set. Runs only if permission was granted earlier. An
+      // account waiting for a parent registers none, and drops any this
       // browser holds (lib/family mayRegisterPush).
       if (!mayRegisterPush(confirmed.minor)) {
         void unsubscribePush();
@@ -1280,11 +1281,11 @@ export const authStore = {
       }
 
       // Iframe handoff unavailable (portal not logged in / no key / framing
-      // blocked / timeout), so fall back to the full-page redirect fork: bounce
-      // once through the (cookie-)logged-in portal, which either hands the key
-      // straight back in #ck= or, when it holds none for
-      // this browser, asks for the password and seals one. Guarded so a portal
-      // that can't federate degrades instead of looping.
+      // blocked / timeout), so fall back to the full-page redirect fork:
+      // bounce once through the (cookie-)logged-in portal, which either hands
+      // the key straight back in #ck= or, when it holds none for this browser,
+      // asks for the password and seals one. Guarded so a portal that can't
+      // federate degrades instead of looping.
       //
       // Not on `unknown`: that answer means the server could not be asked, and
       // a page-wide redirect during an outage strands the user on the portal's
@@ -1314,9 +1315,9 @@ export const authStore = {
       // resumes.
       if (e instanceof AccountMismatchError) return;
       // A thrown fetch is the offline case (DNS failure, no route, connection
-      // reset). It proves nothing about the session, and signing out here would
-      // redirect to an account portal that is equally unreachable. Resume the
-      // last confirmed session instead.
+      // reset). It proves nothing about the session, and signing out here
+      // would redirect to an account portal that is equally unreachable.
+      // Resume the last confirmed session instead.
       if (await resumeFromCache()) return;
       setUser(null);
       setIsLoggedIn(false);
@@ -1374,9 +1375,9 @@ export const authStore = {
 
 // A request refused with 409 account_mismatch, or a re-check that finds another
 // account: this tab holds another account's state. Wipe what it holds for it:
-// keys in memory and in sessionStorage, and reload; the reload confirms
-// whoever is signed in now and starts clean. The account's own namespaced
-// caches stay for when it is back.
+// keys in memory and in sessionStorage, and reload; the reload confirms whoever
+// is signed in now and starts clean. The account's own namespaced caches stay
+// for when it is back.
 onAccountMismatch(() => {
   wipeTabState();
   resetPreviousIdentities();

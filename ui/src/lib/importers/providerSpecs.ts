@@ -17,10 +17,8 @@
  */
 
 /**
- * Loads the canonical provider list from `provider-specs.json`: the
- * file is emitted by the mobile SDK's `dump-import-providers` binary and
- * is byte-identical to the copy the Note Android app ships as
- * `import_providers.json`.
+ * Loads the canonical provider list from `provider-specs.json`: the file
+ * is emitted by the mobile SDK's `dump-import-providers` binary.
  *
  * Never edit `provider-specs.json` by hand: change the provider list in
  * the mobile SDK's Rust source and regenerate the file.
@@ -30,6 +28,7 @@
  */
 
 import providerSpecsRaw from './provider-specs.json';
+import pageProviderSpecsRaw from './page-provider-specs.json';
 import type { ImportSource } from './types';
 
 export type ImportSectionId = 'file' | 'connect';
@@ -61,7 +60,19 @@ export interface ProviderSpec {
   caveats: string[];
 }
 
-export const providerSpecs: ProviderSpec[] = providerSpecsRaw as ProviderSpec[];
+/**
+ * The providers this page has beyond the shared list: a Trello board becomes
+ * a board, which this page builds (the phone apps show this page to import),
+ * so its spec stays here, not in the SDK's list. Kept in the same shape,
+ * ahead of plain text, which stays last as the catch-all.
+ */
+const pageProviderSpecs = pageProviderSpecsRaw as ProviderSpec[];
+
+export const providerSpecs: ProviderSpec[] = (() => {
+  const shared = providerSpecsRaw as ProviderSpec[];
+  const last = shared.findIndex(p => p.id === 'plain_text');
+  return last < 0 ? [...shared, ...pageProviderSpecs] : [...shared.slice(0, last), ...pageProviderSpecs, ...shared.slice(last)];
+})();
 
 export function byId(id: string): ProviderSpec | undefined {
   return providerSpecs.find((p) => p.id === id);
@@ -82,6 +93,7 @@ export function sourceForSpec(spec: ProviderSpec): ImportSource | null {
     case 'evernote_file':       return 'EVERNOTE';
     case 'standard_notes_file': return 'STANDARD_NOTES';
     case 'plain_text':          return 'PLAIN_TEXT';
+    case 'trello_file':         return 'TRELLO';
     default:                    return null;
   }
 }

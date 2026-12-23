@@ -38,8 +38,8 @@
  * SECURITY: keys handed to the worker are always a fresh copy (`key.slice()`)
  * that is transferred: the caller keeps its own key, and the worker zeroes its
  * copy after use. The fallback runs on the caller's key in place (never zeroed
- * since the caller owns it and reuses it for the session). Keys are never logged
- * on either path.
+ * since the caller owns it and reuses it for the session). Keys are never
+ * logged on either path.
  */
 import CryptoWorker from './attachmentCryptoWorker?worker';
 import {

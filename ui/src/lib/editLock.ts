@@ -33,8 +33,8 @@ export interface LockRecord {
 }
 
 /**
- * Success carries the record (or null when nobody holds it). Failure carries the
- * HTTP status so callers can tell "gone forever" (401/403 dead session,
+ * Success carries the record (or null when nobody holds it). Failure carries
+ * the HTTP status so callers can tell "gone forever" (401/403 dead session,
  * 404 deleted note) from a transient blip. With null on any failure, a
  * backgrounded modal could heartbeat a deleted note's lock thousands of times
  * over hours of 401s without anyone able to notice.

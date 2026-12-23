@@ -25,11 +25,10 @@ import { join } from 'node:path';
  * to the app after every change, and come back at the same account's next
  * sign-in, folded in so they only ever add.
  *
- * The shells' sign-out wipe deletes every website store. Without this,
- * the pins, floors and owners kept across a sign-out would go with it,
- * so every sign-in in a shell would start as a first contact for
- * everyone: a server could then pass off any key, any old wrap, any
- * owner.
+ * The shells' sign-out wipe deletes every website store. Without this, the
+ * pins, floors and owners kept across a sign-out would go with it, so every
+ * sign-in in a shell would start as a first contact for everyone: a server
+ * could then pass off any key, any old wrap, any owner.
  */
 
 function memoryStorage(): Storage {
@@ -343,7 +342,6 @@ describe('the keeps', () => {
    * phones finish invitations in the background only for an account whose pins
    * they hold a record of (none = can't know = finish nothing), and the
    * commonest inviter is someone who has never shared with anyone.
-   *
    */
   it("keeps an empty record of pins for an account that has pinned nobody", async () => {
     await adopted(iosShell(kept));

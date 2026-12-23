@@ -26,13 +26,12 @@ const { ME } = vi.hoisted(() => ({ ME: '0e0e0e0e-0000-4000-8000-00000000000e' })
  * The "notes from before your password reset are locked" banner survives a
  * reload, and recovering the old identity brings the notes back.
  *
- * Why
- *   The incremental pull never returns a note that has not changed. On a
- *   browser that first opened the account after its reset, the locked notes
- *   fail exactly once (on the first full pull), so an in-memory count would
- *   forget them at the next reload and the banner would disappear after one
- *   visit. And after the recovery key restores the old identity, those notes
- *   would stay missing until a full re-sync unless something pulls them again.
+ * The incremental pull never returns a note that has not changed. On a browser
+ * that first opened the account after its reset, the locked notes fail exactly
+ * once (on the first full pull), so an in-memory count would forget them at
+ * the next reload and the banner would disappear after one visit. And after
+ * the recovery key restores the old identity, those notes would stay missing
+ * until a full re-sync unless something pulls them again.
  */
 
 function memoryStorage(): Storage {

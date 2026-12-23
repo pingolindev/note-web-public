@@ -164,10 +164,10 @@ export async function repairNotebooksAfterReset(): Promise<RepairSummary> {
     .map(nb => ({ id: nb.id, state: notebooksStore.recordStateOf(nb.id, account) }))
     .filter(({ state }) => state === 'keyless' || state === 'locked');
   // Notes a reset locked say there was one. A browser that held the account
-  // before it then lists its notebooks from its own copy, and after a reload
-  // its syncs are a delta that never brings their items again: what their
-  // records are is not known until a full pull has brought every one.
-  // So does a copy this browser kept of a note whose key now opens with nothing.
+  // before it then lists its notebooks from its own copy, and after a reload its
+  // syncs are a delta that never brings their items again: what their records
+  // are is not known until a full pull has brought every one. So does a copy
+  // this browser kept of a note whose key now opens with nothing.
   const aResetHappened = listLocked || notesStore.lockedOwnIds().size > 0 || notesStore.cachedCopiesNoKeyOpens();
   // Nothing has changed since a run that found nothing to do: no pull, no run.
   if (aResetHappened && scopedGetItem(QUIET_KEY) === quietState(listLocked, recordsToFix().map(r => r.id))) return summary;

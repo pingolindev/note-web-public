@@ -19,13 +19,11 @@
 /**
  * A tap or a click on a link in the note window opens it, outside the note.
  *
- * A link in a note is a hyperlink in Preview and Hybrid. The
- * editor draws a link as text (markdownDecorations' link
- * mark: a span carrying the address it opens), never as a
- * live <a>: inside the editable text an anchor fights the
- * caret, and on a phone a long press on one opens the
- * browser's link menu instead of selecting words. So the
- * opening is done here.
+ * A link in a note is a hyperlink in Preview and Hybrid. The editor draws a
+ * link as text (markdownDecorations' link mark: a span carrying the address
+ * it opens), never as a live <a>: inside the editable text an anchor fights
+ * the caret, and on a phone a long press on one opens the browser's link menu
+ * instead of selecting words. So the opening is done here.
  *
  * What a tap does (the same in both modes)
  *   A plain click or tap on a drawn link opens it, and does nothing else:
@@ -39,13 +37,12 @@
  *   and a long press or a drag still selects. Shift-click and Alt-click
  *   are left to the editor (extend the selection, place the caret).
  *
- * Where it opens
- *   Through a fresh `<a target="_blank" rel="noopener noreferrer">` outside the
- *   editor, clicked inside the person's own tap: a new tab in a browser,
- *   cut off from the note's page. The phone apps take that same navigation
- *   to the system browser (Android ShellNavigation, the iOS shell's
- *   decidePolicyFor and createWebViewWith): their web view never loads
- *   another site's page beside the notes.
+ * It opens through a fresh `<a target="_blank" rel="noopener noreferrer">`
+ * outside the editor, clicked inside the person's own tap: a new tab in a
+ * browser, cut off from the note's page. The phone apps take that same
+ * navigation to the system browser (Android ShellNavigation, the iOS shell's
+ * decidePolicyFor and createWebViewWith): their web view never loads another
+ * site's page beside the notes.
  */
 import type { Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';

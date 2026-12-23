@@ -253,10 +253,10 @@ describe('a board saved on a stale version', () => {
 
 describe('a write that carries none of the board', () => {
   /**
-   * A pin, archive, colour or cover written to
-   * a board takes the server's row in after a 409, and goes again. The board
-   * save still waiting in the queue (refused by a server that was down) is
-   * in the row only: taken over by the server's, it would be gone everywhere.
+   * A pin, archive, colour or cover written to a board takes the server's row
+   * in after a 409, and goes again. The board save still waiting in the queue
+   * (refused by a server that was down) is in the row only: taken over by the
+   * server's, it would be gone everywhere.
    */
   it('a pin refused as stale keeps a board save still waiting, and merges it with the server\'s', async () => {
     let version = 3;

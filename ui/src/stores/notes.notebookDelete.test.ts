@@ -27,12 +27,11 @@ const { standing, gone } = vi.hoisted(() => ({ standing: new Map<string, { email
  * (`notesStore.unshareNotebookChildren`); the dialog promises "anyone you
  * shared them with through this notebook loses access".
  *
- * Why
- *   A key change is not sent when what it needs cannot be read, even asked
- *   again (lib/shareUtils, lib/askTwice). Here that would leave a note's
- *   people on it after the notebook was deleted. So a note's rows are asked
- *   for twice, and a key change that does not go through falls back to
- *   revoking the rows one by one, as the notebook object's own removal does.
+ * A key change is not sent when what it needs cannot be read, even asked
+ * again (lib/shareUtils, lib/askTwice). Here that would leave a note's
+ * people on it after the notebook was deleted. So a note's rows are asked
+ * for twice, and a key change that does not go through falls back to
+ * revoking the rows one by one, as the notebook object's own removal does.
  */
 
 const apiRequest = vi.fn();

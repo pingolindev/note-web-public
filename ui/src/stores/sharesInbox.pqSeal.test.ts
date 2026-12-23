@@ -1,10 +1,28 @@
+/*
+ * Copyright (c) 2026 Pingolin LLC
+ * This file is part of Pingolin Note.
+ *
+ * Pingolin Note is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Pingolin Note is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Pingolin Note. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Post-quantum: the inbox checks a share's X-Wing seal beside the classical box, only
 // where the classical wrap verified against a pin and under that pinned key. A seal
-// holding another key refuses the share like a bad signature; one set aside leaves
-// the classical box standing; a share from an unpinned sender is not checked at all
-// (there is no pinned key to check it under).
+// holding another key refuses the share like a bad signature; one set aside leaves the
+// classical box standing; a share from an unpinned sender is not checked at all (there is
+// no pinned key to check it under).
 
 const apiRequest = vi.fn();
 vi.mock('../lib/apiClient', () => ({ apiRequest: (...a: unknown[]) => apiRequest(...a) }));

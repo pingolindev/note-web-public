@@ -66,8 +66,8 @@ describe('pdfLayout', () => {
   });
 
   it('counts the last page once the column is scrolled to its end', () => {
-    // On a phone: portrait 336, landscape 260, portrait 336 tall in a 650
-    // px viewer. At the end, a third of the way down is still page 2.
+    // On a phone: portrait 336, landscape 260, portrait 336 tall in a 650 px
+    // viewer. At the end, a third of the way down is still page 2.
     const tops = pageTops([336, 260, 336]);
     const scrollHeight = tops[2] + 336 + PDF_PAGE_GAP;
     const end = scrollHeight - 650;

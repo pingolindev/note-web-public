@@ -19,8 +19,6 @@
 /**
  * Where a note written offline lives until the server accepts it.
  *
- * ## The failure this prevents
- *
  * A create that cannot reach the server is queued for replay, which keeps the
  * note safe. Done alone, the composer would clear, the grid would never gain
  * a row, and the note would be invisible until something reloaded the app.
@@ -31,8 +29,8 @@
  * create finally lands there are two candidates for one note: the optimistic
  * row already on screen and the accepted one coming back. Prepending the
  * second is a visible duplicate. [placeNote] is the rule that resolves it, and
- * it lives here, separate from the store, so it can be tested without
- * standing up crypto, IndexedDB and the network.
+ * it lives here, separate from the store, so it can be tested without standing
+ * up crypto, IndexedDB and the network.
  */
 
 /** The little this module needs to identify a row. */
@@ -71,7 +69,7 @@ export function shouldShowQueued(isReplay: boolean): boolean {
 }
 
 /**
- * ## An edit never replaces a waiting create
+ * An edit never replaces a waiting create.
  *
  * The queue holds one entry per note id. A note written offline waits there as
  * a `create`; an edit of its card queued as an `update` under the same id
@@ -176,7 +174,7 @@ export function afterCreate<N extends object>(
 }
 
 /**
- * ## What a create that has landed may still send
+ * What a create that has landed may still send.
  *
  * A replayed create can find its note already on the server: the first
  * attempt was taken and its answer lost. What was changed on the card since
@@ -248,7 +246,7 @@ export function carriesText<N extends object>(edits: Partial<N> | null | undefin
 }
 
 /**
- * ## An update made on a version, and the next one
+ * How an update that waits and the next one become one entry.
  *
  * An update waits in the queue with the version it was made on (`baseVersion`)
  * and the note as it was then (`base`), so that its replay is checked against

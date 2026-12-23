@@ -24,9 +24,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * AND our vault.
  *
  * A 403 on a notebook item (another account's id) must be marked, or the
- * backfill POSTs it again after every full pull, forever. And a restore
- * needs to know whether a 409's notebook is the user's own before filing
- * into it.
+ * backfill POSTs it again after every full pull, forever. And a restore needs
+ * to know whether a 409's notebook is the user's own before filing into it.
  */
 
 const ME = '0e0e0e0e-0000-4000-8000-00000000000e';

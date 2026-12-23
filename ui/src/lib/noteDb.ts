@@ -20,16 +20,15 @@
  * IndexedDB-backed cache for decrypted notes + sync cursor.
  *
  * The vault key is per-user-session material (in sessionStorage); it is
- * never written to IndexedDB. Only decrypted note content is stored so
- * the grid can render instantly on reload without waiting for the network.
+ * never written to IndexedDB. Only decrypted note content is stored so the
+ * grid can render instantly on reload without waiting for the network.
  *
  * Offline edits are buffered in the `pending` store: each entry is a note
  * id plus the local NoteItem snapshot. Once the network returns, the sync
  * flow replays them.
  *
- * At-rest tradeoff. Records here are stored
- * as decrypted plaintext, not wrapped with
- * a session key. This is deliberate:
+ * At-rest tradeoff. Records here are stored as decrypted plaintext, not
+ * wrapped with a session key. This is deliberate:
  *
  *   - The cache's entire job is to render the grid before the vault key is
  *     available. NotesView hydrates gated only on isAuthenticated(), and the key
@@ -63,6 +62,7 @@ import type { NoteItem } from '../stores/notes';
 import type { RekeyJob } from './rekeyQueue';
 import { getTabAccount, isStopped, tryCanonicalAccountId } from './account';
 import { deleteFileCaches, forgetNoteFiles } from './fileCache';
+import { errorLine } from './errorLine';
 
 /** The single database older builds kept for whoever was signed in. Adopted or
  *  deleted at the first sign-in after the upgrade (adoptLegacyCache). */
@@ -293,12 +293,12 @@ export async function adoptLegacyCache(account: string, ownerKnown: boolean): Pr
       await copyLegacyInto(legacy, account);
     } catch (e) {
       legacy.close();
-      console.warn('[note/cache] could not adopt the older cache; kept for the next start', e);
+      console.warn('[note/cache] could not adopt the older cache; kept for the next start', errorLine(e));
       return;
     }
   } else {
-    const [pending, notes] = await Promise.all([countIn(legacy, STORE_PENDING), countIn(legacy, STORE_NOTES)]);
-    console.warn(`[note/cache] deleted an older cache of unknown owner unread: ${pending} queued edit(s), ${notes} note(s)`);
+    const [pending, noteCount] = await Promise.all([countIn(legacy, STORE_PENDING), countIn(legacy, STORE_NOTES)]);
+    console.warn(`[note/cache] deleted an older cache of unknown owner unread: ${pending} queued edit(s), ${noteCount} note(s)`);
   }
   legacy.close();
   await deleteCacheDb(LEGACY_DB_NAME);
@@ -403,7 +403,7 @@ export async function clearNotes(): Promise<void> {
  * This is the primary at-rest protection for the plaintext cache (see the
  * AT-REST tradeoff note at the top of this file). stores/auth.ts calls it before
  * any hydration on every session end: logout, definitive no-session, and
- * owner-mismatch, so it MUST clear every store that holds decrypted material.
+ * owner-mismatch, so it has to clear every store that holds decrypted material.
  * If you add a new store above, add it to the wipe below.
  */
 export async function clearLocalCache(): Promise<void> {

@@ -21,8 +21,8 @@ import { noteContentAadV2, initCrypto, decryptWithContentKey } from './crypto';
 
 // Cross-language guard: locked on the Rust side in the mobile SDK's
 // note-collab-sdk (aad_matches_cross_language_vector). A break means v2 notes
-// written by the web editor are undecryptable in the Android app: silent
-// data loss.
+// written by the web editor are undecryptable in the Android app: silent data
+// loss.
 const hex = (u8: Uint8Array) => Buffer.from(u8).toString('hex');
 
 describe('note-content AAD v2 cross-language parity (note-collab-sdk vectors)', () => {
